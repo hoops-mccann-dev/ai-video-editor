@@ -5676,3 +5676,19 @@ button.transcript-word.cut {
 .did-card:has(#did-empty:not([hidden])) {
   align-self: start;
 }
+/* Only the text scrolls; the heading, search and actions stay in view. */
+#viewer[data-editor="full"] .transcript-edit-panel {
+  overflow: hidden;
+}
+#viewer[data-editor="full"] #transcript-edit-details[open] {
+  flex: 1 1 0;
+  min-height: 0;
+}
+#viewer[data-editor="full"] .transcript-lines {
+  flex: 1 1 0;
+  min-height: 80px;
+}
+#viewer[data-editor="full"] #transcript-edit-note {
+  margin: 0;
+  font-size: var(--text-small);
+}
