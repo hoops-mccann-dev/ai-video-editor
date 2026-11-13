@@ -5526,3 +5526,144 @@ button.short-preview:hover:not(:disabled) {
     padding-top: 0;
   }
 }
+
+/* Transcript as text in the complete editor: a row per sentence, every word
+   a quiet button; chosen words are highlighted, cut words struck through. */
+#transcript-edit-details {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+  min-height: 0;
+}
+#transcript-edit-details[open] {
+  flex: 1 1 auto;
+}
+#viewer[data-editor="full"] #transcript-edit-details > summary {
+  list-style: none;
+  pointer-events: none;
+}
+#viewer[data-editor="full"]
+  #transcript-edit-details
+  > summary::-webkit-details-marker {
+  display: none;
+}
+.transcript-find input {
+  width: 100%;
+}
+.transcript-lines {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  flex: 1 1 auto;
+  min-height: 120px;
+  overflow-y: auto;
+  padding-right: var(--space-1);
+}
+.transcript-lines[hidden] {
+  display: none;
+}
+.transcript-line {
+  display: grid;
+  grid-template-columns: 52px minmax(0, 1fr);
+  gap: var(--space-2);
+  align-items: baseline;
+  padding: 6px 6px;
+  border-radius: var(--radius-sm);
+}
+.transcript-line:hover {
+  background: var(--surface-2, var(--surface-3));
+}
+button.transcript-time {
+  justify-content: flex-start;
+  min-height: 0;
+  padding: 2px 6px;
+  color: var(--text-2);
+  font-size: var(--text-small);
+  font-variant-numeric: tabular-nums;
+  background: var(--surface-3);
+  border: 0;
+  border-radius: 6px;
+}
+button.transcript-time:disabled {
+  opacity: 0.6;
+}
+.transcript-text {
+  margin: 0;
+  line-height: 1.7;
+}
+button.transcript-word {
+  display: inline;
+  min-height: 0;
+  padding: 1px 1px;
+  color: var(--text);
+  font: inherit;
+  background: transparent;
+  border: 0;
+  border-radius: 4px;
+  cursor: pointer;
+}
+button.transcript-word:hover {
+  background: var(--accent-soft);
+}
+button.transcript-word.match {
+  background: color-mix(in srgb, #f4b740 35%, transparent);
+}
+button.transcript-word.chosen {
+  color: var(--on-accent, #fff);
+  background: var(--accent);
+}
+button.transcript-word.cut {
+  color: var(--text-2);
+  text-decoration: line-through;
+}
+.transcript-edit-controls:has(#transcript-edit-source[hidden]) {
+  display: none;
+}
+.transcript-selection {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  padding-top: var(--space-3);
+  border-top: 1px solid var(--border);
+}
+.transcript-selection p {
+  margin: 0;
+}
+.transcript-correction {
+  display: flex;
+  gap: var(--space-2);
+}
+.transcript-correction input {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+#viewer[data-editor="full"] .transcript-edit-controls {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  gap: var(--space-2);
+  align-items: center;
+}
+
+/* Rail: scrolls up and down only, and long names wrap. */
+#viewer[data-editor="full"] .edit-actions {
+  overflow-x: hidden;
+}
+#viewer[data-editor="full"] .edit-actions .tool,
+#viewer[data-editor="full"] .restore-actions > button {
+  white-space: normal;
+  line-height: 1.2;
+}
+#viewer[data-editor="full"] .restore-actions {
+  margin: 0;
+  padding-top: var(--space-2);
+  border-top: 1px solid var(--border);
+}
+#viewer[data-editor="full"] .restore-actions > button {
+  justify-content: flex-start;
+  width: 100%;
+  min-height: 40px;
+  padding: 0 var(--space-3);
+  color: var(--text);
+  background: transparent;
+  border: 0;
+}

@@ -197,6 +197,20 @@ const autoEditActions = element("auto-edit-actions"),
   speechCandidateSummary = element("speech-candidate-summary"),
   speechCandidateError = element("speech-candidate-error"),
   speechCandidateContent = element("speech-candidate-content");
+const transcriptLines = element("transcript-lines"),
+  transcriptEmpty = element("transcript-empty"),
+  transcriptSelectionText = element("transcript-selection-text"),
+  transcriptEditSourceLabel = element("transcript-edit-source-label");
+transcriptLines.addEventListener("click", (event) => {
+  const target = event.target as HTMLElement;
+  const stamp = target.closest<HTMLElement>("[data-seek]");
+  if (stamp) {
+    requestFrame(Number(stamp.dataset.seek));
+    return;
+  }
+  const word = target.closest<HTMLElement>("[data-word]");
+  if (word) chooseTranscriptWord(word, event.shiftKey);
+});
 const transcriptEditPanel = element("transcript-edit-panel"),
   transcriptEditSource = element<HTMLSelectElement>("transcript-edit-source"),
   transcriptWordFilter = element<HTMLInputElement>("transcript-word-filter"),
@@ -928,7 +942,6 @@ function renderTranscriptWordChoices(force = false): void {
     sourceId,
     result?.transcript.transcript_id ?? "missing",
     project.draft.sequence,
-    transcriptWordFilter.value.trim().toLowerCase(),
   ].join(":");
   if (!force && key === transcriptWordRenderKey) return;
   transcriptWordRenderKey = key;
@@ -960,18 +973,9 @@ function renderTranscriptWordChoices(force = false): void {
   const allWords = result.transcript.segments.flatMap(
     (segment) => segment.words,
   );
-  const needle = transcriptWordFilter.value.trim().toLowerCase();
-  const matches = allWords.filter((word) =>
-    correctedTranscriptWordText(
-      sourceId,
-      result.transcript.transcript_id,
-      word.word_id,
-      word.text,
-    )
-      .toLowerCase()
-      .includes(needle),
-  );
-  for (const word of matches.slice(0, 500)) {
+  // Every word is a choice; the search narrows the readable lines instead.
+  const matches = allWords;
+  for (const word of matches.slice(0, 6000)) {
     const effectiveText = correctedTranscriptWordText(
       sourceId,
       result.transcript.transcript_id,
@@ -992,11 +996,8 @@ function renderTranscriptWordChoices(force = false): void {
     }
   }
   for (const select of selects) select.disabled = matches.length === 0;
-  if (matches.length > 500)
-    transcriptEditNote.textContent = `Showing the first 500 of ${matches.length} matching words. Refine the search to find another word. Transcript edits do not alter recorded audio.`;
-  else
-    transcriptEditNote.textContent =
-      "Text changes do not alter the audio. Undo covers them.";
+  transcriptEditNote.textContent =
+    "Text fixes do not change the audio. Undo covers them.";
   if (matches.some((word) => word.word_id === previousWordId))
     transcriptEditWord.value = previousWordId;
   else transcriptEditWord.selectedIndex = 0;
@@ -1052,6 +1053,168 @@ function transcriptCutRange(
   return { startUs, endUs };
 }
 
+/** Where a recorded word plays in the edit, or undefined when it was cut. */
+function wordTimelineUs(
+  project: ProjectView,
+  sourceId: string,
+  startUs: number,
+): number | undefined {
+  const clip = project.clips?.find(
+    (item) =>
+      item.sourceId === sourceId &&
+      startUs >= item.sourceStartUs &&
+      startUs < item.sourceEndUs,
+  );
+  if (!clip) return undefined;
+  const speed = (clip as { speed?: number }).speed ?? 1;
+  return Math.round(
+    clip.timelineStartUs + (startUs - clip.sourceStartUs) / speed,
+  );
+}
+let transcriptLinesKey = "";
+/** The transcript as text: a row per sentence, every word a button. */
+function renderTranscriptLines(): void {
+  const project = activeProject;
+  if (!project || project.stage !== "edit" || !fullEditor) return;
+  const sourceId = transcriptEditSource.value;
+  const result = transcriptEditResult(project, sourceId);
+  const several = transcriptEditSource.options.length > 1;
+  transcriptEditSource.hidden = !several;
+  transcriptEditSourceLabel.hidden = !several;
+  transcriptEmpty.hidden = !!result;
+  transcriptLines.hidden = !result;
+  transcriptWordFilter.hidden = !result;
+  if (!result) {
+    transcriptLines.replaceChildren();
+    transcriptLinesKey = "";
+    markTranscriptSelection();
+    return;
+  }
+  const needle = transcriptWordFilter.value.trim().toLowerCase();
+  const key = [
+    project.id,
+    sourceId,
+    result.transcript.transcript_id,
+    project.draft.sequence,
+    needle,
+  ].join(":");
+  if (key !== transcriptLinesKey) {
+    transcriptLinesKey = key;
+    const rows: HTMLElement[] = [];
+    let index = 0;
+    let shown = 0;
+    for (const segment of result.transcript.segments) {
+      const words = segment.words.map((word) => ({
+        word,
+        index: index++,
+        text: correctedTranscriptWordText(
+          sourceId,
+          result.transcript.transcript_id,
+          word.word_id,
+          word.text,
+        ),
+      }));
+      if (
+        needle &&
+        !words.some((item) => item.text.toLowerCase().includes(needle))
+      )
+        continue;
+      if (shown > 4000) break;
+      const row = document.createElement("div");
+      row.className = "transcript-line";
+      const firstAt = words
+        .map((item) => wordTimelineUs(project, sourceId, item.word.start_us))
+        .find((at) => at !== undefined);
+      const stamp = document.createElement("button");
+      stamp.type = "button";
+      stamp.className = "transcript-time";
+      stamp.textContent =
+        firstAt === undefined ? "cut" : time(firstAt).replace(/\.\d+$/u, "");
+      stamp.disabled = firstAt === undefined;
+      if (firstAt !== undefined) stamp.dataset.seek = String(firstAt);
+      stamp.setAttribute(
+        "aria-label",
+        firstAt === undefined
+          ? "Cut from the edit"
+          : `Go to ${stamp.textContent}`,
+      );
+      const text = document.createElement("p");
+      text.className = "transcript-text";
+      for (const item of words) {
+        const at = wordTimelineUs(project, sourceId, item.word.start_us);
+        const button = document.createElement("button");
+        button.type = "button";
+        button.className = "transcript-word";
+        button.textContent = item.text;
+        button.dataset.word = item.word.word_id;
+        button.dataset.index = String(item.index);
+        if (at === undefined) button.classList.add("cut");
+        else button.dataset.at = String(at);
+        if (needle && item.text.toLowerCase().includes(needle))
+          button.classList.add("match");
+        text.append(button, " ");
+        shown++;
+      }
+      row.append(stamp, text);
+      rows.push(row);
+    }
+    transcriptLines.replaceChildren(...rows);
+  }
+  markTranscriptSelection();
+}
+/** Shows the chosen words and says what Cut and Correct will act on. */
+function markTranscriptSelection(): void {
+  const start = transcriptLines.querySelector<HTMLElement>(
+    `[data-word="${CSS.escape(transcriptCutStart.value)}"]`,
+  );
+  const end = transcriptLines.querySelector<HTMLElement>(
+    `[data-word="${CSS.escape(transcriptCutEnd.value)}"]`,
+  );
+  const from = Number(start?.dataset.index ?? -1);
+  const to = Number(end?.dataset.index ?? -1);
+  let chosen = 0;
+  for (const word of transcriptLines.querySelectorAll<HTMLElement>(
+    ".transcript-word",
+  )) {
+    const index = Number(word.dataset.index);
+    const inside = from >= 0 && to >= 0 && index >= from && index <= to;
+    word.classList.toggle("chosen", inside);
+    word.setAttribute("aria-pressed", String(inside));
+    if (inside) chosen++;
+  }
+  transcriptSelectionText.textContent =
+    chosen === 0
+      ? "Click a word to choose it. Shift-click another to choose everything in between."
+      : chosen === 1
+        ? `Chosen: “${start?.textContent ?? ""}”`
+        : `Chosen: ${chosen} words, “${start?.textContent ?? ""}” to “${end?.textContent ?? ""}”`;
+}
+function chooseTranscriptWord(target: HTMLElement, extend: boolean): void {
+  const id = target.dataset.word;
+  if (!id) return;
+  const fire = (select: HTMLSelectElement) =>
+    select.dispatchEvent(new Event("change"));
+  const anchor = transcriptLines.querySelector<HTMLElement>(
+    `[data-word="${CSS.escape(transcriptCutStart.value)}"]`,
+  );
+  if (extend && anchor) {
+    const a = Number(anchor.dataset.index);
+    const b = Number(target.dataset.index);
+    const first = a <= b ? anchor : target;
+    const last = a <= b ? target : anchor;
+    transcriptCutStart.value = first.dataset.word!;
+    transcriptCutEnd.value = last.dataset.word!;
+  } else {
+    transcriptCutStart.value = id;
+    transcriptCutEnd.value = id;
+    transcriptEditWord.value = id;
+    fire(transcriptEditWord);
+    if (target.dataset.at) requestFrame(Number(target.dataset.at));
+  }
+  fire(transcriptCutStart);
+  fire(transcriptCutEnd);
+}
+
 function renderTranscriptEditor(): void {
   const project = activeProject;
   const visible = project?.stage === "edit" && fullEditor;
@@ -1090,7 +1253,10 @@ function renderTranscriptEditor(): void {
     transcriptEditSource.options.length === 0 ||
     navigating ||
     transcriptCorrectionPending;
-  if (visible) renderTranscriptWordChoices();
+  if (visible) {
+    renderTranscriptWordChoices();
+    renderTranscriptLines();
+  }
   const selectedWord = currentView?.results
     .find((item) => item.source_id === transcriptEditSource.value)
     ?.transcript.segments.flatMap((segment) => segment.words)

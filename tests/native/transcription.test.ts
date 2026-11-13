@@ -337,7 +337,16 @@ try {
   // Transcript editing belongs to the full editor (ADR 0031).
   await openFullEditor(page);
   await expect(page.locator("#transcript-edit-panel")).toBeVisible();
-  await page.locator("#transcript-edit-details summary").click();
+  // The full editor shows the transcript as text, already open.
+  await expect(page.locator("#transcript-edit-details")).toHaveAttribute(
+    "open",
+    "",
+  );
+  await expect(
+    page.locator("#transcript-lines .transcript-line").first(),
+  ).toBeVisible({
+    timeout: 30_000,
+  });
   await expect
     .poll(() => page.locator("#transcript-edit-word option").count())
     .toBeGreaterThan(0);
@@ -400,8 +409,24 @@ try {
   await inspectionHold("transcript-correction-inspection");
   const secondWord = firstTranscript.segments[0]!.words[1]!;
   const initialDuration = beforeTranscription.value[0]!.timeline.durationUs;
-  await page.locator("#transcript-cut-start").selectOption(firstWord.word_id);
-  await page.locator("#transcript-cut-end").selectOption(secondWord.word_id);
+  // Words are chosen in the text: a click, then a Shift-click.
+  await page
+    .locator(`#transcript-lines [data-word="${firstWord.word_id}"]`)
+    .click();
+  await page
+    .locator(`#transcript-lines [data-word="${secondWord.word_id}"]`)
+    .click({ modifiers: ["Shift"] });
+  await expect(page.locator("#transcript-selection-text")).toContainText(
+    "2 words",
+  );
+  await expect(page.locator("#transcript-lines .chosen")).toHaveCount(2);
+  await expect(page.locator("#transcript-cut-start")).toHaveValue(
+    firstWord.word_id,
+  );
+  await expect(page.locator("#transcript-cut-end")).toHaveValue(
+    secondWord.word_id,
+  );
+  await page.screenshot({ path: join(evidence, "transcript-text.png") });
   await expect(page.locator("#transcript-cut-submit")).toBeEnabled();
   await page.locator("#transcript-cut-submit").click();
   await expect(page.locator("#transcript-cut-status")).toContainText(

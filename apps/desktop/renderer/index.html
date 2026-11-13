@@ -542,37 +542,78 @@
                 >
                   <details id="transcript-edit-details">
                     <summary>Transcript</summary>
-                    <div class="transcript-edit-controls">
-                      <label for="transcript-edit-source">Source</label>
-                      <select id="transcript-edit-source"></select>
-                      <label for="transcript-word-filter">Find a word</label>
+                    <label class="transcript-find" for="transcript-word-filter"
+                      ><span class="visually-hidden">Find a word</span>
                       <input
                         id="transcript-word-filter"
                         type="search"
                         maxlength="80"
                         autocomplete="off"
-                      />
-                      <label for="transcript-edit-word">Word</label>
-                      <select id="transcript-edit-word"></select>
-                      <label for="transcript-cut-start">Cut from word</label>
-                      <select id="transcript-cut-start"></select>
-                      <label for="transcript-cut-end">Through word</label>
-                      <select id="transcript-cut-end"></select>
+                        placeholder="Find a word"
+                    /></label>
+                    <p id="transcript-empty" class="muted" hidden>
+                      No transcript yet. Transcribe the video in Magic Edit to
+                      read it here and cut by words.
+                    </p>
+                    <div
+                      id="transcript-lines"
+                      class="transcript-lines"
+                      aria-label="Transcript words"
+                    ></div>
+                    <div class="transcript-edit-controls">
+                      <label
+                        for="transcript-edit-source"
+                        id="transcript-edit-source-label"
+                        >Recording</label
+                      >
+                      <select id="transcript-edit-source"></select>
+                      <label for="transcript-edit-word" class="visually-hidden"
+                        >Word</label
+                      >
+                      <select
+                        id="transcript-edit-word"
+                        class="visually-hidden"
+                      ></select>
+                      <label for="transcript-cut-start" class="visually-hidden"
+                        >Cut from word</label
+                      >
+                      <select
+                        id="transcript-cut-start"
+                        class="visually-hidden"
+                      ></select>
+                      <label for="transcript-cut-end" class="visually-hidden"
+                        >Through word</label
+                      >
+                      <select
+                        id="transcript-cut-end"
+                        class="visually-hidden"
+                      ></select>
+                    </div>
+                    <div class="transcript-selection">
+                      <p id="transcript-selection-text" class="muted">
+                        Click a word to choose it. Shift-click another to choose
+                        everything in between.
+                      </p>
                       <button id="transcript-cut-submit" type="button">
                         Cut selected words
                       </button>
-                      <label for="transcript-correction-input">
-                        Correct transcript text
+                      <label
+                        for="transcript-correction-input"
+                        class="field-label"
+                      >
+                        Correct the chosen word
                       </label>
-                      <input
-                        id="transcript-correction-input"
-                        type="text"
-                        maxlength="200"
-                        autocomplete="off"
-                      />
-                      <button id="save-transcript-correction" type="button">
-                        Save correction
-                      </button>
+                      <div class="transcript-correction">
+                        <input
+                          id="transcript-correction-input"
+                          type="text"
+                          maxlength="200"
+                          autocomplete="off"
+                        />
+                        <button id="save-transcript-correction" type="button">
+                          Save correction
+                        </button>
+                      </div>
                     </div>
                     <p id="transcript-edit-note">
                       Text fixes do not change the audio. Undo covers them.
