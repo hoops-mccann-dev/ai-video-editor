@@ -60,6 +60,8 @@ import type {
   PlaybackView,
 } from "../../../packages/domain/src/playback-view.ts";
 import type {
+  CameraPreviewRequest,
+  CameraPreviewView,
   RecordingDevices,
   RecordingStartRequest,
   RecordingRegionRequest,
@@ -273,6 +275,9 @@ export interface DesktopBridge {
     request: CaptionSettingsUpdate,
   ): Promise<Reply<CaptionSettings>>;
   getRecordingDevices(): Promise<Reply<RecordingDevices>>;
+  getCameraPreview(
+    request: CameraPreviewRequest,
+  ): Promise<Reply<CameraPreviewView>>;
   getRecording(): Promise<Reply<RecordingView>>;
   startRecording(request: RecordingStartRequest): Promise<Reply<RecordingView>>;
   pickRecordingRegion(
@@ -407,6 +412,7 @@ export const channels = Object.freeze({
   captionsGet: "captions:get",
   captionsSet: "captions:set",
   recordingDevices: "recording:devices",
+  recordingCameraPreview: "recording:camera-preview",
   recordingGet: "recording:get",
   recordingStart: "recording:start",
   recordingPickRegion: "recording:pick-region",

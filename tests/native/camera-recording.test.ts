@@ -56,7 +56,17 @@ try {
     .locator("#record-camera")
     .selectOption({ label: "Test pattern (not a camera)" });
   await expect(page.locator("#record-camera-note")).toBeVisible();
+  // The chosen camera is shown live, read by the app, before recording.
+  await expect(page.locator("#record-camera-image")).toBeVisible({
+    timeout: 30_000,
+  });
+  await expect(page.locator("#record-camera-image")).toHaveAttribute(
+    "src",
+    /^data:image\/jpeg;base64,/u,
+  );
+  await expect(page.locator("#record-camera-live")).toBeVisible();
   await page.screenshot({ path: join(evidence, "record-setup-camera.png") });
+  result.cameraPreview = true;
 
   step = "record";
   await page.locator("#record-start").click();

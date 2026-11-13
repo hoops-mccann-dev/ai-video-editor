@@ -366,6 +366,17 @@ class DesktopIpcContractTests(unittest.TestCase):
                       dict(request, jpeg_base64='not base64!'), dict(request, extra=1)]:
             self.invalid({'channel': 'publish:thumbnail', 'payload': wrong, 'response': {'ok': True, 'value': view}})
 
+    def test_camera_preview_channel(self):
+        request = {'schema_version': '1.0', 'camera_id': 'cam-1'}
+        live = {'status': 'live', 'jpeg_base64': '/9j/4AAQ', 'message': None}
+        failed = {'status': 'failed', 'jpeg_base64': None, 'message': 'The camera could not be opened.'}
+        for value in [live, failed, {'status': 'off', 'jpeg_base64': None, 'message': None}]:
+            self.valid({'channel': 'recording:camera-preview', 'payload': request, 'response': {'ok': True, 'value': value}})
+        self.valid({'channel': 'recording:camera-preview', 'payload': dict(request, camera_id=None), 'response': {'ok': True, 'value': live}})
+        for wrong in [dict(request, camera_id='../x'), dict(request, extra=1), {'schema_version': '1.0'}]:
+            self.invalid({'channel': 'recording:camera-preview', 'payload': wrong, 'response': {'ok': True, 'value': live}})
+        self.invalid({'channel': 'recording:camera-preview', 'payload': request, 'response': {'ok': True, 'value': dict(live, status='playing')}})
+
     def project_view(self):
         return {
             'id': '11111111-1111-4111-8111-111111111111', 'name': 'Synthetic project',

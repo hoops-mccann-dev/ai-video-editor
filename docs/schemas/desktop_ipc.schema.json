@@ -1337,6 +1337,39 @@
       "required": ["channel", "response", "payload"],
       "properties": {
         "channel": {
+          "const": "recording:camera-preview"
+        },
+        "response": {
+          "oneOf": [
+            {
+              "$ref": "#/$defs/error"
+            },
+            {
+              "type": "object",
+              "additionalProperties": false,
+              "required": ["ok", "value"],
+              "properties": {
+                "ok": {
+                  "const": true
+                },
+                "value": {
+                  "$ref": "#/$defs/cameraPreviewView"
+                }
+              }
+            }
+          ]
+        },
+        "payload": {
+          "$ref": "#/$defs/cameraPreviewRequest"
+        }
+      }
+    },
+    {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["channel", "response", "payload"],
+      "properties": {
+        "channel": {
           "const": "publish:thumbnail"
         },
         "response": {
@@ -8438,6 +8471,61 @@
           "minLength": 1,
           "maxLength": 2796216,
           "pattern": "^[A-Za-z0-9+/]+={0,2}$"
+        }
+      }
+    },
+    "cameraPreviewRequest": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["schema_version", "camera_id"],
+      "properties": {
+        "schema_version": {
+          "const": "1.0"
+        },
+        "camera_id": {
+          "anyOf": [
+            {
+              "type": "null"
+            },
+            {
+              "type": "string",
+              "pattern": "^[A-Za-z0-9_-]{1,80}$"
+            }
+          ]
+        }
+      }
+    },
+    "cameraPreviewView": {
+      "description": "The newest camera picture for the recording dialog; main reads the camera, the page never does.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["status", "jpeg_base64", "message"],
+      "properties": {
+        "status": {
+          "enum": ["off", "starting", "live", "failed"]
+        },
+        "jpeg_base64": {
+          "anyOf": [
+            {
+              "type": "null"
+            },
+            {
+              "type": "string",
+              "maxLength": 524288,
+              "pattern": "^[A-Za-z0-9+/]+={0,2}$"
+            }
+          ]
+        },
+        "message": {
+          "anyOf": [
+            {
+              "type": "null"
+            },
+            {
+              "type": "string",
+              "maxLength": 300
+            }
+          ]
         }
       }
     }

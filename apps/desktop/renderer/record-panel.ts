@@ -40,8 +40,66 @@ export function setupRecordPanel(options: {
   const desktopAudioNote = element("record-desktop-audio-note");
   const camera = element<HTMLSelectElement>("record-camera");
   const cameraNote = element("record-camera-note");
+  const cameraImage = element<HTMLImageElement>("record-camera-image");
+  const cameraLive = element("record-camera-live");
+  const cameraStatus = element("record-camera-status");
+  /** The camera picture is asked for a few times a second while shown. */
+  let previewTimer: number | undefined;
+  let previewAsking = false;
+  function showPreview(text: string | null, picture: string | null): void {
+    cameraImage.hidden = !picture;
+    if (picture) cameraImage.src = `data:image/jpeg;base64,${picture}`;
+    else cameraImage.removeAttribute("src");
+    cameraLive.hidden = !picture;
+    cameraStatus.hidden = !text;
+    cameraStatus.textContent = text ?? "";
+  }
+  async function askPreview(): Promise<void> {
+    if (previewAsking) return;
+    const wanted = dialog.open && !setup.hidden ? camera.value : "";
+    if (!wanted) {
+      stopPreview();
+      return;
+    }
+    previewAsking = true;
+    const reply = await window.desktop
+      .getCameraPreview({ schema_version: "1.0", camera_id: wanted })
+      .catch(() => null);
+    previewAsking = false;
+    if (camera.value !== wanted || !dialog.open || setup.hidden) return;
+    if (!reply?.ok) {
+      showPreview("The camera picture could not be shown.", null);
+    } else if (reply.value.status === "failed") {
+      showPreview(reply.value.message, null);
+      window.clearInterval(previewTimer);
+      previewTimer = undefined;
+      return;
+    } else if (reply.value.jpeg_base64) {
+      showPreview(null, reply.value.jpeg_base64);
+    } else {
+      showPreview("Opening the camera…", null);
+    }
+    previewTimer ??= window.setInterval(() => void askPreview(), 250);
+  }
+  function stopPreview(): void {
+    window.clearInterval(previewTimer);
+    previewTimer = undefined;
+    showPreview(
+      camera.disabled
+        ? "No camera found. Connect one to record yourself too."
+        : "Choose a camera to see yourself here.",
+      null,
+    );
+    void window.desktop
+      .getCameraPreview({ schema_version: "1.0", camera_id: null })
+      .catch(() => null);
+  }
   camera.addEventListener("change", () => {
     cameraNote.hidden = !camera.value;
+    window.clearInterval(previewTimer);
+    previewTimer = undefined;
+    if (camera.value) void askPreview();
+    else stopPreview();
   });
   const start = element<HTMLButtonElement>("record-start");
   const cancel = element<HTMLButtonElement>("record-cancel");
@@ -252,6 +310,7 @@ export function setupRecordPanel(options: {
     // Without a camera there is nothing to choose.
     camera.disabled = devices.cameras.length === 0;
     cameraNote.hidden = true;
+    stopPreview();
     const first =
       devices.displays.find((display) => display.primary) ??
       devices.displays[0];
@@ -357,6 +416,8 @@ export function setupRecordPanel(options: {
     active = true;
     showError(null);
     setup.hidden = true;
+    // The camera is let go so the take can open it.
+    stopPreview();
     live.hidden = false;
     close.disabled = true;
     status.hidden = true;
@@ -490,6 +551,7 @@ export function setupRecordPanel(options: {
   });
   dialog.addEventListener("close", () => {
     stopPolling();
+    stopPreview();
     if (!active) openButton.focus();
   });
 

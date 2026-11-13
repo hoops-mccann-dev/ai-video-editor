@@ -330,3 +330,54 @@ export function assertRecordingView(
   if ((view.media !== null) !== (view.status === "finished")) invalid();
   message(view.message);
 }
+
+/**
+ * A live picture of the chosen camera in the recording dialog. Asking with a
+ * camera id starts (or keeps) the preview and returns its newest frame;
+ * asking with null stops it. Main reads the camera; the page never does.
+ */
+export interface CameraPreviewRequest {
+  schema_version: "1.0";
+  camera_id: string | null;
+}
+
+export type CameraPreviewStatus = "off" | "starting" | "live" | "failed";
+
+export interface CameraPreviewView {
+  status: CameraPreviewStatus;
+  /** The newest frame as a small JPEG, or null. */
+  jpeg_base64: string | null;
+  /** A plain sentence when the camera could not be shown. */
+  message: string | null;
+}
+
+/** About 64 kB of JPEG; a 480 pixel wide frame is far smaller. */
+export const cameraPreviewMaxBase64 = 512 * 1024;
+
+export function assertCameraPreviewRequest(
+  value: unknown,
+): asserts value is CameraPreviewRequest {
+  const request = exact(value, ["schema_version", "camera_id"]);
+  if (request.schema_version !== "1.0") invalid();
+  if (request.camera_id !== null) id(request.camera_id);
+}
+
+export function assertCameraPreviewView(
+  value: unknown,
+): asserts value is CameraPreviewView {
+  const view = exact(value, ["status", "jpeg_base64", "message"]);
+  if (!["off", "starting", "live", "failed"].includes(view.status as string))
+    invalid();
+  if (
+    view.jpeg_base64 !== null &&
+    (typeof view.jpeg_base64 !== "string" ||
+      view.jpeg_base64.length > cameraPreviewMaxBase64 ||
+      !/^[A-Za-z0-9+/]+={0,2}$/u.test(view.jpeg_base64))
+  )
+    invalid();
+  if (
+    view.message !== null &&
+    (typeof view.message !== "string" || view.message.length > 300)
+  )
+    invalid();
+}

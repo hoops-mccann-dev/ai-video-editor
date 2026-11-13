@@ -547,3 +547,85 @@ export function parseInputStarts(stderr: string): number[] {
   }
   return starts;
 }
+
+/**
+ * FFmpeg arguments for the camera preview in the recording dialog: the same
+ * device as a take, read at a low rate and written as a stream of small JPEG
+ * pictures to stdout. Nothing is saved.
+ */
+export function cameraPreviewArguments(camera: VideoInput): string[] {
+  const size = `${cameraCapture.width}x${cameraCapture.height}`;
+  const rate = String(cameraCapture.frameRate);
+  const input =
+    camera.format === "test_pattern"
+      ? ["-f", "lavfi", "-i", `smptebars=size=${size}:rate=${rate},realtime`]
+      : camera.format === "dshow"
+        ? [
+            "-f",
+            "dshow",
+            "-framerate",
+            rate,
+            "-video_size",
+            size,
+            "-i",
+            `video=${camera.device}`,
+          ]
+        : camera.format === "avfoundation"
+          ? [
+              "-f",
+              "avfoundation",
+              "-framerate",
+              rate,
+              "-video_size",
+              size,
+              "-i",
+              `${camera.device}:none`,
+            ]
+          : [
+              "-f",
+              "v4l2",
+              "-framerate",
+              rate,
+              "-video_size",
+              size,
+              "-i",
+              camera.device,
+            ];
+  return [
+    "-hide_banner",
+    "-nostdin",
+    "-loglevel",
+    "error",
+    ...input,
+    "-an",
+    "-vf",
+    "fps=6,scale=480:-2",
+    "-c:v",
+    "mjpeg",
+    "-q:v",
+    "6",
+    "-f",
+    "mjpeg",
+    "pipe:1",
+  ];
+}
+
+/**
+ * Splits a stream of concatenated JPEG pictures. Returns the complete
+ * pictures found and the bytes left over for the next chunk.
+ */
+export function splitJpegStream(buffer: Buffer): {
+  frames: Buffer[];
+  rest: Buffer;
+} {
+  const frames: Buffer[] = [];
+  let at = 0;
+  for (;;) {
+    const start = buffer.indexOf(Buffer.from([0xff, 0xd8]), at);
+    if (start < 0) return { frames, rest: Buffer.alloc(0) };
+    const end = buffer.indexOf(Buffer.from([0xff, 0xd9]), start + 2);
+    if (end < 0) return { frames, rest: buffer.subarray(start) };
+    frames.push(buffer.subarray(start, end + 2));
+    at = end + 2;
+  }
+}

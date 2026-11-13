@@ -249,6 +249,7 @@ import {
   assertRecordingStartRequest,
   assertRecordingRegionRequest,
   assertInterruptedTakeRequest,
+  assertCameraPreviewRequest,
   assertRecordingRegionResult,
   assertRecordingView,
 } from "../../../packages/domain/src/recording-view.ts";
@@ -1307,6 +1308,10 @@ async function start(): Promise<void> {
   register(channels.recordingDevices, async (request) => {
     assertEmptyRequest(request);
     return recorder!.devices();
+  });
+  register(channels.recordingCameraPreview, async (request) => {
+    assertCameraPreviewRequest(request);
+    return recorder!.cameraPreview(request.camera_id);
   });
   register(channels.recordingGet, async (request) => {
     assertEmptyRequest(request);

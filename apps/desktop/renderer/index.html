@@ -1803,53 +1803,71 @@
         ></button>
       </div>
       <div id="record-setup" class="record-setup">
-        <p class="field-label" id="record-display-label">Screen</p>
-        <div
-          id="record-displays"
-          class="choice-grid"
-          role="radiogroup"
-          aria-labelledby="record-display-label"
-        ></div>
-        <p class="field-label" id="record-area-label">Area</p>
-        <div
-          class="area-choice"
-          role="radiogroup"
-          aria-labelledby="record-area-label"
-        >
-          <button
-            type="button"
-            role="radio"
-            id="record-area-whole"
-            aria-checked="true"
-          >
-            Whole screen</button
-          ><button
-            type="button"
-            role="radio"
-            id="record-area-part"
-            aria-checked="false"
-            tabindex="-1"
-          >
-            Part of the screen
-          </button>
+        <div class="record-columns">
+          <div class="record-form">
+            <p class="field-label" id="record-display-label">Screen</p>
+            <div
+              id="record-displays"
+              class="choice-grid"
+              role="radiogroup"
+              aria-labelledby="record-display-label"
+            ></div>
+            <p class="field-label" id="record-area-label">Area</p>
+            <div
+              class="area-choice"
+              role="radiogroup"
+              aria-labelledby="record-area-label"
+            >
+              <button
+                type="button"
+                role="radio"
+                id="record-area-whole"
+                aria-checked="true"
+              >
+                Whole screen</button
+              ><button
+                type="button"
+                role="radio"
+                id="record-area-part"
+                aria-checked="false"
+                tabindex="-1"
+              >
+                Part of the screen
+              </button>
+            </div>
+            <p id="record-area-size" class="muted" hidden></p>
+            <label for="record-microphone" class="field-label"
+              >Microphone</label
+            >
+            <select id="record-microphone"></select>
+            <label class="switch" for="record-desktop-audio"
+              ><input id="record-desktop-audio" type="checkbox" checked />Record
+              computer sound</label
+            >
+            <p id="record-desktop-audio-note" class="muted" hidden>
+              Not available on this computer, so only the microphone is
+              recorded.
+            </p>
+            <label for="record-camera" class="field-label">Camera</label>
+            <select id="record-camera"></select>
+          </div>
+          <div class="record-camera-panel">
+            <div id="record-camera-frame" class="record-camera-frame">
+              <img id="record-camera-image" alt="Camera preview" hidden />
+              <span id="record-camera-live" class="record-camera-live" hidden
+                >Live</span
+              >
+              <p id="record-camera-status" class="record-camera-status">
+                Choose a camera to see yourself here.
+              </p>
+            </div>
+            <p id="record-camera-note" class="muted" hidden>
+              Saved as its own video, so you can place it anywhere.
+            </p>
+          </div>
         </div>
-        <p id="record-area-size" class="muted" hidden></p>
-        <label for="record-microphone" class="field-label">Microphone</label>
-        <select id="record-microphone"></select>
-        <label class="switch" for="record-desktop-audio"
-          ><input id="record-desktop-audio" type="checkbox" checked />Record
-          computer sound</label
-        >
-        <p id="record-desktop-audio-note" class="muted" hidden>
-          Not available on this computer, so only the microphone is recorded.
-        </p>
-        <label for="record-camera" class="field-label">Camera</label>
-        <select id="record-camera"></select>
-        <p id="record-camera-note" class="muted" hidden>
-          Saved as its own video, so you can place it anywhere.
-        </p>
-        <p id="record-note" class="muted">Saved losslessly on this device.</p>
-        <div class="dialog-actions">
+        <div class="dialog-actions record-actions">
+          <p id="record-note" class="muted">Saved losslessly on this device.</p>
           <button type="button" id="record-cancel">Cancel</button
           ><button
             type="button"

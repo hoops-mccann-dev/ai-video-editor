@@ -1,14 +1,16 @@
-import { execFile } from "node:child_process";
+import { execFile, spawn, type ChildProcess } from "node:child_process";
 import { randomUUID } from "node:crypto";
 import { mkdir, readFile, readdir, rm } from "node:fs/promises";
 import { join } from "node:path";
 import {
+  cameraPreviewArguments,
   captureSize,
   parseDshowAudio,
   parseDshowDesktopAudio,
   parseDshowVideo,
   parsePulseDesktopAudio,
   parsePulseSources,
+  splitJpegStream,
   testDesktopInput,
   testPatternCamera,
   testToneInput,
@@ -32,6 +34,7 @@ import {
   minimumRegionSize,
   recordingIssues,
   type InterruptedTake,
+  type CameraPreviewView,
   type InterruptedTakes,
   type RecordingDevices,
   type RecordingRegion,
@@ -145,6 +148,15 @@ export class DesktopRecorder {
   private directory: string | null = null;
   private view: RecordingView = idle;
   private wantRecording = false;
+  /** The camera picture in the recording dialog, while it is open. */
+  private preview: {
+    cameraId: string;
+    child: ChildProcess;
+    frame: Buffer | null;
+    status: "starting" | "live" | "failed";
+    stopping: boolean;
+    idle: ReturnType<typeof setTimeout> | null;
+  } | null = null;
 
   constructor(options: RecorderOptions) {
     this.options = options;
@@ -409,8 +421,115 @@ export class DesktopRecorder {
     return region;
   }
 
+  /**
+   * The newest picture of a camera for the recording dialog. Asking keeps the
+   * preview running; it stops by itself a few seconds after the last ask, when
+   * asked with null, and before a take starts (the camera can only be open
+   * once).
+   */
+  async cameraPreview(cameraId: string | null): Promise<CameraPreviewView> {
+    const off: CameraPreviewView = {
+      status: "off",
+      jpeg_base64: null,
+      message: null,
+    };
+    if (cameraId === null || this.busy()) {
+      await this.stopPreview();
+      return off;
+    }
+    const camera = this.cameras.get(cameraId);
+    if (!camera) {
+      await this.stopPreview();
+      return {
+        status: "failed",
+        jpeg_base64: null,
+        message: "This camera is no longer connected. Choose it again.",
+      };
+    }
+    if (this.preview && this.preview.cameraId !== cameraId)
+      await this.stopPreview();
+    if (!this.preview) {
+      const child = spawn(this.ffmpeg, cameraPreviewArguments(camera), {
+        stdio: ["ignore", "pipe", "ignore"],
+        windowsHide: true,
+      });
+      const preview: NonNullable<DesktopRecorder["preview"]> = {
+        cameraId,
+        child,
+        frame: null,
+        status: "starting",
+        stopping: false,
+        idle: null,
+      };
+      let pending: Buffer = Buffer.alloc(0);
+      child.stdout?.on("data", (chunk: Buffer) => {
+        // Keep at most one partial picture between chunks.
+        const { frames, rest } = splitJpegStream(
+          Buffer.concat([pending, chunk]),
+        );
+        pending = rest.length > 1_000_000 ? Buffer.alloc(0) : rest;
+        const newest = frames.at(-1);
+        if (newest && newest.length <= 384 * 1024) {
+          preview.frame = Buffer.from(newest);
+          preview.status = "live";
+        }
+      });
+      child.on("error", () => {
+        if (!preview.stopping) preview.status = "failed";
+      });
+      child.on("exit", () => {
+        if (!preview.stopping) preview.status = "failed";
+      });
+      this.preview = preview;
+    }
+    const preview = this.preview;
+    if (preview.idle) clearTimeout(preview.idle);
+    preview.idle = setTimeout(() => void this.stopPreview(), 4000);
+    if (preview.status === "failed") {
+      await this.stopPreview();
+      return {
+        status: "failed",
+        jpeg_base64: null,
+        message:
+          "The camera could not be opened. Close other apps that use it, then choose it again.",
+      };
+    }
+    return {
+      status: preview.status,
+      jpeg_base64:
+        preview.status === "live" && preview.frame
+          ? preview.frame.toString("base64")
+          : null,
+      message: null,
+    };
+  }
+
+  /** Stops the dialog's camera picture and waits until the camera is free. */
+  private async stopPreview(): Promise<void> {
+    const preview = this.preview;
+    if (!preview) return;
+    this.preview = null;
+    preview.stopping = true;
+    if (preview.idle) clearTimeout(preview.idle);
+    const child = preview.child;
+    if (child.exitCode !== null || child.signalCode !== null) return;
+    await new Promise<void>((resolve) => {
+      const done = setTimeout(() => {
+        child.kill("SIGKILL");
+        resolve();
+      }, 2000);
+      child.once("exit", () => {
+        clearTimeout(done);
+        resolve();
+      });
+      child.kill();
+    });
+  }
+
   async start(request: RecordingStartRequest): Promise<RecordingView> {
     if (this.busy()) throw new RecordingError(recordingIssues.busy);
+    // The camera can be open only once: the dialog's picture lets it go.
+    await this.stopPreview();
     const message = this.unavailable();
     if (message) throw new RecordingError(message);
     const whole = this.displays.get(request.display_id);
