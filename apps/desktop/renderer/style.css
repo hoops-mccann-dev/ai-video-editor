@@ -5667,3 +5667,12 @@ button.transcript-word.cut {
   background: transparent;
   border: 0;
 }
+
+/* Settings has room for its longer sections (shortcut names stay on one line). */
+#settings-dialog {
+  width: min(880px, calc(100vw - 32px));
+}
+/* An empty "What Magic Edit did" is as tall as its sentence, not the picture. */
+.did-card:has(#did-empty:not([hidden])) {
+  align-self: start;
+}
