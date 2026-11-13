@@ -88,3 +88,63 @@ test("FFmpeg turns the test camera into a stream of small JPEG pictures", async 
   assert.ok(frames.length >= 4, `pictures: ${frames.length}`);
   assert.ok(frames.every((frame) => frame.length < 128 * 1024));
 });
+
+test("a camera's reported modes are read and the best picture is chosen", async () => {
+  const { parseDshowModes, chooseCameraMode, cameraInputArguments } =
+    await import("../../packages/recorder/src/capture.ts");
+  const listing = [
+    "[dshow @ 0000020] DirectShow video device options (from video devices)",
+    '[dshow @ 0000020]  Pin "Capture" (alternative pin name "0")',
+    "[dshow @ 0000020]   pixel_format=yuyv422  min s=640x480 fps=30 max s=640x480 fps=30",
+    "[dshow @ 0000020]   pixel_format=yuyv422  min s=1280x720 fps=10 max s=1280x720 fps=10",
+    "[dshow @ 0000020]   vcodec=mjpeg  min s=1280x720 fps=30 max s=1280x720 fps=30",
+    "[dshow @ 0000020]   vcodec=mjpeg  min s=1920x1080 fps=30 max s=1920x1080 fps=30",
+  ].join("\r\n");
+  const modes = parseDshowModes(listing);
+  assert.equal(modes.length, 4);
+  assert.deepEqual(chooseCameraMode(modes), {
+    width: 1280,
+    height: 720,
+    frameRate: 30,
+    codec: "mjpeg",
+  });
+  // A camera without 720p at a smooth rate: the closest smooth size.
+  assert.deepEqual(
+    chooseCameraMode([
+      { width: 640, height: 480, frameRate: 30 },
+      { width: 1920, height: 1080, frameRate: 30, codec: "mjpeg" },
+      { width: 1280, height: 720, frameRate: 10 },
+    ]),
+    { width: 1920, height: 1080, frameRate: 30, codec: "mjpeg" },
+  );
+  // Only slow modes: the fastest one, at its own rate.
+  assert.deepEqual(
+    chooseCameraMode([
+      { width: 1280, height: 720, frameRate: 15 },
+      { width: 640, height: 480, frameRate: 15.0002 },
+    ]),
+    { width: 1280, height: 720, frameRate: 15 },
+  );
+  assert.equal(chooseCameraMode([]), null);
+  // Nothing reported: the camera's own default, no size or rate forced.
+  const plain = cameraInputArguments({
+    id: "c",
+    label: "Cam",
+    format: "dshow",
+    device: "Cam",
+    mode: null,
+  });
+  assert.ok(!plain.includes("-video_size"));
+  const chosen = cameraInputArguments({
+    id: "c",
+    label: "Cam",
+    format: "dshow",
+    device: "Cam",
+    mode: { width: 1280, height: 720, frameRate: 30, codec: "mjpeg" },
+  });
+  assert.deepEqual(
+    chosen.slice(chosen.indexOf("-vcodec"), chosen.indexOf("-vcodec") + 2),
+    ["-vcodec", "mjpeg"],
+  );
+  assert.equal(chosen.at(-1), "video=Cam");
+});

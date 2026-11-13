@@ -5,8 +5,10 @@ import { join } from "node:path";
 import {
   cameraPreviewArguments,
   captureSize,
+  chooseCameraMode,
   parseDshowAudio,
   parseDshowDesktopAudio,
+  parseDshowModes,
   parseDshowVideo,
   parsePulseDesktopAudio,
   parsePulseSources,
@@ -245,9 +247,24 @@ export class DesktopRecorder {
         "-i",
         "dummy",
       ]);
+      const cameras = parseDshowVideo(text).slice(0, 8);
+      // Each camera says which pictures it can give; the best one is asked
+      // for, so a camera without 1280 by 720 at 30 still opens.
+      for (const camera of cameras) {
+        const options = await list(this.ffmpeg, [
+          "-hide_banner",
+          "-f",
+          "dshow",
+          "-list_options",
+          "true",
+          "-i",
+          `video=${camera.device}`,
+        ]);
+        camera.mode = chooseCameraMode(parseDshowModes(options));
+      }
       return {
         microphones: parseDshowAudio(text),
-        cameras: parseDshowVideo(text),
+        cameras,
         // The loopback helper records any Windows output device; the
         // DirectShow mix device is only the fallback.
         desktopAudio: this.options.loopback

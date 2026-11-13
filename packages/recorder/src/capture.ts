@@ -42,6 +42,20 @@ export interface VideoInput {
   /** FFmpeg input format and device name; main only. */
   format: "v4l2" | "dshow" | "avfoundation" | "test_pattern";
   device: string;
+  /**
+   * The picture the camera is asked for: chosen from what it reports it can
+   * do (Windows), null for the camera's own default, or absent for the
+   * standard 1280 by 720 at 30.
+   */
+  mode?: CameraMode | null;
+}
+
+export interface CameraMode {
+  width: number;
+  height: number;
+  frameRate: number;
+  /** Ask for the camera's compressed picture (most webcams reach 30 fps only so). */
+  codec?: "mjpeg";
 }
 
 /** The picture size and rate the camera is asked for. */
@@ -219,55 +233,13 @@ export function segmentArguments(request: SegmentRequest): string[] {
   if (camera) {
     if (!request.cameraOutputPath)
       throw new Error("A camera recording needs an output file.");
-    const size = `${cameraCapture.width}x${cameraCapture.height}`;
-    const rate = String(cameraCapture.frameRate);
     cameraInput.push(
       "-thread_queue_size",
       "1024",
       "-use_wallclock_as_timestamps",
       "1",
     );
-    if (camera.format === "test_pattern")
-      // Labelled synthetic camera for repeatable tests; never a real device.
-      cameraInput.push(
-        "-f",
-        "lavfi",
-        "-i",
-        `smptebars=size=${size}:rate=${rate},realtime`,
-      );
-    else if (camera.format === "dshow")
-      cameraInput.push(
-        "-f",
-        "dshow",
-        "-framerate",
-        rate,
-        "-video_size",
-        size,
-        "-i",
-        `video=${camera.device}`,
-      );
-    else if (camera.format === "avfoundation")
-      cameraInput.push(
-        "-f",
-        "avfoundation",
-        "-framerate",
-        rate,
-        "-video_size",
-        size,
-        "-i",
-        `${camera.device}:none`,
-      );
-    else
-      cameraInput.push(
-        "-f",
-        "v4l2",
-        "-framerate",
-        rate,
-        "-video_size",
-        size,
-        "-i",
-        camera.device,
-      );
+    cameraInput.push(...cameraInputArguments(camera));
   }
   const cameraIndex = 1 + sources.length;
   return [
@@ -554,43 +526,7 @@ export function parseInputStarts(stderr: string): number[] {
  * pictures to stdout. Nothing is saved.
  */
 export function cameraPreviewArguments(camera: VideoInput): string[] {
-  const size = `${cameraCapture.width}x${cameraCapture.height}`;
-  const rate = String(cameraCapture.frameRate);
-  const input =
-    camera.format === "test_pattern"
-      ? ["-f", "lavfi", "-i", `smptebars=size=${size}:rate=${rate},realtime`]
-      : camera.format === "dshow"
-        ? [
-            "-f",
-            "dshow",
-            "-framerate",
-            rate,
-            "-video_size",
-            size,
-            "-i",
-            `video=${camera.device}`,
-          ]
-        : camera.format === "avfoundation"
-          ? [
-              "-f",
-              "avfoundation",
-              "-framerate",
-              rate,
-              "-video_size",
-              size,
-              "-i",
-              `${camera.device}:none`,
-            ]
-          : [
-              "-f",
-              "v4l2",
-              "-framerate",
-              rate,
-              "-video_size",
-              size,
-              "-i",
-              camera.device,
-            ];
+  const input = cameraInputArguments(camera);
   return [
     "-hide_banner",
     "-nostdin",
@@ -628,4 +564,111 @@ export function splitJpegStream(buffer: Buffer): {
     frames.push(buffer.subarray(start, end + 2));
     at = end + 2;
   }
+}
+
+/**
+ * The FFmpeg input for a camera: its device and the picture it is asked
+ * for. Shared by a take and by the preview, so both open it the same way.
+ */
+export function cameraInputArguments(camera: VideoInput): string[] {
+  const mode =
+    camera.mode === undefined
+      ? {
+          width: cameraCapture.width,
+          height: cameraCapture.height,
+          frameRate: cameraCapture.frameRate,
+        }
+      : camera.mode;
+  const picture = mode
+    ? [
+        ...(mode.codec === "mjpeg" ? ["-vcodec", "mjpeg"] : []),
+        "-framerate",
+        String(mode.frameRate),
+        "-video_size",
+        `${mode.width}x${mode.height}`,
+      ]
+    : [];
+  if (camera.format === "test_pattern") {
+    const size = `${mode?.width ?? cameraCapture.width}x${mode?.height ?? cameraCapture.height}`;
+    // Labelled synthetic camera for repeatable tests; never a real device.
+    return [
+      "-f",
+      "lavfi",
+      "-i",
+      `smptebars=size=${size}:rate=${mode?.frameRate ?? cameraCapture.frameRate},realtime`,
+    ];
+  }
+  if (camera.format === "dshow")
+    return [
+      "-f",
+      "dshow",
+      // A camera that delivers faster than it is read must not drop frames.
+      "-rtbufsize",
+      "512M",
+      ...picture,
+      "-i",
+      `video=${camera.device}`,
+    ];
+  if (camera.format === "avfoundation")
+    return ["-f", "avfoundation", ...picture, "-i", `${camera.device}:none`];
+  return ["-f", "v4l2", ...picture, "-i", camera.device];
+}
+
+/**
+ * The modes a DirectShow camera reports (`-list_options true`): each line
+ * names a codec or pixel format and the largest size and rate it allows.
+ */
+export function parseDshowModes(text: string): CameraMode[] {
+  const modes: CameraMode[] = [];
+  for (const line of text.split(/\r?\n/u)) {
+    const match =
+      /(?:vcodec=(\w+)|pixel_format=(\w+)).*?max s=(\d{2,5})x(\d{2,5}) fps=([\d.]+)/u.exec(
+        line,
+      );
+    if (!match) continue;
+    const width = Number(match[3]);
+    const height = Number(match[4]);
+    const frameRate = Number(match[5]);
+    if (!(width > 0 && height > 0 && frameRate > 0)) continue;
+    modes.push({
+      width,
+      height,
+      frameRate,
+      ...(match[1] === "mjpeg" ? { codec: "mjpeg" as const } : {}),
+    });
+  }
+  return modes;
+}
+
+/**
+ * The picture to ask a camera for: 1280 by 720 at 30 when it can, otherwise
+ * the size closest to 720p that keeps at least 24 frames a second, otherwise
+ * its fastest mode. Null when it reported nothing (its own default is used).
+ */
+export function chooseCameraMode(
+  modes: readonly CameraMode[],
+): CameraMode | null {
+  if (modes.length === 0) return null;
+  const smooth = modes.filter((mode) => mode.frameRate >= 23.9);
+  const pool = smooth.length > 0 ? smooth : modes;
+  const rank = (mode: CameraMode): number => {
+    if (mode.width === 1280 && mode.height === 720) return 0;
+    if (mode.height > 720 && mode.height <= 1080)
+      return 1 + mode.height / 10_000;
+    if (mode.height < 720) return 3 - mode.height / 10_000;
+    return 5 + mode.height / 10_000;
+  };
+  const best = [...pool].sort(
+    (a, b) =>
+      rank(a) - rank(b) ||
+      // Same size: the compressed picture usually reaches the higher rate.
+      b.frameRate - a.frameRate ||
+      (a.codec === "mjpeg" ? -1 : 1),
+  )[0]!;
+  return {
+    width: best.width,
+    height: best.height,
+    frameRate: Math.min(30, Math.floor(best.frameRate + 0.01)),
+    ...(best.codec ? { codec: best.codec } : {}),
+  };
 }
