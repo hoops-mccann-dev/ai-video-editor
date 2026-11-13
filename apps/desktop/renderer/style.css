@@ -5692,3 +5692,12 @@ button.transcript-word.cut {
   margin: 0;
   font-size: var(--text-small);
 }
+@media (max-width: 1000px), (max-height: 680px) {
+  #viewer[data-editor="full"] #transcript-edit-details[open],
+  #viewer[data-editor="full"] .transcript-lines {
+    flex: none;
+  }
+  #viewer[data-editor="full"] .transcript-lines {
+    max-height: 360px;
+  }
+}
