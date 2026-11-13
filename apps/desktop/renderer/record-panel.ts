@@ -40,17 +40,38 @@ export function setupRecordPanel(options: {
   const desktopAudioNote = element("record-desktop-audio-note");
   const camera = element<HTMLSelectElement>("record-camera");
   const cameraNote = element("record-camera-note");
-  const cameraImage = element<HTMLImageElement>("record-camera-image");
+  const cameraImage = element<HTMLCanvasElement>("record-camera-image");
   const cameraLive = element("record-camera-live");
   const cameraStatus = element("record-camera-status");
   /** The camera picture is asked for a few times a second while shown. */
   let previewTimer: number | undefined;
   let previewAsking = false;
-  function showPreview(text: string | null, picture: string | null): void {
-    cameraImage.hidden = !picture;
-    if (picture) cameraImage.src = `data:image/jpeg;base64,${picture}`;
-    else cameraImage.removeAttribute("src");
-    cameraLive.hidden = !picture;
+  /** The picture is drawn, not linked: the page loads no images from data. */
+  async function drawPicture(picture: string): Promise<boolean> {
+    try {
+      const binary = atob(picture);
+      const bytes = new Uint8Array(binary.length);
+      for (let at = 0; at < binary.length; at++)
+        bytes[at] = binary.charCodeAt(at);
+      const bitmap = await createImageBitmap(
+        new Blob([bytes], { type: "image/jpeg" }),
+      );
+      if (cameraImage.width !== bitmap.width) cameraImage.width = bitmap.width;
+      if (cameraImage.height !== bitmap.height)
+        cameraImage.height = bitmap.height;
+      cameraImage.getContext("2d")?.drawImage(bitmap, 0, 0);
+      bitmap.close();
+      cameraImage.dataset.frames = String(
+        Number(cameraImage.dataset.frames ?? 0) + 1,
+      );
+      return true;
+    } catch {
+      return false;
+    }
+  }
+  function showPreview(text: string | null, live: boolean): void {
+    cameraImage.hidden = !live;
+    cameraLive.hidden = !live;
     cameraStatus.hidden = !text;
     cameraStatus.textContent = text ?? "";
   }
@@ -68,16 +89,19 @@ export function setupRecordPanel(options: {
     previewAsking = false;
     if (camera.value !== wanted || !dialog.open || setup.hidden) return;
     if (!reply?.ok) {
-      showPreview("The camera picture could not be shown.", null);
+      showPreview("The camera picture could not be shown.", false);
     } else if (reply.value.status === "failed") {
-      showPreview(reply.value.message, null);
+      showPreview(reply.value.message, false);
       window.clearInterval(previewTimer);
       previewTimer = undefined;
       return;
-    } else if (reply.value.jpeg_base64) {
-      showPreview(null, reply.value.jpeg_base64);
+    } else if (
+      reply.value.jpeg_base64 &&
+      (await drawPicture(reply.value.jpeg_base64))
+    ) {
+      showPreview(null, true);
     } else {
-      showPreview("Opening the camera…", null);
+      showPreview("Opening the camera…", false);
     }
     previewTimer ??= window.setInterval(() => void askPreview(), 250);
   }
@@ -88,8 +112,9 @@ export function setupRecordPanel(options: {
       camera.disabled
         ? "No camera found. Connect one to record yourself too."
         : "Choose a camera to see yourself here.",
-      null,
+      false,
     );
+    delete cameraImage.dataset.frames;
     void window.desktop
       .getCameraPreview({ schema_version: "1.0", camera_id: null })
       .catch(() => null);

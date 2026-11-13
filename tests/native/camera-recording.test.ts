@@ -60,10 +60,33 @@ try {
   await expect(page.locator("#record-camera-image")).toBeVisible({
     timeout: 30_000,
   });
-  await expect(page.locator("#record-camera-image")).toHaveAttribute(
-    "src",
-    /^data:image\/jpeg;base64,/u,
-  );
+  // Several pictures arrive, and they are really drawn (not blank).
+  await expect
+    .poll(
+      () =>
+        page.evaluate(() =>
+          Number(
+            document.querySelector<HTMLCanvasElement>("#record-camera-image")
+              ?.dataset.frames ?? 0,
+          ),
+        ),
+      { timeout: 30_000 },
+    )
+    .toBeGreaterThan(3);
+  const painted = await page.evaluate(() => {
+    const canvas = document.querySelector<HTMLCanvasElement>(
+      "#record-camera-image",
+    )!;
+    const data = canvas
+      .getContext("2d")!
+      .getImageData(0, 0, canvas.width, canvas.height).data;
+    let colourful = 0;
+    for (let at = 0; at < data.length; at += 4 * 97)
+      if (Math.max(data[at]!, data[at + 1]!, data[at + 2]!) > 40) colourful++;
+    return { width: canvas.width, colourful };
+  });
+  assert.ok(painted.width >= 320, `picture width ${painted.width}`);
+  assert.ok(painted.colourful > 50, "the picture is drawn, not blank");
   await expect(page.locator("#record-camera-live")).toBeVisible();
   await page.screenshot({ path: join(evidence, "record-setup-camera.png") });
   result.cameraPreview = true;
