@@ -16,6 +16,10 @@
 3. **Image tool sign-in is gone for every session** (401 invalid_refresh_token, confirmed from the main coordinator's session too); he has the command to sign in again. Meanwhile UI is built from the existing design language and judged by a fresh reviewer on a real guest screenshot; the generated preview (`local-data/urushi-coordinator/preview-request-record-check.md`) is a later optional step. Do not retry until the main coordinator says it is back.
 4. **Checkpoint E (later):** his own Google Cloud project and Desktop OAuth client (`docs/guide/youtube-upload.md`), then one private test upload.
 
+## Portfolio lines (D-312, 2026-12-09)
+
+U-1 gates B to F with Windows recording first (gate B done with one short real recording with the owner); U-2 dress rehearsal aligned with the tutorial rehearsal by milestone; U-3 take standards, assets and defects from the video coordinator; U-4 after the 13 December playtest: name Urushi in the GitHub repository description.
+
 ## Decisions taken tonight
 
 - U-001 to U-007 in `DECISIONS.md`.
