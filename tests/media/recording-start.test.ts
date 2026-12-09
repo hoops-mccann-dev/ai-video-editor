@@ -48,7 +48,10 @@ test("the microphone list is probed once, not on every dialog open", async () =>
   );
   try {
     let probes = 0;
-    const service = windowsRecorder(root, async () => {
+    // Camera mode queries (-list_options) are part of one probe; count
+    // only the device listings.
+    const service = windowsRecorder(root, async (_executable, args) => {
+      if (!args.includes("-list_devices")) return "";
       probes++;
       await new Promise((resolve) => setTimeout(resolve, 60));
       return dshowListing;
@@ -74,7 +77,9 @@ test("a blank probe answer is retried once and never cached", async () => {
   try {
     const answers = ["", "", dshowListing];
     let probes = 0;
-    const service = windowsRecorder(root, async () => answers[probes++] ?? "");
+    const service = windowsRecorder(root, async (_executable, args) =>
+      args.includes("-list_devices") ? (answers[probes++] ?? "") : "",
+    );
     // Both tries of the first dialog open come back blank: nothing cached.
     assert.deepEqual((await service.devices()).microphones, []);
     assert.equal(probes, 2);

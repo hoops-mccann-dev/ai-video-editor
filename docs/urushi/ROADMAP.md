@@ -1,0 +1,63 @@
+# Urushi roadmap
+
+The one roadmap for making Urushi the main application for filming, editing, rendering and distributing videos. Order follows dependencies; work runs in parallel where it is safe. Status is updated in `RESUME.md` after each step and in `READINESS.md` per gate. Baseline: `AUDIT-2026-12-09.md`. Decisions: `DECISIONS.md`. Tests: `TEST-MATRIX.md`.
+
+Principles: extend the existing app (U-001); deterministic local tools first, a model only where judgement is needed; every feature is proven on rendered output, never on a preview or a mock; hardware and account steps are proven only with the owner at a checkpoint.
+
+## Gate A: audit and working build (2026-12-09)
+
+Audit, decision register, test matrix, readiness checklist, this roadmap, a passing `npm run check` and a fresh packaged build passing native smoke tests in the isolated guest.
+
+## Gate B: recording-ready (first priority after A)
+
+Goal: a reliable screen, facecam and audio recording made by the owner on the tutorial PC, played back and recovered.
+
+| Step | Work | Proof |
+| --- | --- | --- |
+| B1 | **Recording check** in the New recording dialog: live microphone and computer-sound meters with a clipping warning, camera picture, free disk space against the estimated size of an FFV1 take per minute, the chosen drive, and a 5-second test take that plays back. Blocking problems are named before Record is pressed. | Unit tests for size estimate and level parsing; native `recording` test extended with synthetic devices. |
+| B2 | **Markers during recording**: a hotkey and a button drop a marker (optional note) into the take; markers appear on the timeline and become chapter candidates in Publish. | Session schema, recovery keeps markers, native test. |
+| B3 | **Separate audio tracks**: microphone and computer sound are also kept as their own PCM files beside the mixed track, so the edit can lower game sound under the voice. | Media test that finds each tone in its own file and the sum in the mix. |
+| B4 | **Window capture** on Windows (gdigrab by window title, window list) and a 60 fps option. | Command-line unit tests; real check at the checkpoint. |
+| B5 | **Windows build** of the current `main` with the Rust engine (installer 0.0.7 preview), Wine smoke, then **checkpoint B** with the owner. | Installer hash; owner's short recording with camera, microphone and game sound, playback, a deliberately interrupted take recovered. |
+| B6 | **OBS bridge** (optional, U-003): connect to the user's OBS through obs-websocket, start/stop/pause, chapter markers, and import of the finished OBS recording into the project. Decided after checkpoint B shows whether the native recorder meets the bar. | Protocol tests against a local mock server; real check with the owner's OBS. |
+
+## Gate C: editing-ready
+
+Goal: a real sample is imported, edited automatically and by hand, captioned, mixed and exported through Urushi, and the project survives a restart.
+
+| Step | Work |
+| --- | --- |
+| C1 | Restore a working AI route for real-footage tests (the guest's Claude account is blocked by its organization; owner decision). Until then the deterministic Magic Edit tightening and manual tools are tested without a model. |
+| C2 | Real-footage regression: the owner's two recordings as one project in the guest, Magic Edit, manual corrections, captions, sound, export to the lossless master and an MP4, frames and loudness checked. |
+| C3 | Audio for screen tutorials: use B3's separate tracks (game sound ducked under voice), per-part gain, waveform in the timeline lane. |
+| C4 | Media relink for moved or renamed sources (hash-checked). |
+| C5 | Export presets for YouTube (1080p, 1440p, 4K H.264 high bitrate) and a render queue (main video plus shorts in one go). |
+| C6 | **Checkpoint C**: the owner edits a real sample with Magic Edit and by hand, and judges it against his standards. |
+
+## Gate D: production-ready
+
+| Step | Work |
+| --- | --- |
+| D1 | **Creator profile** (U-007): editable local standards for pacing, type, captions, music, motion and voice, plus learned corrections. Magic Edit and the assistant read it. |
+| D2 | **Plan step before recording**: idea, research notes, script or talking points, shot list and a recording plan, made with the assistant and kept in the project; each shot links to the take that covers it. |
+| D3 | **Zero-to-Hero recording template**: shot list for installation through Agentic Setup, the broad-prompt mod creation, previews, gameplay validation and results; pickups list. Real footage only. |
+| D4 | Publishing package written by Claude too (a guarded text run), thumbnail concepts from real frames, 3 titles, description, chapters, tags, pinned comment, SRT, posts. |
+| D5 | Project view showing tasks, takes, versions and deliverables. |
+| D6 | Shorts with camera and face-aware framing; checkpoint D on a representative video. |
+
+## Gate E: publishing-ready (separate from filming and editing)
+
+| Step | Work |
+| --- | --- |
+| E1 | Research current YouTube Data API, Reddit API access policy and other platforms (terms, scopes, quotas, review). Record the limits. |
+| E2 | YouTube: the owner's own OAuth client, resumable private upload, thumbnail, schedule, receipts and history, duplicate guard. |
+| E3 | Reddit: official API only if access is granted; otherwise a prepared post package per community with its rules. |
+| E4 | **Checkpoint E**: the owner connects the account through the official flow and approves a private test upload. |
+
+## Gate F: Zero-to-Hero readiness
+
+A full dress rehearsal with the owner: plan, record, edit, export, shorts and the publishing package, coordinated with the main coordinator on whether the HOI4 tools are ready. Remaining blockers are listed before he films.
+
+## Cost
+
+All media work is local (FFmpeg, the Rust engine, local speech model). AI turns use the owner's own subscriptions (Claude Code, Codex) or an API key he enters; no paid service is added without his approval.
