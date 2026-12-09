@@ -17,6 +17,10 @@ import type {
   PublishView,
 } from "../../../packages/domain/src/publish.ts";
 import type {
+  YoutubeUploadRequest,
+  YoutubeUploadView,
+} from "../../../packages/domain/src/youtube-upload.ts";
+import type {
   ShortcutId,
   ShortcutStatus,
 } from "../../../packages/domain/src/shortcuts.ts";
@@ -371,6 +375,15 @@ export interface DesktopBridge {
     request: PublishThumbnailRequest,
   ): Promise<Reply<PublishView>>;
   openYoutube(request: PublishRequest): Promise<Reply<PublishView>>;
+  /** Direct upload to the person's own YouTube channel (needs their own Google client). */
+  getYoutubeUpload(request: PublishRequest): Promise<Reply<YoutubeUploadView>>;
+  startYoutubeUpload(
+    request: YoutubeUploadRequest,
+  ): Promise<Reply<YoutubeUploadView>>;
+  cancelYoutubeUpload(
+    request: PublishRequest,
+  ): Promise<Reply<YoutubeUploadView>>;
+  disconnectYoutube(request: PublishRequest): Promise<Reply<YoutubeUploadView>>;
   getPreferences(): Promise<Reply<Preferences>>;
   setPreferences(value: Preferences): Promise<Reply<Preferences>>;
   listMedia(): Promise<Reply<MediaSummary[]>>;
@@ -499,6 +512,10 @@ export const channels = Object.freeze({
   publishFolder: "publish:folder",
   publishThumbnail: "publish:thumbnail",
   publishStudio: "publish:studio",
+  publishYoutubeStatus: "publish:youtube-status",
+  publishYoutubeUpload: "publish:youtube-upload",
+  publishYoutubeCancel: "publish:youtube-cancel",
+  publishYoutubeDisconnect: "publish:youtube-disconnect",
   shortcutStatus: "shortcuts:status",
   shortcutFired: "shortcuts:fired",
   preferencesGet: "preferences:get",

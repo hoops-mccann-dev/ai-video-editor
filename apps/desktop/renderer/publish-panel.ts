@@ -10,6 +10,10 @@ import {
   type PublishTone,
   type PublishView,
 } from "../../../packages/domain/src/publish.ts";
+import {
+  youtubeBusy,
+  type YoutubeUploadView,
+} from "../../../packages/domain/src/youtube-upload.ts";
 
 function element<T extends HTMLElement>(id: string): T {
   const value = document.getElementById(id);
@@ -90,6 +94,9 @@ export function setupPublishDialog(options: {
   let picture: HTMLCanvasElement | null = null;
   let saveTimer: number | undefined;
   let generation = 0;
+  /** The direct YouTube upload of this video or clip is running. */
+  let uploading = false;
+  let uploadPoll: number | undefined;
 
   const request = (): PublishRequest => ({
     schema_version: "1.0",
@@ -267,6 +274,7 @@ export function setupPublishDialog(options: {
         tags: cleanTags([...tagList, ...tagInput.value.split(",")]),
       },
       posts: {
+        ...kit.posts,
         x: postX.value,
         redditTitle: redditTitle.value,
         redditBody: redditBody.value,
@@ -341,6 +349,76 @@ export function setupPublishDialog(options: {
     );
     // First time here: write it straight away so there is something to read.
     if (subject && !kit && !busy && !errorText.textContent) await write();
+    // An upload started earlier for this subject keeps showing its progress.
+    if (subject && kit) void watchUpload(generation);
+  }
+
+  /** The upload button becomes the cancel button while an upload runs. */
+  function drawUpload(view: YoutubeUploadView): void {
+    const wasUploading = uploading;
+    uploading = youtubeBusy(view.state);
+    if (uploading !== wasUploading || uploading)
+      upload.textContent = uploading ? "Cancel upload" : "Upload to YouTube";
+    if (uploading) upload.disabled = false;
+    const percent =
+      view.progress && view.progress.total > 0
+        ? ` ${Math.floor((view.progress.sent / view.progress.total) * 100)}%`
+        : "";
+    if (view.message && (uploading || view.state !== "ready" || view.receipt))
+      say(`${view.message}${uploading ? percent : ""}`);
+    if (view.state === "failed") fail(view.message);
+  }
+
+  /** Follows the upload's view until it finishes (or the dialog closes). */
+  async function watchUpload(attempt: number): Promise<void> {
+    window.clearTimeout(uploadPoll);
+    uploadPoll = undefined;
+    if (!subject || attempt !== generation) return;
+    const reply = await window.desktop
+      .getYoutubeUpload(request())
+      .catch(() => null);
+    if (!subject || attempt !== generation || !reply?.ok) return;
+    drawUpload(reply.value);
+    if (youtubeBusy(reply.value.state))
+      uploadPoll = window.setTimeout(() => void watchUpload(attempt), 600);
+  }
+
+  /**
+   * Upload to YouTube: straight from the app when the person has set up
+   * their own Google client (docs/guide/youtube-upload.md), otherwise the
+   * YouTube upload page opens with the text copied, as before.
+   */
+  async function uploadToYoutube(): Promise<void> {
+    if (!subject) return;
+    const attempt = generation;
+    if (uploading) {
+      await window.desktop.cancelYoutubeUpload(request());
+      await watchUpload(attempt);
+      return;
+    }
+    if (!(await save())) return;
+    const status = await window.desktop
+      .getYoutubeUpload(request())
+      .catch(() => null);
+    if (attempt !== generation) return;
+    if (!status?.ok || status.value.state === "not_set_up") {
+      await run(
+        () => window.desktop.openYoutube(request()),
+        "YouTube could not be opened.",
+      );
+      return;
+    }
+    fail(null);
+    const started = await window.desktop
+      .startYoutubeUpload(request())
+      .catch(() => null);
+    if (attempt !== generation) return;
+    if (!started?.ok) {
+      fail(started ? started.message : "The upload could not start.");
+      return;
+    }
+    drawUpload(started.value);
+    await watchUpload(attempt);
   }
 
   async function write(): Promise<void> {
@@ -454,15 +532,7 @@ export function setupPublishDialog(options: {
       );
     })();
   });
-  upload.addEventListener("click", () => {
-    void (async () => {
-      if (!(await save())) return;
-      await run(
-        () => window.desktop.openYoutube(request()),
-        "YouTube could not be opened.",
-      );
-    })();
-  });
+  upload.addEventListener("click", () => void uploadToYoutube());
 
   function close(): void {
     dialog.close();
@@ -473,6 +543,10 @@ export function setupPublishDialog(options: {
     if (saveTimer !== undefined) void save();
     generation++;
     busy = false;
+    window.clearTimeout(uploadPoll);
+    uploadPoll = undefined;
+    uploading = false;
+    upload.textContent = "Upload to YouTube";
     const opener = subject?.opener;
     subject = undefined;
     if (opener?.isConnected) opener.focus();
@@ -492,6 +566,9 @@ export function setupPublishDialog(options: {
         drawThumb();
       });
       busy = false;
+      uploading = false;
+      window.clearTimeout(uploadPoll);
+      upload.textContent = "Upload to YouTube";
       heading.textContent =
         next.kind === "video" ? "Publish your video" : "Publish this short";
       subjectText.textContent = next.name;

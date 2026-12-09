@@ -41,6 +41,10 @@ import {
   assertPublishView,
 } from "../../../packages/domain/src/publish.ts";
 import {
+  assertYoutubeUploadRequest,
+  assertYoutubeUploadView,
+} from "../../../packages/domain/src/youtube-upload.ts";
+import {
   assertShortcutStatus,
   isShortcutId,
 } from "../../../packages/domain/src/shortcuts.ts";
@@ -724,6 +728,38 @@ const bridge: DesktopBridge = {
   openYoutube: (request) => {
     assertPublishRequest(request);
     return invoke(channels.publishStudio, request, assertPublishView);
+  },
+  getYoutubeUpload: (request) => {
+    assertPublishRequest(request);
+    return invoke(
+      channels.publishYoutubeStatus,
+      request,
+      assertYoutubeUploadView,
+    );
+  },
+  startYoutubeUpload: (request) => {
+    assertYoutubeUploadRequest(request);
+    return invoke(
+      channels.publishYoutubeUpload,
+      request,
+      assertYoutubeUploadView,
+    );
+  },
+  cancelYoutubeUpload: (request) => {
+    assertPublishRequest(request);
+    return invoke(
+      channels.publishYoutubeCancel,
+      request,
+      assertYoutubeUploadView,
+    );
+  },
+  disconnectYoutube: (request) => {
+    assertPublishRequest(request);
+    return invoke(
+      channels.publishYoutubeDisconnect,
+      request,
+      assertYoutubeUploadView,
+    );
   },
   getShortcutStatus: () =>
     invoke(channels.shortcutStatus, undefined, assertShortcutStatus),
