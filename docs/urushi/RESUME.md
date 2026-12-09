@@ -1,12 +1,13 @@
 # Urushi coordinator RESUME
 
-## Status (2026-12-09 16:53)
+## Status (2026-12-09 17:59)
 
-- **Branch / build:** `main` at the merge of gate E (not pushed). Guest packaged build of 2026-11-13 still the newest; no guest rebuild while C: is under 30 GB.
-- **Gate A reached 16:36** (host check 760/773 with fixes, 9/10 native smoke in the guest; `playback` cut-flash defect open, assigned to the gate C worker).
-- **Merged today:** B1 recording check backend (`recording:check`, `recording:levels`; 21 focused tests pass, recorder timing tests 15/15 on a quieter run); gate E YouTube upload against a mock Google server plus Reddit hand-post packages and research (`docs/research/PUBLISHING_APIS.md`, U-008; 38 focused tests pass). Native runs of both are pending a guest run.
-- **Running:** B0 Windows capture backend (ddagrab, window capture, 60 fps, hardware H.264 "High quality, smaller" option on the AMD GPU); gate C worker (relink, YouTube presets, render queue, playback cut-flash fix) in its own worktree.
-- **Measured sizes (2026-12-09, his footage, app settings):** lossless 1440p30 screen 0.8 GB/min (UI) to 3.9 GB/min (busy game); lossless 720p camera 0.2 to 1.2 GB/min; AMD H.264 QP16 1440p60 0.31 GB/min; AMD HEVC QP18 0.16 GB/min.
+- **Branch / build:** `main` at `813ac8f` plus docs (not pushed). `npm run check` on merged main passes: 864 tests, 854 pass, 0 fail, 10 skipped, foundation 73 OK, contracts OK. Rust engine for Windows built on the host (`urushi-engine.exe`, SHA-256 28830e61...38d74, copy in local-data). Docker/WSL are down for the owner's disk compaction; the guest stays stopped.
+- **Gate A reached 16:36.**
+- **Merged since:** B1 recording check backend; B0 Windows capture backend (AMD hardware H.264/HEVC "High quality, smaller" as default per U-009, lossless by choice, ddagrab with gdigrab fallback, window capture, 60 fps, recordings folder setting, start refuses when the take cannot fit, stop now peaks at about 2x instead of 3x); gate C slice (media relink, YouTube 1080p/1440p/4K presets, -14/-16 LUFS choice, render queue for video plus clips, playback cut-flash fix); gate E slice (YouTube upload against a mock Google server, Reddit hand-post packages, `docs/research/PUBLISHING_APIS.md`).
+- **Running:** recording dialog UI (meters, quality, 30/60 fps, window tile, room line, folder) in a worktree.
+- **Pending guest run (when Docker is back):** fresh guest build; native `playback`, `recording`, relink, export queue, YouTube upload with the mock; real-footage regression; Windows installer 0.0.7 with the engine; screenshot review of the new dialog.
+- **Measured sizes:** lossless 1440p30 screen 0.8 to 3.9 GB/min; AMD H.264 QP16 1440p60 0.31 GB/min; AMD HEVC QP18 0.16 GB/min.
 
 ## Needs the owner (one list)
 
