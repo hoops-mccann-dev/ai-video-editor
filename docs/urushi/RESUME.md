@@ -15,7 +15,8 @@
 1. **Recording drive and format for the real filming:** his choice on the filming day (U-010); tests use the small preset.
 2. ~~Claude sign-in in the test guest~~ done by the owner 21:30 (a token-file shortcut was declined: the project never handles Claude credentials).
 3. **Image tool sign-in is gone for every session** (401 invalid_refresh_token, confirmed from the main coordinator's session too); he has the command to sign in again. Meanwhile UI is built from the existing design language and judged by a fresh reviewer on a real guest screenshot; the generated preview (`local-data/urushi-coordinator/preview-request-record-check.md`) is a later optional step. Do not retry until the main coordinator says it is back.
-4. **Checkpoint E (later):** his own Google Cloud project and Desktop OAuth client (`docs/guide/youtube-upload.md`), then one private test upload.
+4. **Guest sign-in storage:** the guest's Claude sign-in sits in the container's writable layer (survives stop, lost on remove or rebuild). Moving it into a volume would mean copying the sign-in files, which the project rule forbids without his own word. Plan: never remove or rebuild `ai-video-editor-desktop` (source goes in by archive, no image rebuild needed); if a rebuild ever becomes necessary, the new container mounts a named volume at the profile path and he signs in once more into it. A copy only with his explicit go-ahead.
+5. **Checkpoint E (later):** his own Google Cloud project and Desktop OAuth client (`docs/guide/youtube-upload.md`), then one private test upload.
 
 ## Portfolio lines (D-312, 2026-12-09)
 
