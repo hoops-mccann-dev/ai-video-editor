@@ -24,6 +24,8 @@ U-1 gates B to F with Windows recording first (gate B done with one short real r
 
 ## Decisions taken tonight
 
+- Checkpoint B (owner, 21:57): tomorrow afternoon or later, with the microphone; installer checked and numbered steps (full paths, what he sees at each step) to the main coordinator by noon on 10 December.
+
 - U-001 to U-007 in `DECISIONS.md`.
 - Workers run as background subagents in their own worktrees, because sessions cannot be started from a relayed message.
 
