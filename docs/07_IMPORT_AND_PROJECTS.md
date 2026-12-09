@@ -32,6 +32,10 @@ The implemented two-source path checks both managed hashes and complete probes, 
 
 During ingestion, Importing video offers Cancel. After ingestion succeeds and project creation begins, show Creating project and hide the import-only Cancel control; it cannot cancel committed source ingestion or project creation. A project-creation failure preserves the imported source for a later Create project retry.
 
+## Relinking a missing source (2026-12-09)
+
+A project whose managed source file is gone (moved, renamed, deleted by a cleanup, or the disk was changed) is no longer silently dropped from Home. Home shows it as waiting with the source's name and size and a Find action. Main first looks at the recorded original location, then at files of the same size beside it, and otherwise opens a main-owned file dialog; the renderer never sends a path. A file is accepted only when its SHA-256 equals the recorded one, so a same-sized decoy or an edited copy is refused with no change. Accepting restores the managed copy in the media library; the project baseline, the draft journal, edits and Undo history are not touched and the project reopens as before. Limits: the library must still be at its original absolute path and the media's index entry must exist; a source that was changed after import cannot be relinked, only re-imported. Evidence: `tests/media/relink.test.ts` (missing, found by hash after a rename, decoy refused, edits and journal byte-identical); the native check is listed in `docs/urushi/TEST-MATRIX.md` as pending a guest run.
+
 ## Project folder
 
 The current P1 implementation publishes a managed project directory containing `baseline.json` and `project.json`. The baseline contains actual versioned project/source/timeline/revision records with referential checks; navigation replaces only the committed project's stage/update metadata. This limited physical store is a prerequisite to the complete P3 folder model below, not an implementation of every listed directory or draft service.

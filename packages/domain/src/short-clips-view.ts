@@ -194,6 +194,13 @@ const optionKeys = [
   "speed",
 ] as const;
 
+/** The clip options alone, as an export queue carries them. */
+export function assertShortExportOptions(
+  value: unknown,
+): asserts value is ShortExportOptions {
+  assertExportOptions(exact(value, optionKeys));
+}
+
 export function assertShortExportRequest(
   value: unknown,
 ): asserts value is ShortExportRequest {

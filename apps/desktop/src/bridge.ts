@@ -91,6 +91,9 @@ import type {
   ProjectRequest,
   ProjectNavigation,
   ProjectRename,
+  ProjectRelinkRequest,
+  ProjectRelinkResult,
+  ProjectSourceIssue,
   TwoSourceProjectRequest,
   ManualTrimRequest,
   ManualSplitRequest,
@@ -315,6 +318,10 @@ export interface DesktopBridge {
   navigateProject(request: ProjectNavigation): Promise<Reply<ProjectView>>;
   renameProject(request: ProjectRename): Promise<Reply<ProjectView>>;
   deleteProject(request: ProjectRequest): Promise<Reply<null>>;
+  listProjectSourceIssues(): Promise<Reply<ProjectSourceIssue[]>>;
+  relinkProjectSource(
+    request: ProjectRelinkRequest,
+  ): Promise<Reply<ProjectRelinkResult>>;
   verifyDraftIntegrity(
     request: ProjectRequest,
   ): Promise<Reply<ProjectDraftIntegrityView>>;
@@ -477,6 +484,8 @@ export const channels = Object.freeze({
   projectNavigate: "projects:navigate",
   projectRename: "projects:rename",
   projectDelete: "projects:delete",
+  projectSourceIssues: "projects:source-issues",
+  projectRelink: "projects:relink",
   projectIntegrityCheck: "projects:verify-draft-integrity",
   editSummaryGet: "edit-summary:get",
   editSummaryUndo: "edit-summary:undo",

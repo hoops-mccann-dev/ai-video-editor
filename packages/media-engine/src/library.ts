@@ -9,9 +9,17 @@ import {
   readdir,
   realpath,
   rename,
+  rm,
   writeFile,
 } from "node:fs/promises";
-import { basename, isAbsolute, join, resolve } from "node:path";
+import {
+  basename,
+  dirname,
+  extname,
+  isAbsolute,
+  join,
+  resolve,
+} from "node:path";
 import { Transform } from "node:stream";
 import { pipeline } from "node:stream/promises";
 import { isDeepStrictEqual } from "node:util";
@@ -276,7 +284,8 @@ export class MediaLibrary {
       if (!stat.isDirectory() || stat.isSymbolicLink()) invalid();
     }
   }
-  private async entry(id: string): Promise<Entry> {
+  /** The stored record of a source, without looking at its managed file. */
+  private async entryRecord(id: string): Promise<Entry> {
     if (!mediaIdPattern.test(id)) invalid();
     const path = join(this.root, "index", `${id}.json`);
     await regular(path);
@@ -284,7 +293,22 @@ export class MediaLibrary {
     const entry: unknown = JSON.parse(await readFile(path, "utf8"));
     validateEntry(entry);
     if (entry.summary.id !== id) invalid();
-    await regular(join(this.root, "assets", entry.source.file));
+    return entry;
+  }
+  private async entry(id: string): Promise<Entry> {
+    const entry = await this.entryRecord(id);
+    try {
+      await regular(join(this.root, "assets", entry.source.file));
+    } catch (error) {
+      // The record is there but its file is not: the project can offer to
+      // find the video again (relink) instead of failing without a reason.
+      if ((error as NodeJS.ErrnoException).code === "ENOENT")
+        throw new MediaError(
+          "SOURCE_MISSING",
+          "The video file of this source is missing.",
+        );
+      throw error;
+    }
     return entry;
   }
   async list(): Promise<MediaSummary[]> {
@@ -387,6 +411,162 @@ export class MediaLibrary {
     };
     this.verifiedFiles.set(id, { key, value: structuredClone(value) });
     return value;
+  }
+  /**
+   * Whether a source's managed file is usable, for the project list: "missing"
+   * (moved, renamed or deleted), "changed" (a different size or different
+   * bytes than were recorded) or "ok". A source whose record is gone cannot be
+   * judged and throws. Nothing here is shown with a path.
+   */
+  async sourceHealth(id: string): Promise<{
+    state: "ok" | "missing" | "changed";
+    name: string;
+    sizeBytes: number;
+  }> {
+    await this.initialize();
+    const entry = await this.entryRecord(id);
+    const summary = { name: entry.summary.name, sizeBytes: entry.source.size };
+    const managed = join(this.root, "assets", entry.source.file);
+    let stat: Stats;
+    try {
+      stat = await lstat(managed);
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code === "ENOENT")
+        return { state: "missing", ...summary };
+      throw error;
+    }
+    if (
+      !stat.isFile() ||
+      stat.isSymbolicLink() ||
+      stat.nlink !== 1 ||
+      stat.size !== entry.source.size
+    )
+      return { state: "changed", ...summary };
+    try {
+      await this.verifiedSource(id);
+    } catch (error) {
+      if (error instanceof MediaError && error.code === "FIDELITY_MISMATCH")
+        return { state: "changed", ...summary };
+      throw error;
+    }
+    return { state: "ok", ...summary };
+  }
+  /**
+   * Looks where the video most likely went: the place it was imported from
+   * and, for a rename, the other files of that folder with exactly the
+   * recorded size. A file is returned only when its bytes hash to the
+   * recorded value, so a lookalike is never offered. Null when none matches.
+   */
+  async findRelinkCandidate(
+    id: string,
+    signal?: AbortSignal,
+  ): Promise<string | null> {
+    await this.initialize();
+    const entry = await this.entryRecord(id);
+    const wanted = entry.source;
+    const tried = new Set<string>();
+    const matches = async (candidate: string): Promise<boolean> => {
+      if (tried.has(candidate)) return false;
+      tried.add(candidate);
+      try {
+        const stat = await lstat(candidate);
+        if (
+          !stat.isFile() ||
+          stat.isSymbolicLink() ||
+          stat.size !== wanted.size
+        )
+          return false;
+        return (await hash(candidate, signal)) === wanted.sha256;
+      } catch (error) {
+        if (signal?.aborted) throw error;
+        return false;
+      }
+    };
+    if (await matches(wanted.originalPath)) return wanted.originalPath;
+    const folder = dirname(wanted.originalPath);
+    let names: string[];
+    try {
+      names = await readdir(folder);
+    } catch {
+      return null;
+    }
+    if (names.length > 5000) return null;
+    const extension = extname(wanted.originalPath).toLowerCase();
+    // The same kind of file first; any other name only when sizes agree.
+    names.sort(
+      (a, b) =>
+        Number(extname(b).toLowerCase() === extension) -
+          Number(extname(a).toLowerCase() === extension) || a.localeCompare(b),
+    );
+    for (const name of names) {
+      assertNotCancelled(signal);
+      if (await matches(join(folder, name))) return join(folder, name);
+    }
+    return null;
+  }
+  /**
+   * Puts a chosen file back as the managed copy of a source. The file is
+   * accepted only when its bytes hash to the value recorded at import; the
+   * project's edits, history and measurements are untouched because they
+   * name the source by id and hash. The chosen file itself is never changed.
+   */
+  async relinkSource(
+    id: string,
+    candidatePath: string,
+    signal?: AbortSignal,
+  ): Promise<void> {
+    await this.initialize();
+    const entry = await this.entryRecord(id);
+    if (!isAbsolute(candidatePath)) invalid();
+    const candidate = await lstat(candidatePath).catch(() => null);
+    if (!candidate || !candidate.isFile() || candidate.isSymbolicLink())
+      throw new MediaError(
+        "INVALID_INPUT",
+        "That file could not be read. Choose the video file itself.",
+      );
+    const notTheVideo = () =>
+      new MediaError(
+        "FIDELITY_MISMATCH",
+        "That file is not the video this project was made from.",
+      );
+    if (candidate.size !== entry.source.size) throw notTheVideo();
+    const target = join(this.root, "assets", entry.source.file);
+    if (resolve(candidatePath) === target) throw notTheVideo();
+    const staged = join(this.root, "assets", `${id}.relink-stage`);
+    try {
+      // Hashed while copied: one read of the chosen file.
+      const digest = createHash("sha256");
+      const sourceHandle = await open(
+        candidatePath,
+        constants.O_RDONLY | (constants.O_NOFOLLOW || 0),
+      );
+      try {
+        const destination = await open(staged, "w", 0o600);
+        await pipeline(
+          sourceHandle.createReadStream({ highWaterMark: 4 * 1024 * 1024 }),
+          new Transform({
+            transform(chunk: Buffer, _encoding, done) {
+              digest.update(chunk);
+              done(null, chunk);
+            },
+          }),
+          destination.createWriteStream({ highWaterMark: 4 * 1024 * 1024 }),
+          signal ? { signal } : {},
+        );
+      } finally {
+        await sourceHandle.close();
+      }
+      if (digest.digest("hex") !== entry.source.sha256) throw notTheVideo();
+      assertNotCancelled(signal);
+      if ((await lstat(staged)).size !== entry.source.size) throw notTheVideo();
+      await moveWithRetry(staged, target);
+    } catch (error) {
+      await rm(staged, { force: true }).catch(() => undefined);
+      throw error;
+    }
+    // The placed copy is read once more, with its measurements, before the
+    // project may use it again.
+    await this.verifiedSource(id);
   }
   async prepareSpeechAudio(
     id: string,

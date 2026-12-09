@@ -63,6 +63,27 @@ export interface ProjectNavigation extends ProjectRequest {
 export interface ProjectRename extends ProjectRequest {
   name: string;
 }
+/**
+ * A project that cannot open because a video file it needs was moved,
+ * renamed or changed. Home offers to find the file again; only names and
+ * sizes are shown, never paths.
+ */
+export interface ProjectSourceIssue {
+  id: string;
+  name: string;
+  sources: {
+    id: string;
+    name: string;
+    state: "missing" | "changed";
+    sizeBytes: number;
+  }[];
+}
+/** Asks main to find (and, if needed, ask for) the file of one source. */
+export interface ProjectRelinkRequest extends ProjectRequest {
+  sourceId: string;
+}
+/** What a relink attempt did; the file is chosen in a main-owned dialog. */
+export type ProjectRelinkResult = "relinked" | "cancelled";
 export interface ProjectFrameRequest {
   projectId: string;
   draftId: string;
@@ -418,6 +439,48 @@ export function assertTwoSourceProjectRequest(
   id(value.firstId);
   id(value.secondId);
   if (value.firstId === value.secondId) invalid();
+}
+export function assertProjectRelinkRequest(
+  value: unknown,
+): asserts value is ProjectRelinkRequest {
+  exact(value, ["id", "sourceId"]);
+  id(value.id);
+  id(value.sourceId);
+}
+export function assertProjectRelinkResult(
+  value: unknown,
+): asserts value is ProjectRelinkResult {
+  if (value !== "relinked" && value !== "cancelled") invalid();
+}
+export function assertProjectSourceIssues(
+  value: unknown,
+): asserts value is ProjectSourceIssue[] {
+  if (!Array.isArray(value) || value.length > 1000) invalid();
+  for (const item of value) {
+    exact(item, ["id", "name", "sources"]);
+    id(item.id);
+    assertProjectName(item.name);
+    if (
+      !Array.isArray(item.sources) ||
+      item.sources.length < 1 ||
+      item.sources.length > 2
+    )
+      invalid();
+    for (const source of item.sources) {
+      exact(source, ["id", "name", "state", "sizeBytes"]);
+      id(source.id);
+      if (
+        typeof source.name !== "string" ||
+        !source.name.length ||
+        source.name.length > 255 ||
+        /[\x00-\x1f/\\]/u.test(source.name) ||
+        (source.state !== "missing" && source.state !== "changed")
+      )
+        invalid();
+      positive(source.sizeBytes);
+    }
+  }
+  if (new Set(value.map((item) => item.id)).size !== value.length) invalid();
 }
 /** Names are one line of at most 160 characters, without path separators. */
 export function assertProjectName(value: unknown): asserts value is string {

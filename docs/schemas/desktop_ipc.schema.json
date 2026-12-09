@@ -2112,6 +2112,75 @@
     {
       "type": "object",
       "additionalProperties": false,
+      "required": ["channel", "response"],
+      "properties": {
+        "channel": {
+          "const": "projects:source-issues"
+        },
+        "response": {
+          "oneOf": [
+            {
+              "$ref": "#/$defs/error"
+            },
+            {
+              "type": "object",
+              "additionalProperties": false,
+              "required": ["ok", "value"],
+              "properties": {
+                "ok": {
+                  "const": true
+                },
+                "value": {
+                  "type": "array",
+                  "maxItems": 1000,
+                  "items": {
+                    "$ref": "#/$defs/projectSourceIssue"
+                  },
+                  "description": "Projects that cannot open only because a video file of theirs was moved, renamed or changed. Names and sizes only; never paths."
+                }
+              }
+            }
+          ]
+        }
+      }
+    },
+    {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["channel", "response", "payload"],
+      "properties": {
+        "channel": {
+          "const": "projects:relink"
+        },
+        "payload": {
+          "$ref": "#/$defs/projectRelinkRequest"
+        },
+        "response": {
+          "oneOf": [
+            {
+              "$ref": "#/$defs/error"
+            },
+            {
+              "type": "object",
+              "additionalProperties": false,
+              "required": ["ok", "value"],
+              "properties": {
+                "ok": {
+                  "const": true
+                },
+                "value": {
+                  "enum": ["relinked", "cancelled"]
+                }
+              }
+            }
+          ]
+        }
+      },
+      "description": "Finds the video of an unavailable project again. Main tries the original place and renamed files of that folder, then asks for a file in its own dialog; a file is accepted only when its content hash equals the one recorded at import. The renderer never sends a path; edits and Undo history are untouched."
+    },
+    {
+      "type": "object",
+      "additionalProperties": false,
       "required": ["channel", "response", "payload"],
       "properties": {
         "channel": {
@@ -4487,7 +4556,13 @@
     "exportStartRequest": {
       "type": "object",
       "additionalProperties": false,
-      "required": ["schema_version", "project_id", "profile"],
+      "required": [
+        "schema_version",
+        "project_id",
+        "profile",
+        "loudness",
+        "shorts"
+      ],
       "properties": {
         "schema_version": {
           "const": "1.0"
@@ -4497,7 +4572,59 @@
           "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]{1,127}$"
         },
         "profile": {
-          "enum": ["lossless_master", "smaller_mp4"]
+          "enum": [
+            "lossless_master",
+            "smaller_mp4",
+            "youtube_1080p",
+            "youtube_1440p",
+            "youtube_4k"
+          ]
+        },
+        "loudness": {
+          "description": "project: as the Volume setting says; -16 or -14: normalise this export to that integrated loudness in LUFS.",
+          "enum": ["project", "-16", "-14"]
+        },
+        "shorts": {
+          "description": "null renders the video only; clip options also render the project's current clips after the video into the folder the video is saved in.",
+          "anyOf": [
+            {
+              "type": "null"
+            },
+            {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "format",
+                "framing",
+                "position",
+                "captions",
+                "title",
+                "speed"
+              ],
+              "properties": {
+                "format": {
+                  "enum": ["vertical", "square", "landscape"]
+                },
+                "framing": {
+                  "enum": ["fit", "fill"]
+                },
+                "position": {
+                  "type": "number",
+                  "minimum": 0,
+                  "maximum": 1
+                },
+                "captions": {
+                  "type": "boolean"
+                },
+                "title": {
+                  "type": "boolean"
+                },
+                "speed": {
+                  "enum": [1, 2]
+                }
+              }
+            }
+          ]
         }
       }
     },
@@ -4512,7 +4639,8 @@
         "phase",
         "fraction",
         "result",
-        "message"
+        "message",
+        "queue"
       ],
       "properties": {
         "status": {
@@ -4530,7 +4658,14 @@
           ]
         },
         "profile": {
-          "enum": ["lossless_master", "smaller_mp4", null]
+          "enum": [
+            "lossless_master",
+            "smaller_mp4",
+            "youtube_1080p",
+            "youtube_1440p",
+            "youtube_4k",
+            null
+          ]
         },
         "phase": {
           "enum": ["rendering", "verifying", null]
@@ -4566,7 +4701,8 @@
                 "draftSequence",
                 "captionsFileName",
                 "captionsBurnedIn",
-                "audioCleaned"
+                "audioCleaned",
+                "loudnessLufs"
               ],
               "properties": {
                 "fileName": {
@@ -4583,7 +4719,13 @@
                   "pattern": "^[^\\\\/\\u0000-\\u001f\\u007f]+$"
                 },
                 "profile": {
-                  "enum": ["lossless_master", "smaller_mp4"]
+                  "enum": [
+                    "lossless_master",
+                    "smaller_mp4",
+                    "youtube_1080p",
+                    "youtube_1440p",
+                    "youtube_4k"
+                  ]
                 },
                 "durationUs": {
                   "type": "integer",
@@ -4625,6 +4767,73 @@
                 "audioCleaned": {
                   "description": "Audio cleanup (noise reduction and/or loudness) was applied; the verified render includes it.",
                   "type": "boolean"
+                },
+                "loudnessLufs": {
+                  "description": "The integrated loudness the audio was normalised to, or null when it was not.",
+                  "enum": [-16, -14, null]
+                }
+              }
+            }
+          ]
+        },
+        "queue": {
+          "description": "The renders of a queued export (the video, then each clip) with their states; null for a single export. Names only, never paths.",
+          "anyOf": [
+            {
+              "type": "null"
+            },
+            {
+              "type": "array",
+              "minItems": 2,
+              "maxItems": 65,
+              "items": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": ["kind", "label", "state", "fraction", "fileName"],
+                "properties": {
+                  "kind": {
+                    "enum": ["video", "short"]
+                  },
+                  "label": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 120,
+                    "pattern": "^[^\\u0000-\\u001f\\u007f]+$"
+                  },
+                  "state": {
+                    "enum": [
+                      "waiting",
+                      "running",
+                      "done",
+                      "failed",
+                      "cancelled"
+                    ]
+                  },
+                  "fraction": {
+                    "anyOf": [
+                      {
+                        "type": "number",
+                        "minimum": 0,
+                        "maximum": 1
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
+                  "fileName": {
+                    "anyOf": [
+                      {
+                        "type": "null"
+                      },
+                      {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 255,
+                        "pattern": "^[^\\\\/:\\u0000-\\u001f\\u007f]+\\.(mkv|mp4|MKV|MP4)$"
+                      }
+                    ]
+                  }
                 }
               }
             }
@@ -4641,6 +4850,10 @@
             "The export finished but its record could not be saved. The file is in place.",
             "FFmpeg is needed to export. Install FFmpeg and try again.",
             "The edit could not be checked, so nothing was exported. Reopen the project and try again.",
+            "A video file of this project is missing. Go to Home to find it again.",
+            "There are no current clips to render. Find clips in Clips first, or turn clips off.",
+            "The video was saved, but some clips could not be rendered. The others are saved.",
+            "The video was saved. The clips that were not finished were cancelled.",
             "This video's pixel format cannot be exported losslessly yet.",
             "This video's dimensions cannot be exported.",
             "Non-square pixels cannot be exported yet.",
@@ -5000,6 +5213,68 @@
         }
       },
       "description": "For projects:create, id is an imported media ID. For projects:open, id is a project ID. Paths are never accepted."
+    },
+    "projectRelinkRequest": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id", "sourceId"],
+      "properties": {
+        "id": {
+          "type": "string",
+          "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$"
+        },
+        "sourceId": {
+          "type": "string",
+          "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$"
+        }
+      },
+      "description": "A project ID and one of its media source IDs. Paths are never accepted."
+    },
+    "projectSourceIssue": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id", "name", "sources"],
+      "properties": {
+        "id": {
+          "type": "string",
+          "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$"
+        },
+        "name": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 160,
+          "pattern": "^[^\\u0000-\\u001f\\u007f/\\\\]+$"
+        },
+        "sources": {
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 2,
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["id", "name", "state", "sizeBytes"],
+            "properties": {
+              "id": {
+                "type": "string",
+                "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$"
+              },
+              "name": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 255,
+                "pattern": "^[^\\u0000-\\u001f/\\\\]+$"
+              },
+              "state": {
+                "enum": ["missing", "changed"]
+              },
+              "sizeBytes": {
+                "type": "integer",
+                "minimum": 1
+              }
+            }
+          }
+        }
+      }
     },
     "projectRename": {
       "type": "object",

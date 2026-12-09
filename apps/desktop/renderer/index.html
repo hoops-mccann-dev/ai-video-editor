@@ -937,12 +937,59 @@
                         <strong>Smaller file</strong>
                         <span>A copy for sharing</span>
                       </button>
+                      <button
+                        type="button"
+                        role="radio"
+                        class="quality-card"
+                        data-profile="youtube_1080p"
+                        aria-checked="false"
+                      >
+                        <strong>YouTube 1080p</strong>
+                        <span>H.264, AAC 48 kHz</span>
+                      </button>
+                      <button
+                        type="button"
+                        role="radio"
+                        class="quality-card"
+                        data-profile="youtube_1440p"
+                        aria-checked="false"
+                      >
+                        <strong>YouTube 1440p</strong>
+                        <span>H.264, AAC 48 kHz</span>
+                      </button>
+                      <button
+                        type="button"
+                        role="radio"
+                        class="quality-card"
+                        data-profile="youtube_4k"
+                        aria-checked="false"
+                      >
+                        <strong>YouTube 4K</strong>
+                        <span>H.264, AAC 48 kHz</span>
+                      </button>
                     </div>
                     <select id="export-profile" aria-label="Quality" hidden>
                       <option value="lossless_master">Lossless master</option>
                       <option value="smaller_mp4">Smaller file</option>
+                      <option value="youtube_1080p">YouTube 1080p</option>
+                      <option value="youtube_1440p">YouTube 1440p</option>
+                      <option value="youtube_4k">YouTube 4K</option>
                     </select>
                     <p id="export-profile-note"></p>
+                    <div class="export-options">
+                      <label class="opt"
+                        ><span>Loudness</span>
+                        <select id="export-loudness" aria-label="Loudness">
+                          <option value="project">As set in Volume</option>
+                          <option value="-16">-16 LUFS (spoken video)</option>
+                          <option value="-14">-14 LUFS (YouTube)</option>
+                        </select></label
+                      >
+                      <label class="switch" for="export-with-clips"
+                        ><input id="export-with-clips" type="checkbox" />Also
+                        render my clips</label
+                      >
+                    </div>
                   </div>
                   <div id="export-running" class="export-running" hidden>
                     <progress
@@ -953,6 +1000,7 @@
                     ></progress>
                     <span id="export-phase" role="status"></span>
                     <button id="export-cancel" type="button">Cancel</button>
+                    <ul id="export-queue" class="export-queue" hidden></ul>
                   </div>
                   <div id="export-done" class="export-done" hidden>
                     <p id="export-result" role="status"></p>

@@ -37,6 +37,17 @@ import type {
 import { sameProjectStorePath, serializeProjectStore } from "./serialize.ts";
 
 const jsonLimit = 8 * 1024 * 1024;
+/** A project that waits for the person to find one or more video files. */
+export interface UnavailableProject {
+  projectId: string;
+  name: string;
+  sources: {
+    sourceId: string;
+    name: string;
+    state: "missing" | "changed";
+    sizeBytes: number;
+  }[];
+}
 type ProjectBaseline = InitialProjectSnapshot | TwoSourceInitialProjectSnapshot;
 function timingEvidence(
   timing: VerifiedPresentationTiming,
@@ -163,7 +174,8 @@ export class ProjectStore {
     if (!mediaIdPattern.test(id)) invalid();
     return join(this.root, id);
   }
-  private async read(id: string): Promise<ProjectBaseline> {
+  /** The project's own files, checked against each other but not its media. */
+  private async readRecords(id: string): Promise<ProjectBaseline> {
     const folder = this.folder(id);
     await safeDirectory(folder);
     const baseline = await json(join(folder, "baseline.json"));
@@ -194,6 +206,11 @@ export class ProjectStore {
       projectCanonicalJson(expected) !== projectCanonicalJson(combined.project)
     )
       invalid();
+    return combined;
+  }
+  private async read(id: string): Promise<ProjectBaseline> {
+    const combined = await this.readRecords(id);
+    const baseline = combined;
     const sources =
       baseline.schema_version === "1.1" ? baseline.sources : [baseline.source];
     const probes =
@@ -360,6 +377,56 @@ export class ProjectStore {
         // hide every other project from Home.
         try {
           result.push(await this.read(entry));
+        } catch {
+          continue;
+        }
+      }
+      return result;
+    });
+  }
+  /**
+   * Projects that cannot open only because a video file of theirs is missing
+   * or changed (moved, renamed, deleted), with what each one is missing. They
+   * are the ones the person can still repair by finding the file again; any
+   * other unreadable project stays out of this list.
+   */
+  unavailable(): Promise<UnavailableProject[]> {
+    return this.serialize(async () => {
+      await this.initialize();
+      const entries = await readdir(this.root);
+      if (entries.length > 1000) invalid();
+      const result: UnavailableProject[] = [];
+      for (const entry of entries.sort()) {
+        if (!mediaIdPattern.test(entry)) continue;
+        try {
+          await this.read(entry);
+          continue;
+        } catch {
+          /* Look for the reason below. */
+        }
+        try {
+          const records = await this.readRecords(entry);
+          const sources =
+            records.schema_version === "1.1"
+              ? records.sources
+              : [records.source];
+          const missing: UnavailableProject["sources"] = [];
+          for (const source of sources) {
+            const health = await this.library.sourceHealth(source.source_id);
+            if (health.state !== "ok")
+              missing.push({
+                sourceId: source.source_id,
+                name: health.name,
+                state: health.state,
+                sizeBytes: health.sizeBytes,
+              });
+          }
+          if (missing.length)
+            result.push({
+              projectId: entry,
+              name: records.project.name,
+              sources: missing,
+            });
         } catch {
           continue;
         }

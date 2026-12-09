@@ -127,6 +127,9 @@ import {
   assertTwoSourceProjectRequest,
   assertProjectNavigation,
   assertProjectRename,
+  assertProjectRelinkRequest,
+  assertProjectRelinkResult,
+  assertProjectSourceIssues,
   assertProjectView,
   assertProjectList,
 } from "../../../packages/domain/src/project-view.ts";
@@ -604,6 +607,12 @@ const bridge: DesktopBridge = {
     return invoke(channels.projectDelete, request, (value) => {
       if (value !== null) throw new Error("Invalid response");
     });
+  },
+  listProjectSourceIssues: () =>
+    invoke(channels.projectSourceIssues, undefined, assertProjectSourceIssues),
+  relinkProjectSource: (request) => {
+    assertProjectRelinkRequest(request);
+    return invoke(channels.projectRelink, request, assertProjectRelinkResult);
   },
   verifyDraftIntegrity: (request) => {
     assertProjectRequest(request);

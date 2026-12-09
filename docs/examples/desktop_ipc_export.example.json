@@ -23,9 +23,11 @@
         "draftSequence": 1,
         "captionsFileName": null,
         "captionsBurnedIn": false,
-        "audioCleaned": false
+        "audioCleaned": false,
+        "loudnessLufs": null
       },
-      "message": null
+      "message": null,
+      "queue": null
     }
   }
 }

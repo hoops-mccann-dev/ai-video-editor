@@ -2241,18 +2241,76 @@ element("project-delete-confirm").addEventListener("click", () => {
     window.desktop.deleteProject({ id: project.id }),
   );
 });
+/** Finds the video of a project again; main checks the file's content. */
+async function relinkProject(
+  projectId: string,
+  sourceId: string,
+  button: HTMLButtonElement,
+): Promise<void> {
+  button.disabled = true;
+  clearError();
+  try {
+    const reply = await window.desktop.relinkProjectSource({
+      id: projectId,
+      sourceId,
+    });
+    if (!reply.ok) {
+      showError(reply.message);
+      return;
+    }
+    // A second missing video, or a cancelled dialog, leaves the card as it is.
+    await loadLibrary();
+  } catch {
+    showError("The video could not be found. Try again.");
+  } finally {
+    button.disabled = false;
+  }
+}
 async function loadLibrary(): Promise<void> {
   const generation = ++loadingHome;
-  const [reply, projects] = await Promise.all([
+  const [reply, projects, issues] = await Promise.all([
     window.desktop.listMedia(),
     window.desktop.listProjects(),
+    window.desktop.listProjectSourceIssues(),
   ]);
   if (generation !== loadingHome) return;
   if (!projects.ok) showError(projects.message);
   else {
     const list = element("projects");
     list.replaceChildren();
-    element("projects-section").hidden = projects.value.length === 0;
+    const waiting = issues.ok ? issues.value : [];
+    element("projects-section").hidden =
+      projects.value.length === 0 && waiting.length === 0;
+    // A project whose video was moved or renamed: one click finds it again.
+    for (const waitingProject of waiting) {
+      const row = document.createElement("li"),
+        button = document.createElement("button"),
+        body = document.createElement("span"),
+        name = document.createElement("span"),
+        detail = document.createElement("small"),
+        first = waitingProject.sources[0]!;
+      name.textContent = waitingProject.name;
+      detail.textContent =
+        first.state === "missing"
+          ? `Video not found: ${first.name}. Find it to open the project.`
+          : `Video changed: ${first.name}. Find the original to open the project.`;
+      body.className = "card-body";
+      body.append(name, detail);
+      const picture = document.createElement("span");
+      picture.className = "thumb";
+      picture.append(iconElement("film"));
+      button.append(picture, body);
+      button.dataset.relinkProject = waitingProject.id;
+      button.setAttribute(
+        "aria-label",
+        `Find the video for ${waitingProject.name}`,
+      );
+      button.addEventListener("click", () => {
+        void relinkProject(waitingProject.id, first.id, button);
+      });
+      row.append(button);
+      list.append(row);
+    }
     for (const project of projects.value) {
       const row = document.createElement("li"),
         button = document.createElement("button"),

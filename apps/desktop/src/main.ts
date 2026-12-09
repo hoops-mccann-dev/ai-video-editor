@@ -76,6 +76,8 @@ import {
   assertProjectRequest,
   assertProjectNavigation,
   assertProjectRename,
+  assertProjectRelinkRequest,
+  assertProjectSourceIssues,
   assertProjectList,
   assertTwoSourceProjectRequest,
   assertManualTrimRequest,
@@ -316,6 +318,7 @@ const page = `${origin}/index.html`;
 class UserFacingError extends Error {}
 let window: BrowserWindow | undefined;
 let importing: AbortController | undefined;
+let relinking: AbortController | undefined;
 const frameRequests = new Set<AbortController>();
 let quitting = false;
 let codex: DesktopCodex | undefined;
@@ -1442,7 +1445,11 @@ async function start(): Promise<void> {
       if (!window) return null;
       const lossless = profile === "lossless_master";
       const chosen = await dialog.showSaveDialog(window, {
-        title: lossless ? "Export lossless master" : "Export smaller file",
+        title: lossless
+          ? "Export lossless master"
+          : profile === "smaller_mp4"
+            ? "Export smaller file"
+            : "Export for YouTube",
         defaultPath,
         filters: lossless
           ? [{ name: "Matroska video (lossless)", extensions: ["mkv"] }]
@@ -1450,6 +1457,24 @@ async function start(): Promise<void> {
         properties: ["createDirectory", "showOverwriteConfirmation"],
       });
       return chosen.canceled || !chosen.filePath ? null : chosen.filePath;
+    },
+    chooseFolder: async ({ defaultPath }) => {
+      if (!window) return null;
+      const chosen = await dialog.showOpenDialog(window, {
+        title: "Export the video and its clips to a folder",
+        defaultPath,
+        properties: ["openDirectory", "createDirectory"],
+      });
+      return chosen.canceled || !chosen.filePaths[0]
+        ? null
+        : chosen.filePaths[0];
+    },
+    clips: {
+      targets: (projectId, folder, options) =>
+        shortClips!.queueTargets(projectId, folder, options),
+      render: (projectId, clip, options, signal, onProgress) =>
+        shortClips!.renderQueued(projectId, clip, options, signal, onProgress),
+      busy: () => shortClips!.busy(),
     },
     showInFolder: (file) => shell.showItemInFolder(file),
     openFile: async (file) => {
@@ -1610,7 +1635,7 @@ async function start(): Promise<void> {
         throw new UserFacingError(exportIssues.integrity);
       }
     try {
-      const value = await exports!.start(request.project_id, request.profile);
+      const value = await exports!.start(request.project_id, request);
       assertExportView(value);
       return value;
     } catch (error) {
@@ -2689,6 +2714,79 @@ async function start(): Promise<void> {
     await removeProjectSideFiles(userData, request.id);
     await projects.remove(request.id);
     return null;
+  });
+  // Projects whose video file was moved, renamed or changed stay on Home so
+  // the person can find the file again (relink). Edits and Undo history are
+  // not touched: they name the video by its recorded hash.
+  const sourceIssues = async () =>
+    (await projects.unavailable()).map((project) => ({
+      id: project.projectId,
+      name: project.name,
+      sources: project.sources.map((source) => ({
+        id: source.sourceId,
+        name: source.name,
+        state: source.state,
+        sizeBytes: source.sizeBytes,
+      })),
+    }));
+  register(channels.projectSourceIssues, async (request) => {
+    assertEmptyRequest(request);
+    const value = await sourceIssues();
+    assertProjectSourceIssues(value);
+    return value;
+  });
+  register(channels.projectRelink, async (request) => {
+    assertProjectRelinkRequest(request);
+    if (relinking || !window)
+      throw new UserFacingError("Finding a video is already in progress.");
+    const controller = new AbortController();
+    relinking = controller;
+    try {
+      const missing = (await sourceIssues())
+        .find((project) => project.id === request.id)
+        ?.sources.find((source) => source.id === request.sourceId);
+      if (!missing) throw new UserFacingError("This video is already found.");
+      // The place it came from, or the same folder under another name, is
+      // tried first; a file counts only when its content matches.
+      let candidate = await library.findRelinkCandidate(
+        request.sourceId,
+        controller.signal,
+      );
+      if (!candidate) {
+        const selected = await dialog.showOpenDialog(window, {
+          title: `Find ${missing.name}`,
+          properties: ["openFile"],
+          filters: [
+            { name: "Video", extensions: ["mkv", "mp4", "mov", "webm", "avi"] },
+          ],
+        });
+        if (
+          selected.canceled ||
+          !selected.filePaths[0] ||
+          controller.signal.aborted
+        )
+          return "cancelled";
+        candidate = selected.filePaths[0];
+      }
+      try {
+        await library.relinkSource(
+          request.sourceId,
+          candidate,
+          controller.signal,
+        );
+      } catch (error) {
+        if (error instanceof MediaError && error.code === "FIDELITY_MISMATCH")
+          throw new UserFacingError(
+            "That file is not the video this project was made from. Choose the original file.",
+          );
+        if (error instanceof MediaError && error.code === "INVALID_INPUT")
+          throw new UserFacingError(error.message);
+        throw error;
+      }
+      return "relinked";
+    } finally {
+      relinking = undefined;
+    }
   });
   register(channels.projectNavigate, async (request) => {
     assertProjectNavigation(request);

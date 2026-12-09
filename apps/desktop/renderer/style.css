@@ -770,8 +770,13 @@ canvas,
   max-height: 100%;
   object-fit: contain;
 }
+/* A playing video covers the still frame (or the clip before it) and paints
+   nothing of its own until it has a picture, so a hand-over never flashes
+   the dark background. */
 .preview-video {
-  background: #05060a;
+  position: absolute;
+  inset: 0;
+  background: transparent;
 }
 .preview:fullscreen {
   background: #000;
@@ -5440,6 +5445,51 @@ button.short-preview:hover:not(:disabled) {
 .shorts-options-card .switch {
   align-self: flex-end;
   min-height: 38px;
+}
+
+/* Export: loudness and clips beside the quality cards, and the queue's rows. */
+.export-options {
+  display: flex;
+  flex-basis: 100%;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: var(--space-4) var(--space-5);
+}
+.export-options .opt {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+  min-width: 0;
+  color: var(--text-2);
+  font-size: var(--text-small);
+}
+.export-options .opt select {
+  min-width: 200px;
+  color: var(--text);
+}
+.export-options .switch {
+  align-self: flex-end;
+  min-height: 38px;
+}
+.export-queue {
+  flex-basis: 100%;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  color: var(--text-2);
+  font-size: var(--text-small);
+}
+.export-queue li {
+  display: flex;
+  gap: var(--space-3);
+  justify-content: space-between;
+}
+.export-queue li[data-state="running"] {
+  color: var(--text);
+  font-weight: 600;
 }
 
 /* New recording: the form on the left, the camera picture on the right. */
