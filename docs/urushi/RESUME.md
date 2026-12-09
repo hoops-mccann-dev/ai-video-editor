@@ -11,8 +11,8 @@
 ## Needs the owner (one list)
 
 1. **Recording space:** lossless needs a drive with at least 250 GB for an hour, or he uses the new high-quality option on C: (about 20 GB per hour; free about 40 GB). Asked through the main coordinator.
-2. **Claude sign-in:** he is signing in to his Claude Code CLI (`%USERPROFILE%\.local\bin\claude.exe`); the main coordinator says when it works. No API key meanwhile.
-3. **Image tool:** my session's gptimage server holds a rotated refresh token (401 invalid_refresh_token while status says authenticated). The main coordinator was asked to run the recording-dialog preview request (`local-data/urushi-coordinator/preview-request-record-check.md`). The dialog UI waits for that preview.
+2. **Claude sign-in in the test guest:** his host CLI is signed in to a new account (17:18). The guest's app profile needs its own sign-in that he completes himself in the waiting, unmodified CLI (about 2 minutes, steps prepared when the guest is back). A token file offered through the main coordinator was declined: the project never handles Claude credentials, and the app drops inherited credential variables anyway. No API key.
+3. **Image tool sign-in is gone for every session** (401 invalid_refresh_token, confirmed from the main coordinator's session too); he has the command to sign in again. Meanwhile UI is built from the existing design language and judged by a fresh reviewer on a real guest screenshot; the generated preview (`local-data/urushi-coordinator/preview-request-record-check.md`) is a later optional step. Do not retry until the main coordinator says it is back.
 4. **Checkpoint E (later):** his own Google Cloud project and Desktop OAuth client (`docs/guide/youtube-upload.md`), then one private test upload.
 
 ## Decisions taken tonight
