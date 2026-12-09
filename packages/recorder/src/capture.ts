@@ -65,6 +65,70 @@ export const cameraCapture = Object.freeze({
   frameRate: 30,
 });
 
+/** The hardware video encoders a take can use (FFmpeg encoder names). */
+export type HardwareEncoder =
+  | "h264_amf"
+  | "h264_nvenc"
+  | "h264_qsv"
+  | "hevc_amf"
+  | "hevc_nvenc"
+  | "hevc_qsv";
+
+export type VideoCodec = "h264" | "hevc";
+
+/**
+ * How the screen (and camera) are stored. `lossless` is FFV1 (the project's
+ * lossless boundary, docs/44). `high_quality` is an explicit, user-chosen
+ * lossy mode: a hardware encoder at constant quantiser (no rate control, so
+ * quality does not vary with the scene), closed GOPs, 4:2:0, tagged BT.709.
+ */
+export type CaptureFormat =
+  | { quality: "lossless" }
+  | { quality: "high_quality"; encoder: HardwareEncoder };
+
+export const losslessFormat: CaptureFormat = Object.freeze({
+  quality: "lossless",
+});
+
+/**
+ * Constant quantisers, from the owner's measurements on real footage
+ * (h264_amf QP 16 and hevc_amf QP 18 at 1440p60: 0.31 and 0.16 GB a minute on
+ * busy 3D game footage). HEVC quantiser steps are a little finer per number,
+ * so its figure is two higher for the same look.
+ */
+export const screenQp: Record<VideoCodec, number> = { h264: 16, hevc: 18 };
+/** The camera is smaller and softer; a slightly coarser quantiser is enough. */
+export const cameraQp: Record<VideoCodec, number> = { h264: 18, hevc: 20 };
+
+export function encoderCodec(encoder: HardwareEncoder): VideoCodec {
+  return encoder.startsWith("hevc") ? "hevc" : "h264";
+}
+
+/**
+ * Where the Windows picture comes from: `gdigrab` (the whole desktop or a
+ * part of it, copied through GDI), `ddagrab` (DXGI Desktop Duplication, the
+ * GPU's own copy of an output; cheaper at high resolution and frame rate and
+ * sees full-screen games) or one window.
+ */
+export type ScreenGrab =
+  | { method: "gdigrab" }
+  | {
+      method: "ddagrab";
+      /** The output's index on the default adapter (`output_idx`). */
+      outputIndex: number;
+      /** The captured area inside the output. */
+      offsetX: number;
+      offsetY: number;
+      /** The area is the whole output, so no crop is asked for. */
+      full: boolean;
+    }
+  | {
+      method: "window";
+      /** `0x` hex handle from the window listing, or null to use the title. */
+      hwnd: string | null;
+      title: string;
+    };
+
 export interface SegmentRequest {
   platform: CapturePlatform;
   /** X11 display name on Linux, e.g. ":0". */
@@ -81,6 +145,10 @@ export interface SegmentRequest {
   cameraOutputPath?: string;
   frameRate: 30 | 60;
   outputPath: string;
+  /** Lossless FFV1 when absent. */
+  format?: CaptureFormat;
+  /** Windows only: gdigrab (the whole desktop) when absent. */
+  grab?: ScreenGrab;
 }
 
 export const captureSampleRate = 48_000;
@@ -148,6 +216,293 @@ export function captureSize(display: DisplayTarget): {
   return { width: even(display.width), height: even(display.height) };
 }
 
+const windowHandle = /^0x[0-9a-f]{1,16}$/u;
+
+/** The grab a failed start falls back to, or null when there is none. */
+export function fallbackGrab(grab: ScreenGrab | undefined): ScreenGrab | null {
+  if (grab?.method === "ddagrab") return { method: "gdigrab" };
+  if (grab?.method === "window" && grab.hwnd !== null)
+    return { method: "window", hwnd: null, title: grab.title };
+  return null;
+}
+
+/** The Windows screen input for the chosen grab (see `ScreenGrab`). */
+function windowsVideoInput(
+  request: SegmentRequest,
+  width: number,
+  height: number,
+  rate: string,
+): string[] {
+  const grab = request.grab ?? { method: "gdigrab" };
+  // The screen devices state their own size and format, so FFmpeg need not
+  // read ahead before it starts (measured ~0.15 s faster).
+  const noProbe = ["-analyzeduration", "0", "-probesize", "32"];
+  if (grab.method === "ddagrab") {
+    for (const value of [grab.outputIndex, grab.offsetX, grab.offsetY])
+      if (!Number.isSafeInteger(value) || value < 0 || value > 65_535)
+        throw new Error("The screen output is not valid.");
+    // The frames are Direct3D textures; they are copied to memory as BGRA,
+    // which is also what gdigrab delivers, so everything after is shared.
+    const area = grab.full
+      ? ""
+      : `:video_size=${width}x${height}:offset_x=${grab.offsetX}:offset_y=${grab.offsetY}`;
+    return [
+      // lavfi gives frame-count timestamps; the wall clock makes them real,
+      // so the audio offset can be measured as for every other screen input.
+      "-use_wallclock_as_timestamps",
+      "1",
+      "-f",
+      "lavfi",
+      "-i",
+      `ddagrab=output_idx=${grab.outputIndex}:framerate=${rate}:draw_mouse=1:allow_fallback=1${area},hwdownload,format=bgra`,
+    ];
+  }
+  if (grab.method === "window") {
+    if (grab.hwnd !== null && !windowHandle.test(grab.hwnd))
+      throw new Error("The window is not valid.");
+    if (
+      grab.title.length < 1 ||
+      grab.title.length > 200 ||
+      /[\u0000-\u001f\u007f]/u.test(grab.title)
+    )
+      throw new Error("The window is not valid.");
+    return [
+      ...noProbe,
+      "-f",
+      "gdigrab",
+      "-framerate",
+      rate,
+      "-draw_mouse",
+      "1",
+      "-i",
+      grab.hwnd !== null ? `hwnd=${grab.hwnd}` : `title=${grab.title}`,
+    ];
+  }
+  return [
+    ...noProbe,
+    "-f",
+    "gdigrab",
+    "-framerate",
+    rate,
+    "-offset_x",
+    String(request.display.x),
+    "-offset_y",
+    String(request.display.y),
+    "-video_size",
+    `${width}x${height}`,
+    "-draw_mouse",
+    "1",
+    "-i",
+    "desktop",
+  ];
+}
+
+/** The colour description of a lossless take: sRGB samples, full range. */
+export const losslessColorArguments = [
+  "-color_range",
+  "pc",
+  "-colorspace",
+  "rgb",
+  "-color_primaries",
+  "bt709",
+  "-color_trc",
+  "iec61966-2-1",
+] as const;
+
+/**
+ * The colour description of a high-quality take: 4:2:0, the BT.709 matrix,
+ * primaries and transfer, limited range: the HD video description every
+ * player and the library's preview path know. The lossless path declares the
+ * screen's sRGB transfer instead; sRGB and BT.709 differ slightly in the
+ * darkest tones, which is part of choosing a lossy preset.
+ */
+export const hardwareColorArguments = [
+  "-color_range",
+  "tv",
+  "-colorspace",
+  "bt709",
+  "-color_primaries",
+  "bt709",
+  "-color_trc",
+  "bt709",
+] as const;
+
+export function colorArguments(format: CaptureFormat | undefined): string[] {
+  return [
+    ...(format?.quality === "high_quality"
+      ? hardwareColorArguments
+      : losslessColorArguments),
+  ];
+}
+
+/**
+ * The video filter of the screen file. Lossless only restates the frames'
+ * tags (samples untouched). High quality converts RGB to 4:2:0 in software
+ * with an explicit BT.709 limited-range matrix, because the hardware
+ * encoders' own RGB input was measured here (AMF, 2026-12-09) to convert with
+ * the full-range matrix and write no colour tags, and Direct3D's
+ * `scale_d3d11` could not be verified with synthetic frames.
+ */
+export function screenFilter(request: {
+  format?: CaptureFormat | undefined;
+  grab?: ScreenGrab | undefined;
+}): string {
+  // A window has whatever size it has; 4:2:0 and sharing exports need even.
+  const even =
+    request.grab?.method === "window"
+      ? "crop=trunc(iw/2)*2:trunc(ih/2)*2,"
+      : "";
+  const rgb =
+    "setparams=color_primaries=bt709:color_trc=iec61966-2-1:colorspace=gbr:range=pc";
+  if (request.format?.quality !== "high_quality") return `${even}${rgb}`;
+  return [
+    `${even}format=bgra`,
+    rgb,
+    "scale=out_color_matrix=bt709:out_range=tv:flags=accurate_rnd+full_chroma_int",
+    "setparams=colorspace=bt709:color_primaries=bt709:color_trc=bt709:range=tv",
+    "format=nv12",
+  ].join(",");
+}
+
+/**
+ * The encoder options for one hardware encoder: constant quantiser, no
+ * B-frames and an IDR every second, so every group of pictures is closed and
+ * independent (segments from Pause/Resume join by stream copy, a take cut
+ * short by a crash still plays up to its last second).
+ */
+export function hardwareEncoderArguments(
+  encoder: HardwareEncoder,
+  qp: number,
+  frameRate: number,
+): string[] {
+  const codec = encoderCodec(encoder);
+  const q = String(qp);
+  const gop = String(Math.round(frameRate));
+  const profile = codec === "h264" ? ["-profile:v", "high"] : [];
+  if (encoder.endsWith("_amf"))
+    return [
+      "-c:v",
+      encoder,
+      "-rc",
+      "cqp",
+      "-qp_i",
+      q,
+      "-qp_p",
+      q,
+      ...(codec === "h264" ? ["-qp_b", q, "-bf", "0"] : []),
+      "-g",
+      gop,
+      ...profile,
+    ];
+  if (encoder.endsWith("_nvenc"))
+    return [
+      "-c:v",
+      encoder,
+      "-preset",
+      "p5",
+      "-tune",
+      "hq",
+      "-rc",
+      "constqp",
+      "-qp",
+      q,
+      "-bf",
+      "0",
+      "-g",
+      gop,
+      "-forced-idr",
+      "1",
+      ...profile,
+    ];
+  return [
+    "-c:v",
+    encoder,
+    "-preset",
+    "medium",
+    "-global_quality",
+    q,
+    "-look_ahead",
+    "0",
+    "-bf",
+    "0",
+    "-g",
+    gop,
+    "-idr_interval",
+    "0",
+    ...profile,
+  ];
+}
+
+/** The screen file's encoder, filter and tags (everything between input and file). */
+function screenEncodeArguments(request: SegmentRequest): string[] {
+  const format = request.format;
+  const filter = ["-vf", screenFilter(request)];
+  if (format?.quality === "high_quality")
+    return [
+      ...filter,
+      ...hardwareEncoderArguments(
+        format.encoder,
+        screenQp[encoderCodec(format.encoder)],
+        request.frameRate,
+      ),
+      "-pix_fmt",
+      "nv12",
+      ...colorArguments(format),
+    ];
+  return [
+    // Tags the frames themselves: encoder options alone do not reach the
+    // file in every FFmpeg build. The samples are not touched.
+    ...filter,
+    "-c:v",
+    "ffv1",
+    "-level",
+    "3",
+    "-g",
+    "1",
+    "-slices",
+    "16",
+    "-slicecrc",
+    "1",
+    "-threads",
+    "8",
+    "-pix_fmt",
+    request.platform === "linux" || request.platform === "test"
+      ? "bgr0"
+      : "bgra",
+    ...colorArguments(format),
+  ];
+}
+
+/** The camera file's encoder and pixel format. */
+function cameraEncodeArguments(request: SegmentRequest): string[] {
+  const format = request.format;
+  if (format?.quality === "high_quality")
+    return [
+      "-vf",
+      "format=nv12",
+      ...hardwareEncoderArguments(
+        format.encoder,
+        cameraQp[encoderCodec(format.encoder)],
+        request.frameRate,
+      ),
+      "-pix_fmt",
+      "nv12",
+    ];
+  return [
+    "-c:v",
+    "ffv1",
+    "-level",
+    "3",
+    "-g",
+    "1",
+    // The encoder picks a slice count that is valid for the size.
+    "-slicecrc",
+    "1",
+    "-pix_fmt",
+    "yuv422p",
+  ];
+}
+
 /** FFmpeg arguments for one capture segment (video + optional microphone). */
 export function segmentArguments(request: SegmentRequest): string[] {
   const { width, height } = captureSize(request.display);
@@ -174,28 +529,7 @@ export function segmentArguments(request: SegmentRequest): string[] {
       ];
       break;
     case "win32":
-      video = [
-        // The screen device states its own size and format, so FFmpeg need
-        // not read ahead before it starts (measured ~0.15 s faster).
-        "-analyzeduration",
-        "0",
-        "-probesize",
-        "32",
-        "-f",
-        "gdigrab",
-        "-framerate",
-        rate,
-        "-offset_x",
-        String(request.display.x),
-        "-offset_y",
-        String(request.display.y),
-        "-video_size",
-        `${width}x${height}`,
-        "-draw_mouse",
-        "1",
-        "-i",
-        "desktop",
-      ];
+      video = windowsVideoInput(request, width, height, rate);
       break;
     case "test":
       // Labelled synthetic display for repeatable tests; never a real screen.
@@ -285,34 +619,7 @@ export function segmentArguments(request: SegmentRequest): string[] {
     "cfr",
     "-r",
     rate,
-    // Tags the frames themselves: encoder options alone do not reach the
-    // file in every FFmpeg build. The samples are not touched.
-    "-vf",
-    "setparams=color_primaries=bt709:color_trc=iec61966-2-1:colorspace=gbr:range=pc",
-    "-c:v",
-    "ffv1",
-    "-level",
-    "3",
-    "-g",
-    "1",
-    "-slices",
-    "16",
-    "-slicecrc",
-    "1",
-    "-threads",
-    "8",
-    "-pix_fmt",
-    request.platform === "linux" || request.platform === "test"
-      ? "bgr0"
-      : "bgra",
-    "-color_range",
-    "pc",
-    "-colorspace",
-    "rgb",
-    "-color_primaries",
-    "bt709",
-    "-color_trc",
-    "iec61966-2-1",
+    ...screenEncodeArguments(request),
     ...(hasAudio
       ? ["-c:a", "pcm_s16le", "-ar", String(captureSampleRate)]
       : []),
@@ -330,17 +637,7 @@ export function segmentArguments(request: SegmentRequest): string[] {
           "cfr",
           "-r",
           rate,
-          "-c:v",
-          "ffv1",
-          "-level",
-          "3",
-          "-g",
-          "1",
-          // The encoder picks a slice count that is valid for the size.
-          "-slicecrc",
-          "1",
-          "-pix_fmt",
-          "yuv422p",
+          ...cameraEncodeArguments(request),
           "-f",
           "matroska",
           request.cameraOutputPath!,

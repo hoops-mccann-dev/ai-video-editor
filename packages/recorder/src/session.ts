@@ -8,11 +8,19 @@ import { startLoopbackHelper } from "./loopback.ts";
 import {
   audioAlignmentFilter,
   audioSources,
+  cameraQp,
   captureSampleRate,
+  colorArguments,
+  encoderCodec,
+  fallbackGrab,
+  hardwareEncoderArguments,
   parseInputStarts,
   parseProgress,
   segmentArguments,
   type CaptureCounters,
+  type CaptureFormat,
+  type HardwareEncoder,
+  type ScreenGrab,
   type SegmentRequest,
 } from "./capture.ts";
 
@@ -169,25 +177,12 @@ function startFailure(
     /dshow|audio=|pulse|alsa|avfoundation|Could not run graph|Error opening input/iu.test(
       stderr,
     ) &&
-    !/gdigrab|x11grab|screen capture/iu.test(stderr)
+    !/gdigrab|ddagrab|Desktop Duplication|DXGI|x11grab|screen capture/iu.test(
+      stderr,
+    )
     ? "microphone"
     : "screen";
 }
-
-/**
- * The capture's colour description, restated on every remux so the take
- * stays self-describing even if a stream copy does not carry the tags.
- */
-const captureColor = [
-  "-color_range",
-  "pc",
-  "-colorspace",
-  "rgb",
-  "-color_primaries",
-  "bt709",
-  "-color_trc",
-  "iec61966-2-1",
-];
 
 function run(executable: string, args: string[]): Promise<string> {
   return new Promise((resolve, reject) => {
@@ -220,6 +215,12 @@ export interface TakeRecord {
   display: string;
   microphone: string | null;
   camera?: string | null;
+  /** How the take is stored; a take record without it is lossless. */
+  quality?: "lossless" | "high_quality";
+  /** The hardware encoder of a high-quality take. */
+  encoder?: string;
+  /** How the screen was grabbed (Windows): gdigrab, ddagrab or window. */
+  capture_method?: string;
   frame_rate: 30 | 60;
   segments: SegmentRecord[];
   pauses: { afterFrames: number }[];
@@ -235,6 +236,8 @@ export class CaptureSession {
   private status: SessionStatus = "paused";
   private readonly pauses: { afterFrames: number }[] = [];
   private readonly frameRate: number;
+  /** The screen grab in use; a failed start may change it once. */
+  private grab: ScreenGrab | undefined;
   private readonly createdAt = new Date().toISOString();
   private saving: Promise<void> = Promise.resolve();
   /** Frame counts FFmpeg reported at a clean stop; no re-count needed. */
@@ -243,6 +246,11 @@ export class CaptureSession {
   constructor(options: SessionOptions) {
     this.options = options;
     this.frameRate = options.request.frameRate;
+    this.grab = options.request.grab;
+  }
+
+  private get format(): CaptureFormat | undefined {
+    return this.options.request.format;
   }
 
   /**
@@ -276,6 +284,16 @@ export class CaptureSession {
           width: 2,
           height: 2,
         },
+        ...(record.quality === "high_quality" &&
+        typeof record.encoder === "string" &&
+        /^(h264|hevc)_(amf|nvenc|qsv)$/u.test(record.encoder)
+          ? {
+              format: {
+                quality: "high_quality" as const,
+                encoder: record.encoder as HardwareEncoder,
+              },
+            }
+          : {}),
         camera:
           record.camera == null
             ? null
@@ -343,6 +361,22 @@ export class CaptureSession {
     return 1 + audioSources(this.options.request).length;
   }
 
+  /** How the take is stored and grabbed, for the take and session records. */
+  private formatRecord(): {
+    quality: "lossless" | "high_quality";
+    encoder?: string;
+    capture_method?: string;
+  } {
+    const format = this.format;
+    return {
+      quality: format?.quality === "high_quality" ? "high_quality" : "lossless",
+      ...(format?.quality === "high_quality"
+        ? { encoder: format.encoder }
+        : {}),
+      ...(this.grab ? { capture_method: this.grab.method } : {}),
+    };
+  }
+
   /** Persists the take record; writes are serialised and best effort. */
   private saveTake(): void {
     const running = this.current;
@@ -368,6 +402,7 @@ export class CaptureSession {
       display: this.options.request.display.label,
       microphone: audioSources(this.options.request)[0]?.label ?? null,
       camera: this.options.request.camera?.label ?? null,
+      ...this.formatRecord(),
       frame_rate: this.options.request.frameRate,
       segments,
       pauses: [...this.pauses],
@@ -415,8 +450,16 @@ export class CaptureSession {
     try {
       await this.launch();
     } catch (error) {
-      if (!(error instanceof CaptureStartError) || error.failure === "timeout")
-        throw error;
+      if (!(error instanceof CaptureStartError)) throw error;
+      // A screen that would not start through Desktop Duplication (or a
+      // window by its handle) is tried once the plain way: that is no change
+      // to the take's quality, only to how the picture is read.
+      const fallback =
+        error.failure === "screen" || error.failure === "timeout"
+          ? fallbackGrab(this.grab)
+          : null;
+      if (error.failure === "timeout" && !fallback) throw error;
+      if (fallback) this.grab = fallback;
       await new Promise((resolve) => setTimeout(resolve, 400));
       this.status = "paused";
       await this.launch();
@@ -449,7 +492,10 @@ export class CaptureSession {
     // Computer sound: the helper listens first, FFmpeg then connects to it.
     const wanted = this.options.request.desktopAudio;
     let loopback: ChildProcess | null = null;
-    let request = this.options.request;
+    let request: Omit<SegmentRequest, "outputPath"> = {
+      ...this.options.request,
+      ...(this.grab ? { grab: this.grab } : {}),
+    };
     if (wanted?.format === "loopback") {
       const started = await this.startLoopback();
       loopback = started.process;
@@ -620,15 +666,45 @@ export class CaptureSession {
       "default=nw=1",
       file,
     ]).catch(() => "");
+    const hardware = this.format?.quality === "high_quality";
     return (
-      tags.includes("color_range=pc") &&
-      tags.includes("color_space=gbr") &&
+      tags.includes(hardware ? "color_range=tv" : "color_range=pc") &&
+      tags.includes(hardware ? "color_space=bt709" : "color_space=gbr") &&
       tags.includes("color_primaries=bt709") &&
-      tags.includes("color_transfer=iec61966-2-1")
+      tags.includes(
+        hardware ? "color_transfer=bt709" : "color_transfer=iec61966-2-1",
+      )
     );
   }
 
-  /** Stops, aligns and joins the take; returns the finished lossless file. */
+  /** The encoder of the aligned camera file: as captured (see `format`). */
+  private cameraAlignedEncoder(): string[] {
+    const format = this.format;
+    if (format?.quality === "high_quality")
+      return [
+        ...hardwareEncoderArguments(
+          format.encoder,
+          cameraQp[encoderCodec(format.encoder)],
+          this.frameRate,
+        ),
+        "-pix_fmt",
+        "nv12",
+      ];
+    return [
+      "-c:v",
+      "ffv1",
+      "-level",
+      "3",
+      "-g",
+      "1",
+      "-slicecrc",
+      "1",
+      "-pix_fmt",
+      "yuv422p",
+    ];
+  }
+
+  /** Stops, aligns and joins the take; returns the finished file. */
   async stop(): Promise<FinishedRecording> {
     await this.end();
     await this.saving;
@@ -700,26 +776,18 @@ export class CaptureSession {
             segment.cameraFile,
             "-an",
             "-vf",
-            `${align},fps=${fn}/${fd},tpad=stop_mode=clone:stop_duration=2,trim=end_frame=${segment.frames},setpts=N/(${fn}/${fd})/TB`,
+            `${align},fps=${fn}/${fd},tpad=stop_mode=clone:stop_duration=2,trim=end_frame=${segment.frames},setpts=N/(${fn}/${fd})/TB${this.format?.quality === "high_quality" ? ",format=nv12" : ""}`,
             "-frames:v",
             String(segment.frames),
-            "-c:v",
-            "ffv1",
-            "-level",
-            "3",
-            "-g",
-            "1",
-            "-slicecrc",
-            "1",
-            "-pix_fmt",
-            "yuv422p",
+            ...this.cameraAlignedEncoder(),
             "-fflags",
             "+bitexact",
             "-f",
             "matroska",
             target,
-          ]).catch(() => undefined);
-          cameras.push(target);
+          ])
+            .then(() => cameras.push(target))
+            .catch(() => undefined);
         }
         if (cameras.length === usable.length && cameras.length > 0) {
           cameraPath = join(this.options.directory, "camera.mkv");
@@ -762,92 +830,127 @@ export class CaptureSession {
         (await this.hasCaptureColor(usable[0]!.file, run))
       ) {
         // One video-only segment that already carries the capture's colour
-        // tags is the finished lossless file: it is renamed, not rewritten.
+        // tags is the finished file: it is renamed, not rewritten.
         await renameWithRetry(usable[0]!.file, finalPath);
       } else {
-        // Segments are independent, so they are aligned a few at a time.
-        const aligned = await pooled(
-          usable.map((segment, position) => async () => {
-            const target = join(
-              this.options.directory,
-              `aligned-${counted[position]! + 1}.mkv`,
-            );
-            const samples = (segment.frames * captureSampleRate) / fn;
-            const args = [
-              "-hide_banner",
-              "-nostdin",
-              "-loglevel",
-              "error",
-              "-i",
-              segment.file,
-              "-map",
-              "0:v:0",
-              "-c:v",
-              "copy",
-            ];
-            if (microphone && segment.audioStartSeconds !== null) {
-              const filter = audioAlignmentFilter({
-                videoStartSeconds: segment.videoStartSeconds ?? 0,
-                audioStartSeconds: segment.audioStartSeconds,
-              });
-              segment.audioOffsetSamples = Math.round(
-                ((segment.audioStartSeconds ?? 0) -
-                  (segment.videoStartSeconds ?? 0)) *
-                  captureSampleRate,
-              );
-              args.push(
-                "-map",
-                "0:a:0",
-                "-af",
-                // Exactly one video duration of audio per segment keeps joins exact.
-                `${filter},atrim=end_sample=${samples},apad=whole_len=${samples}`,
-                "-c:a",
-                "pcm_s16le",
-              );
-            }
-            args.push(
-              ...captureColor,
-              "-fflags",
-              "+bitexact",
-              "-f",
-              "matroska",
-              target,
-            );
-            await run(this.options.ffmpeg, args);
-            return target;
-          }),
-          3,
-        );
-        if (aligned.length === 1) await renameWithRetry(aligned[0]!, finalPath);
-        else {
-          const list = join(this.options.directory, "segments.txt");
-          await writeFile(
-            list,
-            aligned
-              .map((file) => `file '${file.replaceAll("'", "'\\''")}'`)
-              .join("\n") + "\n",
+        // One pass writes the finished file: the segments' video is copied
+        // as it is (joined by explicit durations, so the join is exact) and,
+        // with sound, the sample-aligned audio comes from small audio-only
+        // files made first. The disk therefore holds the segments plus one
+        // finished file (about twice the take), never a third copy.
+        const audioFiles: string[] = [];
+        if (microphone) {
+          audioFiles.push(
+            ...(await pooled(
+              usable.map((segment, position) => async () => {
+                const target = join(
+                  this.options.directory,
+                  `aligned-${counted[position]! + 1}.mka`,
+                );
+                const samples = (segment.frames * captureSampleRate) / fn;
+                const start = segment.audioStartSeconds;
+                if (start !== null) {
+                  const filter = audioAlignmentFilter({
+                    videoStartSeconds: segment.videoStartSeconds ?? 0,
+                    audioStartSeconds: start,
+                  });
+                  segment.audioOffsetSamples = Math.round(
+                    (start - (segment.videoStartSeconds ?? 0)) *
+                      captureSampleRate,
+                  );
+                  await run(this.options.ffmpeg, [
+                    "-hide_banner",
+                    "-nostdin",
+                    "-loglevel",
+                    "error",
+                    "-i",
+                    segment.file,
+                    "-map",
+                    "0:a:0",
+                    "-af",
+                    // Exactly one video duration of audio per segment keeps joins exact.
+                    `${filter},atrim=end_sample=${samples},apad=whole_len=${samples}`,
+                    "-c:a",
+                    "pcm_s16le",
+                    "-fflags",
+                    "+bitexact",
+                    "-f",
+                    "matroska",
+                    target,
+                  ]);
+                } else {
+                  // The microphone never delivered a sample for this segment:
+                  // silence of the segment's length keeps the track whole.
+                  await run(this.options.ffmpeg, [
+                    "-hide_banner",
+                    "-nostdin",
+                    "-loglevel",
+                    "error",
+                    "-f",
+                    "lavfi",
+                    "-i",
+                    `anullsrc=r=${captureSampleRate}:cl=stereo,atrim=end_sample=${samples}`,
+                    "-c:a",
+                    "pcm_s16le",
+                    "-fflags",
+                    "+bitexact",
+                    "-f",
+                    "matroska",
+                    target,
+                  ]);
+                }
+                return target;
+              }),
+              3,
+            )),
           );
-          await run(this.options.ffmpeg, [
-            "-hide_banner",
-            "-nostdin",
-            "-loglevel",
-            "error",
-            "-f",
-            "concat",
-            "-safe",
-            "0",
-            "-i",
-            list,
-            "-c",
-            "copy",
-            ...captureColor,
-            "-fflags",
-            "+bitexact",
-            "-f",
-            "matroska",
-            finalPath,
-          ]);
         }
+        const quote = (file: string) => file.replaceAll("'", "'\''");
+        const listed = (files: string[]) =>
+          files
+            .map(
+              (file, position) =>
+                `file '${quote(file)}'\nduration ${(usable[position]!.frames / fn).toFixed(9)}`,
+            )
+            .join("\n") + "\n";
+        const videoList = join(this.options.directory, "segments.txt");
+        await writeFile(videoList, listed(usable.map((item) => item.file)));
+        const args = [
+          "-hide_banner",
+          "-nostdin",
+          "-loglevel",
+          "error",
+          "-f",
+          "concat",
+          "-safe",
+          "0",
+          "-i",
+          videoList,
+        ];
+        if (audioFiles.length > 0) {
+          const audioList = join(this.options.directory, "audio-segments.txt");
+          await writeFile(audioList, listed(audioFiles));
+          args.push("-f", "concat", "-safe", "0", "-i", audioList);
+        }
+        args.push(
+          "-map",
+          "0:v:0",
+          ...(audioFiles.length > 0 ? ["-map", "1:a:0"] : []),
+          "-c",
+          "copy",
+          ...colorArguments(this.format),
+          "-fflags",
+          "+bitexact",
+          "-f",
+          "matroska",
+          finalPath,
+        );
+        await run(this.options.ffmpeg, args);
+        await Promise.all(
+          audioFiles.map((file) =>
+            rm(file, { force: true }).catch(() => undefined),
+          ),
+        );
       }
       const frames = usable.reduce((sum, segment) => sum + segment.frames, 0);
       const sha256 = await hashFile(finalPath);
@@ -863,6 +966,7 @@ export class CaptureSession {
             display: this.options.request.display.label,
             microphone: audioSources(this.options.request)[0]?.label ?? null,
             camera: this.options.request.camera?.label ?? null,
+            ...this.formatRecord(),
             frame_rate: this.frameRate,
             sample_rate: captureSampleRate,
             segments: usable,

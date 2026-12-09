@@ -8,17 +8,25 @@ import {
   freeSpace,
 } from "../../apps/desktop/src/recording.ts";
 import {
+  noHardwareEncoders,
+  type HardwareEncoders,
+} from "../../packages/recorder/src/encoders.ts";
+import {
   assertRecordingCheckView,
   assertRecordingLevelsRequest,
   assertRecordingLevelsView,
   blockBelowMinutes,
   checkRecording,
+  cameraBitsPerPixel,
   containerOverhead,
   estimateTakeBytesPerMinute,
   finishingFactor,
+  hardwarePlanningFrameRate,
+  losslessCameraFinishingFactor,
   minutesThatFit,
   recordingCheckMessages,
   recordingReserveBytes,
+  resolveRecordingFormat,
   screenBitsPerPixel,
   warnBelowMinutes,
   type RecordingCheckFacts,
@@ -31,6 +39,7 @@ const base: TakeBase = {
   width: 1920,
   height: 1080,
   frameRate: 30,
+  format: { quality: "lossless" },
   camera: null,
   audioChannels: 2,
   sampleRate: 48_000,
@@ -39,14 +48,15 @@ type TakeBase = Parameters<typeof estimateTakeBytesPerMinute>[0];
 
 test("a minute of a take is the screen, the camera and 16-bit sound", () => {
   const screenOnly = estimateTakeBytesPerMinute({ ...base, audioChannels: 0 });
-  // 1080p, 30 fps, 4 bits per pixel, plus container overhead.
-  const raw = (1920 * 1080 * 30 * 60 * screenBitsPerPixel) / 8;
+  // 1080p, 30 fps, 5.05 bits per pixel (the owner's busy game footage),
+  // plus container overhead.
+  const raw = (1920 * 1080 * 30 * 60 * screenBitsPerPixel.lossless) / 8;
   assert.equal(screenOnly.screen, Math.ceil(raw * containerOverhead));
   assert.equal(screenOnly.camera, 0);
   assert.equal(screenOnly.audio, 0);
   assert.equal(screenOnly.total, screenOnly.screen);
-  // About 1.9 GB a minute at 1080p30.
-  assert.ok(screenOnly.total > 1.8e9 && screenOnly.total < 2.0e9);
+  // About 2.4 GB a minute at 1080p30.
+  assert.ok(screenOnly.total > 2.3e9 && screenOnly.total < 2.5e9);
 
   const withSound = estimateTakeBytesPerMinute(base);
   // Stereo, 2 bytes, 48 kHz, 60 s = 11.52 MB (plus overhead).
@@ -61,7 +71,10 @@ test("a minute of a take is the screen, the camera and 16-bit sound", () => {
   });
   assert.equal(
     withCamera.camera,
-    Math.ceil(((1280 * 720 * 30 * 60 * 6) / 8) * containerOverhead),
+    Math.ceil(
+      ((1280 * 720 * 30 * 60 * cameraBitsPerPixel.lossless) / 8) *
+        containerOverhead,
+    ),
   );
   assert.equal(
     withCamera.total,
@@ -84,7 +97,8 @@ test("a minute of a take is the screen, the camera and 16-bit sound", () => {
 });
 
 test("minutes that fit keep a reserve and room for the finishing copy", () => {
-  const perMinute = 1_000_000_000;
+  // The figure is the peak: what the disk holds at the busiest moment.
+  const perMinute = 1_000_000_000 * finishingFactor;
   assert.equal(minutesThatFit(0, perMinute), 0);
   assert.equal(minutesThatFit(recordingReserveBytes, perMinute), 0);
   assert.equal(minutesThatFit(recordingReserveBytes - 1, perMinute), 0);
@@ -92,7 +106,7 @@ test("minutes that fit keep a reserve and room for the finishing copy", () => {
   const free = 100e9;
   assert.equal(
     minutesThatFit(free, perMinute),
-    Math.floor((free - recordingReserveBytes) / (perMinute * finishingFactor)),
+    Math.floor((free - recordingReserveBytes) / perMinute),
   );
   assert.equal(minutesThatFit(free, perMinute), 47);
   assert.equal(minutesThatFit(Number.MAX_SAFE_INTEGER, 1), 99_999);
@@ -107,7 +121,15 @@ function facts(
     unavailable: null,
     busy: false,
     screen: { width: 1920, height: 1080 },
+    window: "none",
     frameRate: 30,
+    format: { quality: "lossless" },
+    formatProblem: null,
+    folder: {
+      path: join(tmpdir(), "urushi-folder"),
+      isDefault: true,
+      missing: false,
+    },
     microphone: "present",
     computerSound: "off",
     camera: { state: "none" },
@@ -334,6 +356,7 @@ test("the recorder checks the chosen devices and the drive before a take", async
     schema_version: "1.0" as const,
     display_id: "test-pattern",
     microphone_id: "test-tone",
+    quality: "lossless" as const,
   };
   const service = checker(2000 * GiB);
   // Nothing is known until the dialog has listed the devices.
@@ -345,9 +368,10 @@ test("the recorder checks the chosen devices and the drive before a take", async
   assert.deepEqual(ok.problems, []);
   assert.equal(ok.status, "ok");
   assert.equal(ok.free_bytes, 2000 * GiB);
-  // The synthetic 320 x 180 screen at 30 fps (52 MB a minute at 4 bits a
+  // The synthetic 320 x 180 screen at 30 fps (65 MB a minute at 5 bits a
   // pixel) plus stereo sound (12 MB).
-  assert.ok(ok.bytes_per_minute > 60e6 && ok.bytes_per_minute < 70e6);
+  assert.ok(ok.bytes_per_minute > 70e6 && ok.bytes_per_minute < 90e6);
+  assert.deepEqual(ok.format, { quality: "lossless", codec: null });
   const withAll = await service.check({
     ...request,
     camera_id: "test-pattern-camera",
@@ -404,10 +428,177 @@ test("free space is read for the nearest folder that exists", async () => {
       schema_version: "1.0",
       display_id: "test-pattern",
       microphone_id: "test-tone",
+      quality: "lossless",
     });
     assert.ok(view.free_bytes !== null && view.free_bytes > 0);
     assertRecordingCheckView(view);
   } finally {
     await rm(root, { recursive: true, force: true });
   }
+});
+
+const encoders = (
+  h264: string | null,
+  hevc: string | null,
+): HardwareEncoders => ({
+  h264: h264 as HardwareEncoders["h264"],
+  hevc: hevc as HardwareEncoders["hevc"],
+});
+
+test("the small preset is the default and lossless a choice", () => {
+  const both = ["h264", "hevc"] as const;
+  // Nothing asked for: the small preset in H.264.
+  assert.deepEqual(resolveRecordingFormat({}, both), {
+    format: { quality: "high_quality", codec: "h264" },
+    problem: null,
+  });
+  assert.deepEqual(resolveRecordingFormat({ codec: "hevc" }, both).format, {
+    quality: "high_quality",
+    codec: "hevc",
+  });
+  // Lossless is only ever the person's choice, whatever the computer has.
+  assert.deepEqual(resolveRecordingFormat({ quality: "lossless" }, []), {
+    format: { quality: "lossless" },
+    problem: null,
+  });
+  // HEVC missing: H.264 alone is offered, and asking for HEVC is a block.
+  assert.deepEqual(resolveRecordingFormat({}, ["h264"]).problem, null);
+  assert.equal(
+    resolveRecordingFormat({ codec: "hevc" }, ["h264"]).problem,
+    "codec_unavailable",
+  );
+  // No encoder at all: the default becomes lossless and says so; asking for
+  // the small preset (or a codec) is refused rather than changed.
+  assert.deepEqual(resolveRecordingFormat({}, []), {
+    format: { quality: "lossless" },
+    problem: "fallback",
+  });
+  assert.equal(
+    resolveRecordingFormat({ quality: "high_quality" }, []).problem,
+    "no_encoder",
+  );
+  assert.equal(
+    resolveRecordingFormat({ codec: "h264" }, []).problem,
+    "no_encoder",
+  );
+  // A computer with only HEVC picks it when no codec was asked for.
+  assert.deepEqual(resolveRecordingFormat({}, ["hevc"]).format, {
+    quality: "high_quality",
+    codec: "hevc",
+  });
+});
+
+test("the small preset is planned from the owner's measurements", () => {
+  const game = {
+    ...base,
+    width: 2560,
+    height: 1440,
+    frameRate: 60,
+    audioChannels: 0,
+  } as const;
+  const gib = (bytes: number) => bytes / GiB;
+  // Busy 3D footage at 1440p60: 0.31 GB a minute as H.264, 0.16 as HEVC, and
+  // 3.9 GB a minute lossless at 1440p30 (7.8 at 60 fps, as FFV1 is intra only).
+  const h264 = estimateTakeBytesPerMinute({
+    ...game,
+    format: { quality: "high_quality", codec: "h264" },
+  });
+  const hevc = estimateTakeBytesPerMinute({
+    ...game,
+    format: { quality: "high_quality", codec: "hevc" },
+  });
+  const lossless30 = estimateTakeBytesPerMinute({ ...game, frameRate: 30 });
+  const lossless60 = estimateTakeBytesPerMinute(game);
+  assert.ok(Math.abs(gib(h264.total) - 0.31 * containerOverhead) < 0.005);
+  assert.ok(Math.abs(gib(hevc.total) - 0.16 * containerOverhead) < 0.005);
+  assert.ok(Math.abs(gib(lossless30.total) - 3.9 * containerOverhead) < 0.02);
+  assert.ok(Math.abs(lossless60.total / lossless30.total - 2) < 0.001);
+  assert.ok(hevc.total < h264.total && h264.total * 10 < lossless30.total);
+  // The preset is planned at its measured rate, so 30 fps is not halved.
+  assert.equal(hardwarePlanningFrameRate, 60);
+  const h264at30 = estimateTakeBytesPerMinute({
+    ...game,
+    frameRate: 30,
+    format: { quality: "high_quality", codec: "h264" },
+  });
+  assert.equal(h264at30.total, h264.total);
+
+  // The camera: small preset against lossless, and the finishing copies.
+  const withCamera = (format: TakeBase["format"]) =>
+    estimateTakeBytesPerMinute({
+      ...base,
+      format,
+      audioChannels: 0,
+      camera: { width: 1280, height: 720 },
+    });
+  const small = withCamera({ quality: "high_quality", codec: "h264" });
+  const lossless = withCamera({ quality: "lossless" });
+  assert.ok(small.camera * 5 < lossless.camera);
+  assert.equal(small.peak, small.total * finishingFactor);
+  assert.equal(
+    lossless.peak,
+    lossless.screen * finishingFactor +
+      lossless.camera * losslessCameraFinishingFactor,
+  );
+});
+
+test("the recorder resolves the format and says when it has to fall back", async () => {
+  const request = {
+    schema_version: "1.0" as const,
+    display_id: "test-pattern",
+    microphone_id: "test-tone",
+  };
+  const recorder = (found: HardwareEncoders) =>
+    new DesktopRecorder({
+      root: join(tmpdir(), "check-format"),
+      platform: "linux",
+      env: { AI_VIDEO_EDITOR_TEST_CAPTURE: "1" },
+      importFile: () => Promise.reject(new Error("not used")),
+      displays: () => [],
+      freeBytes: async () => 2000 * GiB,
+      encoders: async () => found,
+    });
+  const both = recorder(encoders("h264_amf", "hevc_amf"));
+  const devices = await both.devices();
+  assert.deepEqual(devices.hardware_codecs, ["h264", "hevc"]);
+  const small = await both.check(request);
+  assert.equal(small.status, "ok");
+  assert.deepEqual(small.format, { quality: "high_quality", codec: "h264" });
+  const hevc = await both.check({ ...request, codec: "hevc" });
+  assert.deepEqual(hevc.format, { quality: "high_quality", codec: "hevc" });
+  assert.ok(hevc.bytes_per_minute < small.bytes_per_minute);
+  const lossless = await both.check({ ...request, quality: "lossless" });
+  assert.deepEqual(lossless.format, { quality: "lossless", codec: null });
+  assert.ok(lossless.bytes_per_minute > small.bytes_per_minute);
+
+  const h264Only = recorder(encoders("h264_nvenc", null));
+  assert.deepEqual((await h264Only.devices()).hardware_codecs, ["h264"]);
+  assert.equal((await h264Only.check(request)).status, "ok");
+  const noHevc = await h264Only.check({ ...request, codec: "hevc" });
+  assert.equal(noHevc.status, "block");
+  assert.deepEqual(
+    noHevc.problems.map((problem) => [problem.source, problem.message]),
+    [["format", recordingCheckMessages.codecUnavailable]],
+  );
+
+  const none = recorder(noHardwareEncoders);
+  assert.deepEqual((await none.devices()).hardware_codecs, []);
+  const fallback = await none.check(request);
+  assert.equal(fallback.status, "warn");
+  assert.deepEqual(fallback.format, { quality: "lossless", codec: null });
+  assert.deepEqual(fallback.problems, [
+    {
+      severity: "warn",
+      source: "format",
+      message: recordingCheckMessages.formatFallback,
+    },
+  ]);
+  const refused = await none.check({ ...request, quality: "high_quality" });
+  assert.equal(refused.status, "block");
+  assert.equal(refused.problems[0]!.message, recordingCheckMessages.noEncoder);
+  // Lossless chosen on purpose is never a problem.
+  assert.deepEqual(
+    (await none.check({ ...request, quality: "lossless" })).problems,
+    [],
+  );
 });

@@ -261,6 +261,7 @@ import {
   assertInterruptedTakeRequest,
   assertCameraPreviewRequest,
   assertRecordingRegionResult,
+  assertRecordingFolderView,
   assertRecordingView,
 } from "../../../packages/domain/src/recording-view.ts";
 import {
@@ -1258,6 +1259,19 @@ async function start(): Promise<void> {
       ? { loopback: { executable: clipsEngine, args: ["loopback"] } }
       : {}),
     root: path.join(userData, "recordings"),
+    // The recordings folder the person chose lives in main's preferences.
+    folder: {
+      read: () => preferences.readRecordingsFolder(),
+      write: (folder) => preferences.writeRecordingsFolder(folder),
+    },
+    pickFolder: async () => {
+      if (!window) return null;
+      const chosen = await dialog.showOpenDialog(window, {
+        title: "Choose where recordings are saved",
+        properties: ["openDirectory", "createDirectory"],
+      });
+      return chosen.canceled ? null : (chosen.filePaths[0] ?? null);
+    },
     platform: process.platform,
     env: process.env,
     importFile: (file, adopt) =>
@@ -1348,6 +1362,27 @@ async function start(): Promise<void> {
   register(channels.recordingDiscardInterrupted, async (request) => {
     assertInterruptedTakeRequest(request);
     return recorder!.discardInterrupted(request.take_id);
+  });
+  const recordingFolder = async (work: () => Promise<unknown>) => {
+    try {
+      const value = await work();
+      assertRecordingFolderView(value);
+      return value;
+    } catch (error) {
+      if (error instanceof RecordingError)
+        throw new UserFacingError(error.message);
+      throw error;
+    } finally {
+      window?.focus();
+    }
+  };
+  register(channels.recordingChooseFolder, async (request) => {
+    assertEmptyRequest(request);
+    return recordingFolder(() => recorder!.chooseFolder());
+  });
+  register(channels.recordingResetFolder, async (request) => {
+    assertEmptyRequest(request);
+    return recordingFolder(() => recorder!.resetFolder());
   });
   register(channels.recordingPickRegion, async (request) => {
     assertRecordingRegionRequest(request);

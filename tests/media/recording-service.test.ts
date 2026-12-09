@@ -12,6 +12,7 @@ import {
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
+import { noHardwareEncoders } from "../../packages/recorder/src/encoders.ts";
 import { DesktopRecorder, takeName } from "../../apps/desktop/src/recording.ts";
 import { MediaLibrary } from "../../packages/media-engine/src/library.ts";
 import { CaptureSession } from "../../packages/recorder/src/session.ts";
@@ -49,6 +50,9 @@ function recorder(
       },
     ],
     ...(pickArea ? { pickArea } : {}),
+    // These tests are about the lossless take and the device listing; the
+    // small preset has its own tests (recorder-hardware.test.ts).
+    encoders: async () => noHardwareEncoders,
     listOutput: async () =>
       "0\talsa_output.pci.monitor\tmodule\ts16le\tIDLE\n1\talsa_input.usb-Mic\tmodule\ts16le\tIDLE\n",
   });
@@ -77,6 +81,8 @@ test("devices hide FFmpeg names and report unavailable sessions", async () => {
         microphones: [{ id: "pulse-1", label: "usb Mic" }],
         cameras: [],
         desktop_audio: true,
+        windows: [],
+        hardware_codecs: [],
         message: null,
       },
     );

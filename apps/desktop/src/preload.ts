@@ -101,6 +101,7 @@ import {
   assertInterruptedTakes,
   assertInterruptedTakeRequest,
   assertRecordingRegionResult,
+  assertRecordingFolderView,
   assertRecordingView,
 } from "../../../packages/domain/src/recording-view.ts";
 import {
@@ -536,6 +537,14 @@ const bridge: DesktopBridge = {
       assertRecordingRegionResult,
     );
   },
+  chooseRecordingsFolder: () =>
+    invoke(
+      channels.recordingChooseFolder,
+      undefined,
+      assertRecordingFolderView,
+    ),
+  resetRecordingsFolder: () =>
+    invoke(channels.recordingResetFolder, undefined, assertRecordingFolderView),
   startRecording: (request) => {
     assertRecordingStartRequest(request);
     return invoke(channels.recordingStart, request, assertRecordingView);

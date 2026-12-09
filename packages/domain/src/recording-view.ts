@@ -22,10 +22,50 @@ export interface RecordingCamera {
   label: string;
 }
 
+/** A top-level window that can be recorded (Windows). */
+export interface RecordingWindow {
+  id: string;
+  /** The window's title, as the person knows it. */
+  label: string;
+  width: number;
+  height: number;
+}
+
+/** The video codecs of the small recording preset. */
+export type RecordingCodec = "h264" | "hevc";
+export const recordingCodecs: readonly RecordingCodec[] = ["h264", "hevc"];
+
+/**
+ * How a take is stored. `high_quality` is the small preset: a hardware
+ * encoder at constant quality (the default whenever this computer has one).
+ * `lossless` keeps every captured sample (FFV1); it is a deliberate choice for
+ * footage that will be edited heavily (ADR 0009 departure, docs/06).
+ */
+export type RecordingQuality = "high_quality" | "lossless";
+export const recordingQualities: readonly RecordingQuality[] = [
+  "high_quality",
+  "lossless",
+];
+
+/** How the Windows screen picture is read. */
+export type RecordingCaptureMethod = "auto" | "ddagrab" | "gdigrab";
+export const recordingCaptureMethods: readonly RecordingCaptureMethod[] = [
+  "auto",
+  "ddagrab",
+  "gdigrab",
+];
+
 export interface RecordingDevices {
   displays: RecordingDisplay[];
+  /** Windows that can be recorded instead of a screen; empty elsewhere. */
+  windows: RecordingWindow[];
   microphones: RecordingMicrophone[];
   cameras: RecordingCamera[];
+  /**
+   * The codecs this computer can encode in hardware for the small preset
+   * (H.264 first); empty means only lossless can be recorded.
+   */
+  hardware_codecs: RecordingCodec[];
   /** Whether this computer can record its own sound (what it plays). */
   desktop_audio: boolean;
   /** Set when recording is not possible on this device. */
@@ -50,6 +90,24 @@ export interface RecordingStartRequest {
   desktop_audio?: boolean;
   /** Omitted to record the whole display. */
   region?: RecordingRegion;
+  /**
+   * Omitted means the small preset when this computer has a hardware encoder
+   * and lossless otherwise (the check says which). Asking for
+   * `high_quality` explicitly on a computer without one is refused.
+   */
+  quality?: RecordingQuality;
+  /** The small preset's codec; omitted means H.264. */
+  codec?: RecordingCodec;
+  /** 30 when omitted. */
+  frame_rate?: 30 | 60;
+  /** Windows: auto (Desktop Duplication where it is certain) when omitted. */
+  capture_method?: RecordingCaptureMethod;
+  /**
+   * Record this window (an id from `windows`) instead of the display; the
+   * display id is still sent, but only the window is recorded. Not with a
+   * region.
+   */
+  window_id?: string | null;
 }
 
 /** Ask main to let the user drag out an area of a display. */
@@ -107,6 +165,14 @@ export const recordingIssues = Object.freeze({
     "Screen recording needs an X11 session on Linux. Sign in with an X11 session to record.",
   busy: "A recording is already in progress.",
   device: "The selected screen or microphone is no longer available.",
+  windowGone: "The window you chose is no longer open. Choose it again.",
+  noEncoder:
+    "This computer has no video encoder for the small recording format. Choose lossless instead.",
+  codecUnavailable:
+    "This computer cannot record in the chosen video format. Choose H.264, or lossless.",
+  folderMissing:
+    "The recordings folder is not available. Connect its drive, or choose another folder or the default one.",
+  folderNotWritable: "That folder cannot be written to. Choose another folder.",
   start:
     "Recording could not start. Check screen and microphone permissions and try again.",
   microphone:
@@ -195,35 +261,73 @@ export function assertRecordingRegion(
     invalid();
 }
 
+const optionalStartKeys = [
+  "camera_id",
+  "desktop_audio",
+  "region",
+  "quality",
+  "codec",
+  "frame_rate",
+  "capture_method",
+  "window_id",
+] as const;
+
 export function assertRecordingStartRequest(
   value: unknown,
 ): asserts value is RecordingStartRequest {
-  const hasRegion =
-    value !== null &&
-    typeof value === "object" &&
-    Object.hasOwn(value, "region");
-  const hasCamera =
-    value !== null &&
-    typeof value === "object" &&
-    Object.hasOwn(value, "camera_id");
-  const hasDesktopAudio =
-    value !== null &&
-    typeof value === "object" &&
-    Object.hasOwn(value, "desktop_audio");
+  const present = optionalStartKeys.filter(
+    (key) =>
+      value !== null && typeof value === "object" && Object.hasOwn(value, key),
+  );
   const request = exact(value, [
     "schema_version",
     "display_id",
     "microphone_id",
-    ...(hasCamera ? ["camera_id"] : []),
-    ...(hasDesktopAudio ? ["desktop_audio"] : []),
-    ...(hasRegion ? ["region"] : []),
+    ...present,
   ]);
   if (request.schema_version !== "1.0") invalid();
   id(request.display_id);
   if (request.microphone_id !== null) id(request.microphone_id);
-  if (hasCamera && request.camera_id !== null) id(request.camera_id);
-  if (hasDesktopAudio && typeof request.desktop_audio !== "boolean") invalid();
-  if (hasRegion) assertRecordingRegion(request.region);
+  if (present.includes("camera_id") && request.camera_id !== null)
+    id(request.camera_id);
+  if (
+    present.includes("desktop_audio") &&
+    typeof request.desktop_audio !== "boolean"
+  )
+    invalid();
+  if (present.includes("region")) assertRecordingRegion(request.region);
+  if (
+    present.includes("quality") &&
+    !recordingQualities.includes(request.quality as RecordingQuality)
+  )
+    invalid();
+  if (
+    present.includes("codec") &&
+    !recordingCodecs.includes(request.codec as RecordingCodec)
+  )
+    invalid();
+  if (
+    present.includes("frame_rate") &&
+    request.frame_rate !== 30 &&
+    request.frame_rate !== 60
+  )
+    invalid();
+  if (
+    present.includes("capture_method") &&
+    !recordingCaptureMethods.includes(
+      request.capture_method as RecordingCaptureMethod,
+    )
+  )
+    invalid();
+  if (present.includes("window_id") && request.window_id !== null)
+    id(request.window_id);
+  // A window is recorded whole.
+  if (
+    present.includes("window_id") &&
+    request.window_id !== null &&
+    present.includes("region")
+  )
+    invalid();
 }
 
 const takeIdPattern =
@@ -277,12 +381,32 @@ export function assertRecordingDevices(
 ): asserts value is RecordingDevices {
   const devices = exact(value, [
     "displays",
+    "windows",
     "microphones",
     "cameras",
+    "hardware_codecs",
     "desktop_audio",
     "message",
   ]);
   if (typeof devices.desktop_audio !== "boolean") invalid();
+  if (
+    !Array.isArray(devices.hardware_codecs) ||
+    devices.hardware_codecs.length > 2 ||
+    new Set(devices.hardware_codecs).size !== devices.hardware_codecs.length ||
+    devices.hardware_codecs.some(
+      (codec) => !recordingCodecs.includes(codec as RecordingCodec),
+    ) ||
+    !Array.isArray(devices.windows) ||
+    devices.windows.length > 64
+  )
+    invalid();
+  for (const window of devices.windows) {
+    const item = exact(window, ["id", "label", "width", "height"]);
+    id(item.id);
+    label(item.label);
+    count(item.width);
+    count(item.height);
+  }
   if (
     !Array.isArray(devices.displays) ||
     !Array.isArray(devices.microphones) ||
@@ -380,4 +504,36 @@ export function assertCameraPreviewView(
     (typeof view.message !== "string" || view.message.length > 300)
   )
     invalid();
+}
+
+/**
+ * Where recordings are written. The page never sends a path: main shows a
+ * native folder dialog (`recording:choose-folder`) or restores the default
+ * (`recording:reset-folder`) and reports the result for display only.
+ */
+export interface RecordingFolderView {
+  /** The folder, as a path for the person to read. */
+  path: string;
+  /** True for the app's own folder, false for one the person chose. */
+  is_default: boolean;
+  /** Free bytes on that folder's drive; null when it cannot be read. */
+  free_bytes: number | null;
+  /** False when the dialog was cancelled and nothing changed. */
+  changed: boolean;
+}
+
+export function assertRecordingFolderView(
+  value: unknown,
+): asserts value is RecordingFolderView {
+  const view = exact(value, ["path", "is_default", "free_bytes", "changed"]);
+  if (
+    typeof view.path !== "string" ||
+    view.path.length < 1 ||
+    view.path.length > 1024 ||
+    /[ -]/u.test(view.path) ||
+    typeof view.is_default !== "boolean" ||
+    typeof view.changed !== "boolean"
+  )
+    invalid();
+  if (view.free_bytes !== null) count(view.free_bytes);
 }

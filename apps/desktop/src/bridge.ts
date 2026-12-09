@@ -74,6 +74,7 @@ import type {
   RecordingDevices,
   RecordingStartRequest,
   RecordingRegionRequest,
+  RecordingFolderView,
   InterruptedTakes,
   InterruptedTakeRequest,
   RecordingRegionResult,
@@ -298,6 +299,10 @@ export interface DesktopBridge {
   pickRecordingRegion(
     request: RecordingRegionRequest,
   ): Promise<Reply<RecordingRegionResult>>;
+  /** Opens a native folder dialog in main; the page never sends a path. */
+  chooseRecordingsFolder(): Promise<Reply<RecordingFolderView>>;
+  /** Goes back to the app's own recordings folder. */
+  resetRecordingsFolder(): Promise<Reply<RecordingFolderView>>;
   getInterruptedRecordings(): Promise<Reply<InterruptedTakes>>;
   recoverRecording(
     request: InterruptedTakeRequest,
@@ -442,6 +447,8 @@ export const channels = Object.freeze({
   recordingGet: "recording:get",
   recordingStart: "recording:start",
   recordingPickRegion: "recording:pick-region",
+  recordingChooseFolder: "recording:choose-folder",
+  recordingResetFolder: "recording:reset-folder",
   recordingInterrupted: "recording:interrupted",
   recordingRecover: "recording:recover",
   recordingDiscardInterrupted: "recording:discard-interrupted",

@@ -1,7 +1,15 @@
 import { execFile, spawn, type ChildProcess } from "node:child_process";
 import { randomUUID } from "node:crypto";
-import { mkdir, readFile, readdir, rm, statfs } from "node:fs/promises";
-import { dirname, join } from "node:path";
+import {
+  mkdir,
+  readFile,
+  readdir,
+  rm,
+  stat,
+  statfs,
+  writeFile,
+} from "node:fs/promises";
+import { dirname, join, resolve } from "node:path";
 import { AudioMeterSource } from "./audio-meter.ts";
 import {
   cameraCapture,
@@ -19,10 +27,27 @@ import {
   testPatternCamera,
   testToneInput,
   type AudioInput,
+  type CaptureFormat,
   type CapturePlatform,
   type DisplayTarget,
+  type ScreenGrab,
   type VideoInput,
 } from "../../../packages/recorder/src/capture.ts";
+import {
+  detectHardwareEncoders,
+  noHardwareEncoders,
+  type HardwareEncoders,
+} from "../../../packages/recorder/src/encoders.ts";
+import {
+  dxgiListScript,
+  dxgiOutputFor,
+  parseDxgiList,
+  parseWindowList,
+  runPowerShell,
+  windowListScript,
+  type CaptureWindow,
+  type DxgiListing,
+} from "../../../packages/recorder/src/windows-screen.ts";
 import {
   CaptureSession,
   CaptureStartError,
@@ -33,14 +58,16 @@ import type { MediaSummary } from "../../../packages/domain/src/library.ts";
 import {
   assertInterruptedTakes,
   assertRecordingDevices,
+  assertRecordingFolderView,
   assertRecordingRegion,
   assertRecordingView,
   minimumRegionSize,
   recordingIssues,
-  type InterruptedTake,
   type CameraPreviewView,
   type InterruptedTakes,
+  type RecordingCodec,
   type RecordingDevices,
+  type RecordingFolderView,
   type RecordingRegion,
   type RecordingStartRequest,
   type RecordingView,
@@ -50,6 +77,7 @@ import {
   assertRecordingLevelsView,
   checkRecording,
   recordingCheckMessages,
+  resolveRecordingFormat,
   type RecordingCheckFacts,
   type RecordingCheckView,
   type RecordingLevel,
@@ -115,6 +143,25 @@ export interface RecorderOptions {
    */
   freeBytes?(directory: string): Promise<number | null>;
   /**
+   * What this computer can encode in hardware (default: probed once with the
+   * recorder's FFmpeg; with the test capture it is none unless this is set).
+   */
+  encoders?(): Promise<HardwareEncoders>;
+  /** Windows that can be recorded (default: a PowerShell listing). */
+  listWindows?(): Promise<CaptureWindow[]>;
+  /** DXGI adapters and outputs (default: a PowerShell listing). */
+  listOutputs?(): Promise<DxgiListing>;
+  /**
+   * Where the chosen recordings folder is kept (main's preferences store).
+   * Without it the default `root` is always used.
+   */
+  folder?: {
+    read(): Promise<string | null>;
+    write(folder: string | null): Promise<void>;
+  };
+  /** Shows a native folder dialog; resolves to the chosen folder or null. */
+  pickFolder?(): Promise<string | null>;
+  /**
    * Lets the user drag out an area of a display. Resolves to the area as
    * fractions of the display (0..1), or null when cancelled.
    */
@@ -155,6 +202,10 @@ export async function freeSpace(directory: string): Promise<number | null> {
   return null;
 }
 
+function even(value: number): number {
+  return Math.max(2, Math.floor(value / 2) * 2);
+}
+
 /** "Recording 2026-10-07 14.32" in local time; valid on every platform. */
 export function takeName(date: Date): string {
   const two = (value: number) => String(value).padStart(2, "0");
@@ -179,6 +230,13 @@ export class DesktopRecorder {
   private readonly ffmpeg: string;
   private readonly ffprobe: string;
   private displays = new Map<string, DisplayTarget>();
+  /** Windows from the last listing, by their id (derived from the handle). */
+  private windows = new Map<string, CaptureWindow>();
+  private windowCache: { at: number; list: CaptureWindow[] } | null = null;
+  private windowProbe: Promise<CaptureWindow[]> | null = null;
+  private encoderProbe: Promise<HardwareEncoders> | null = null;
+  private dxgiCache: { at: number; listing: DxgiListing | null } | null = null;
+  private dxgiProbe: Promise<DxgiListing | null> | null = null;
   private microphones = new Map<string, AudioInput>();
   /** Last good device listing; each probe starts a process (~0.8 s). */
   private inputCache: { at: number; found: InputListing } | null = null;
@@ -357,10 +415,94 @@ export class DesktopRecorder {
     return this.inputProbe;
   }
 
+  /**
+   * What this computer can encode in hardware, probed once per run. With the
+   * test capture the answer is none (so the lossless take the tests check is
+   * the default) unless a test supplies its own.
+   */
+  private hardware(): Promise<HardwareEncoders> {
+    this.encoderProbe ??= (
+      this.options.encoders
+        ? this.options.encoders()
+        : this.testCapture() &&
+            this.options.env.AI_VIDEO_EDITOR_TEST_HARDWARE_ENCODER !== "1"
+          ? Promise.resolve(noHardwareEncoders)
+          : detectHardwareEncoders(this.ffmpeg)
+    ).catch(() => noHardwareEncoders);
+    return this.encoderProbe;
+  }
+
+  private async hardwareCodecs(): Promise<RecordingCodec[]> {
+    if (this.unavailable() !== null) return [];
+    const found = await this.hardware();
+    return (["h264", "hevc"] as const).filter((codec) => found[codec] !== null);
+  }
+
+  /**
+   * The windows that can be recorded. A recent listing is returned at once
+   * (an older one while a fresh one is read for the next time); `fresh`
+   * always reads again, for the moment a take starts.
+   */
+  private async windowList(fresh = false): Promise<CaptureWindow[]> {
+    if (this.options.platform !== "win32" || this.testCapture()) return [];
+    const read = () => {
+      this.windowProbe ??= (
+        this.options.listWindows
+          ? this.options.listWindows()
+          : runPowerShell(windowListScript(process.pid)).then(parseWindowList)
+      )
+        .then((list) => {
+          this.windowCache = { at: Date.now(), list };
+          return list;
+        })
+        .catch(() => this.windowCache?.list ?? [])
+        .finally(() => {
+          this.windowProbe = null;
+        });
+      return this.windowProbe;
+    };
+    const cached = this.windowCache;
+    if (!fresh && cached) {
+      if (Date.now() - cached.at > 20_000) void read();
+      return cached.list;
+    }
+    return read();
+  }
+
+  /**
+   * The DXGI outputs `ddagrab` numbers its screens by (docs/06). Read once
+   * and kept for ten minutes; null when they could not be read, which sends
+   * the screen to gdigrab.
+   */
+  private async dxgi(): Promise<DxgiListing | null> {
+    if (this.options.platform !== "win32" || this.testCapture()) return null;
+    const cached = this.dxgiCache;
+    if (cached && Date.now() - cached.at < 10 * 60_000) return cached.listing;
+    this.dxgiProbe ??= (
+      this.options.listOutputs
+        ? this.options.listOutputs()
+        : runPowerShell(dxgiListScript()).then(parseDxgiList)
+    )
+      .catch(() => null)
+      .then((listing) => {
+        this.dxgiCache = { at: Date.now(), listing };
+        return listing;
+      })
+      .finally(() => {
+        this.dxgiProbe = null;
+      });
+    return this.dxgiProbe;
+  }
+
   /** Reads the device lists ahead of the first time the dialog opens. */
   warm(): void {
     if (this.unavailable() === null && !this.testCapture())
       void this.probeInputs().catch(() => undefined);
+    if (this.unavailable() === null) {
+      void this.hardware();
+      void this.windowList().catch(() => undefined);
+      void this.dxgi().catch(() => undefined);
+    }
   }
 
   async devices(): Promise<RecordingDevices> {
@@ -368,6 +510,7 @@ export class DesktopRecorder {
     this.displays.clear();
     this.microphones.clear();
     this.cameras.clear();
+    this.windows.clear();
     this.desktopAudio = null;
     if (!message) {
       const displays: PhysicalDisplay[] = this.testCapture()
@@ -391,6 +534,12 @@ export class DesktopRecorder {
       for (const camera of inputs.cameras.slice(0, 16))
         this.cameras.set(camera.id, camera);
       this.desktopAudio = inputs.desktopAudio;
+      this.windows.clear();
+      for (const window of await this.windowList())
+        this.windows.set(`window-${window.hwnd.slice(2)}`, window);
+      // The screen layout is read now (it takes a moment the first time) so
+      // that Start does not wait for it.
+      void this.dxgi();
     }
     const value: RecordingDevices = {
       displays: [...this.displays.values()].map((display, index) => {
@@ -412,6 +561,13 @@ export class DesktopRecorder {
         label: camera.label,
       })),
       desktop_audio: this.desktopAudio !== null,
+      windows: [...this.windows.entries()].map(([id, window]) => ({
+        id,
+        label: window.title,
+        width: even(window.width),
+        height: even(window.height),
+      })),
+      hardware_codecs: await this.hardwareCodecs(),
       message,
     };
     assertRecordingDevices(value);
@@ -721,23 +877,109 @@ export class DesktopRecorder {
   }
 
   /**
-   * The recording check: answers, before Record is pressed, whether the
-   * chosen screen, microphone, computer sound and camera are still there,
-   * what a minute of this take costs on disk and how many minutes the
-   * recordings drive can hold. Block means Record should not be offered.
+   * The recordings folder in use: the one the person chose, or the app's own.
+   * `missing` is a chosen folder that is not there (an unplugged drive).
    */
-  async check(request: RecordingStartRequest): Promise<RecordingCheckView> {
+  private async folderState(): Promise<{
+    root: string;
+    isDefault: boolean;
+    missing: boolean;
+  }> {
+    const chosen = await this.options.folder?.read().catch(() => null);
+    if (!chosen || resolve(chosen) === resolve(this.options.root))
+      return { root: this.options.root, isDefault: true, missing: false };
+    const present = await stat(chosen)
+      .then((entry) => entry.isDirectory())
+      .catch(() => false);
+    return { root: chosen, isDefault: false, missing: !present };
+  }
+
+  /** Every folder that may hold takes: the chosen one (if there) and the default. */
+  private async roots(): Promise<string[]> {
+    const folder = await this.folderState();
+    return folder.isDefault || folder.missing
+      ? [this.options.root]
+      : [folder.root, this.options.root];
+  }
+
+  /** Where recordings are written, for the dialog. */
+  private async folderView(changed: boolean): Promise<RecordingFolderView> {
+    const folder = await this.folderState();
+    const free = folder.missing
+      ? null
+      : await (this.options.freeBytes ?? freeSpace)(folder.root).catch(
+          () => null,
+        );
+    const view: RecordingFolderView = {
+      path: folder.root,
+      is_default: folder.isDefault,
+      free_bytes: free,
+      changed,
+    };
+    assertRecordingFolderView(view);
+    return view;
+  }
+
+  /** Shows the native folder dialog and stores the folder if it is usable. */
+  async chooseFolder(): Promise<RecordingFolderView> {
+    if (this.busy()) throw new RecordingError(recordingIssues.busy);
+    if (!this.options.pickFolder || !this.options.folder)
+      throw new RecordingError(recordingIssues.folderNotWritable);
+    const picked = await this.options.pickFolder();
+    if (!picked) return this.folderView(false);
+    const folder = resolve(picked);
+    // Usable means a folder we can write to: write a probe file and remove it.
+    const probe = join(folder, `.urushi-write-test-${randomUUID()}`);
+    try {
+      if (!(await stat(folder)).isDirectory()) throw new Error("not a folder");
+      await writeFile(probe, "test", { flag: "wx", mode: 0o600 });
+      await rm(probe, { force: true });
+    } catch {
+      await rm(probe, { force: true }).catch(() => undefined);
+      throw new RecordingError(recordingIssues.folderNotWritable);
+    }
+    await this.options.folder.write(folder);
+    return this.folderView(true);
+  }
+
+  /** Goes back to the app's own recordings folder. */
+  async resetFolder(): Promise<RecordingFolderView> {
+    if (this.busy()) throw new RecordingError(recordingIssues.busy);
+    await this.options.folder?.write(null);
+    return this.folderView(true);
+  }
+
+  /** What a start request asks for, resolved against this computer. */
+  private async inspect(request: RecordingStartRequest) {
+    const unavailable = this.unavailable();
+    const encoders = unavailable ? noHardwareEncoders : await this.hardware();
+    const available = (["h264", "hevc"] as const).filter(
+      (codec) => encoders[codec] !== null,
+    );
+    const resolved = resolveRecordingFormat(
+      {
+        ...(request.quality ? { quality: request.quality } : {}),
+        ...(request.codec ? { codec: request.codec } : {}),
+      },
+      available,
+    );
+    const frameRate = request.frame_rate ?? 30;
     const whole = this.displays.get(request.display_id);
     const region = request.region;
+    const windowId = request.window_id ?? null;
+    const windowEntry =
+      windowId === null ? null : (this.windows.get(windowId) ?? null);
     const area =
-      whole &&
-      region &&
-      region.x + region.width <= whole.width &&
-      region.y + region.height <= whole.height
-        ? region
-        : whole && !region
-          ? whole
-          : null;
+      windowEntry !== null
+        ? windowEntry
+        : whole &&
+            region &&
+            region.x + region.width <= whole.width &&
+            region.y + region.height <= whole.height
+          ? region
+          : whole && !region
+            ? whole
+            : null;
     const camera =
       request.camera_id === undefined || request.camera_id === null
         ? null
@@ -749,8 +991,9 @@ export class DesktopRecorder {
         ? cameraCapture
         : (camera.mode ?? { width: 1920, height: 1080 })
       : null;
+    const folder = await this.folderState();
     const facts: RecordingCheckFacts = {
-      unavailable: this.unavailable(),
+      unavailable,
       busy: this.busy(),
       screen: area
         ? captureSize({
@@ -762,7 +1005,15 @@ export class DesktopRecorder {
             height: area.height,
           })
         : null,
-      frameRate: 30,
+      window: windowId === null ? "none" : windowEntry ? "present" : "missing",
+      frameRate,
+      format: resolved.format,
+      formatProblem: resolved.problem,
+      folder: {
+        path: folder.root,
+        isDefault: folder.isDefault,
+        missing: folder.missing,
+      },
       microphone:
         request.microphone_id === null
           ? "none"
@@ -781,11 +1032,24 @@ export class DesktopRecorder {
           : picture
             ? { state: "present", width: picture.width, height: picture.height }
             : { state: "missing" },
-      freeBytes: await (this.options.freeBytes ?? freeSpace)(
-        this.options.root,
-      ).catch(() => null),
+      freeBytes: folder.missing
+        ? null
+        : await (this.options.freeBytes ?? freeSpace)(folder.root).catch(
+            () => null,
+          ),
     };
-    const view = checkRecording(facts);
+    return { facts, resolved, encoders, windowEntry, folder };
+  }
+
+  /**
+   * The recording check: answers, before Record is pressed, whether the
+   * chosen screen, microphone, computer sound and camera are still there,
+   * which format the take will be stored in, what a minute of it costs on
+   * disk and how many minutes the recordings drive can hold. Block means
+   * Record should not be offered.
+   */
+  async check(request: RecordingStartRequest): Promise<RecordingCheckView> {
+    const view = checkRecording((await this.inspect(request)).facts);
     assertRecordingCheckView(view);
     return view;
   }
@@ -797,6 +1061,17 @@ export class DesktopRecorder {
     await Promise.all([this.stopPreview(), this.stopMeter()]);
     const message = this.unavailable();
     if (message) throw new RecordingError(message);
+    // The same check the dialog shows: a take that cannot fit, a format this
+    // computer cannot encode, a missing folder or window refuse to start (the
+    // device problems below are refused as before).
+    const inspected = await this.inspect(request);
+    const refusal = checkRecording(inspected.facts).problems.find(
+      (problem) =>
+        problem.severity === "block" &&
+        ["disk", "format", "folder", "window"].includes(problem.source),
+    );
+    if (refusal) throw new RecordingError(refusal.message);
+    const root = inspected.folder.root;
     const whole = this.displays.get(request.display_id);
     const region = request.region;
     if (
@@ -808,7 +1083,7 @@ export class DesktopRecorder {
     )
       throw new RecordingError(recordingIssues.device);
     // A region is a smaller display target inside the chosen display.
-    const display =
+    let display: DisplayTarget | undefined =
       whole && region
         ? {
             ...whole,
@@ -827,10 +1102,36 @@ export class DesktopRecorder {
       request.camera_id === undefined || request.camera_id === null
         ? null
         : this.cameras.get(request.camera_id);
+    // A window is recorded through gdigrab; the window must still be open.
+    let grab: ScreenGrab | undefined;
+    if (inspected.windowEntry) {
+      const current = (await this.windowList(true)).find(
+        (window) => window.hwnd === inspected.windowEntry!.hwnd,
+      );
+      if (!current) throw new RecordingError(recordingIssues.windowGone);
+      grab = { method: "window", hwnd: current.hwnd, title: current.title };
+      display = {
+        id: "window",
+        label: "Window",
+        x: 0,
+        y: 0,
+        width: current.width,
+        height: current.height,
+      };
+    } else if (platform === "win32" && whole && display) {
+      grab = await this.chooseGrab(request, whole, display);
+    }
     if (!display || microphone === undefined || camera === undefined)
       throw new RecordingError(recordingIssues.device);
+    const format: CaptureFormat | undefined =
+      inspected.resolved.format.quality === "high_quality"
+        ? {
+            quality: "high_quality",
+            encoder: inspected.encoders[inspected.resolved.format.codec]!,
+          }
+        : undefined;
     await this.discard();
-    const directory = join(this.options.root, randomUUID());
+    const directory = join(root, randomUUID());
     await mkdir(directory, { recursive: true, mode: 0o700 });
     this.directory = directory;
     const session = new CaptureSession({
@@ -853,7 +1154,9 @@ export class DesktopRecorder {
           ? { desktopAudio: this.desktopAudio }
           : {}),
         ...(camera ? { camera } : {}),
-        frameRate: 30,
+        frameRate: request.frame_rate ?? 30,
+        ...(format ? { format } : {}),
+        ...(grab ? { grab } : {}),
       },
     });
     this.session = session;
@@ -871,6 +1174,31 @@ export class DesktopRecorder {
     this.wantRecording = true;
     this.view = { ...idle, status: "recording" };
     return this.get();
+  }
+
+  /**
+   * How the Windows screen is read. Desktop Duplication (`ddagrab`) is used
+   * when asked for or left to "auto" and the display is certainly one of its
+   * outputs (see `dxgiOutputFor`); anything uncertain, or an explicit
+   * gdigrab, reads the desktop through GDI. A start that fails with
+   * ddagrab is retried once with gdigrab by the session.
+   */
+  private async chooseGrab(
+    request: RecordingStartRequest,
+    whole: DisplayTarget,
+    display: DisplayTarget,
+  ): Promise<ScreenGrab> {
+    if (request.capture_method === "gdigrab") return { method: "gdigrab" };
+    const listing = await this.dxgi();
+    const index = listing ? dxgiOutputFor(whole, listing) : null;
+    if (index === null) return { method: "gdigrab" };
+    return {
+      method: "ddagrab",
+      outputIndex: index,
+      offsetX: display.x - whole.x,
+      offsetY: display.y - whole.y,
+      full: request.region === undefined,
+    };
   }
 
   /** The plain message for a capture that would not start. */
@@ -992,41 +1320,53 @@ export class DesktopRecorder {
     );
   }
 
-  /** Take folders a crash left without a finished recording, newest first. */
-  async interrupted(): Promise<InterruptedTakes> {
-    const takes: InterruptedTake[] = [];
-    for (const name of await readdir(this.options.root).catch(() => [])) {
-      const directory = join(this.options.root, name);
-      if (
-        !/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/u.test(
-          name,
-        ) ||
-        directory === this.directory
-      )
-        continue;
-      const files = await readdir(directory).catch(() => [] as string[]);
-      if (
-        files.includes("session.json") ||
-        !files.includes(takeRecordName) ||
-        !files.some((file) => /^segment-\d{3}\.mkv$/u.test(file))
-      )
-        continue;
-      const record = await readFile(join(directory, takeRecordName), "utf8")
-        .then((text) => JSON.parse(text) as { created_at?: unknown })
-        .catch(() => null);
-      const createdAt =
-        typeof record?.created_at === "string" &&
-        /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d+)?Z$/u.test(
-          record.created_at,
+  /**
+   * Take folders a crash left without a finished recording, newest first,
+   * from the chosen recordings folder and the default one.
+   */
+  private async findInterrupted(): Promise<
+    { id: string; createdAt: string; directory: string }[]
+  > {
+    const takes: { id: string; createdAt: string; directory: string }[] = [];
+    for (const root of await this.roots()) {
+      for (const name of await readdir(root).catch(() => [] as string[])) {
+        const directory = join(root, name);
+        if (
+          !/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/u.test(
+            name,
+          ) ||
+          directory === this.directory ||
+          takes.some((take) => take.id === name)
         )
-          ? record.created_at
-          : null;
-      if (createdAt) takes.push({ id: name, createdAt });
+          continue;
+        const files = await readdir(directory).catch(() => [] as string[]);
+        if (
+          files.includes("session.json") ||
+          !files.includes(takeRecordName) ||
+          !files.some((file) => /^segment-\d{3}\.mkv$/u.test(file))
+        )
+          continue;
+        const record = await readFile(join(directory, takeRecordName), "utf8")
+          .then((text) => JSON.parse(text) as { created_at?: unknown })
+          .catch(() => null);
+        const createdAt =
+          typeof record?.created_at === "string" &&
+          /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d+)?Z$/u.test(
+            record.created_at,
+          )
+            ? record.created_at
+            : null;
+        if (createdAt) takes.push({ id: name, createdAt, directory });
+      }
     }
+    return takes.sort((a, b) => b.createdAt.localeCompare(a.createdAt));
+  }
+
+  async interrupted(): Promise<InterruptedTakes> {
     const value = {
-      takes: takes
-        .sort((a, b) => b.createdAt.localeCompare(a.createdAt))
-        .slice(0, 32),
+      takes: (await this.findInterrupted())
+        .slice(0, 32)
+        .map(({ id, createdAt }) => ({ id, createdAt })),
     };
     assertInterruptedTakes(value);
     return value;
@@ -1035,11 +1375,11 @@ export class DesktopRecorder {
   /** Aligns, joins and imports an interrupted take, like Stop would. */
   async recover(takeId: string): Promise<RecordingView> {
     if (this.busy()) throw new RecordingError(recordingIssues.busy);
-    const take = (await this.interrupted()).takes.find(
+    const take = (await this.findInterrupted()).find(
       (item) => item.id === takeId,
     );
     if (!take) throw new RecordingError(recordingIssues.recover);
-    const directory = join(this.options.root, take.id);
+    const directory = take.directory;
     let media: MediaSummary;
     try {
       const session = await CaptureSession.recover({
@@ -1076,11 +1416,13 @@ export class DesktopRecorder {
 
   /** Deletes an interrupted take's folder. */
   async discardInterrupted(takeId: string): Promise<InterruptedTakes> {
-    const take = (await this.interrupted()).takes.find(
+    const take = (await this.findInterrupted()).find(
       (item) => item.id === takeId,
     );
+    // The folder is one a listing found: a UUID-named folder with a take
+    // record directly inside one of the recordings folders.
     if (take)
-      await rm(join(this.options.root, take.id), {
+      await rm(take.directory, {
         recursive: true,
         force: true,
       });

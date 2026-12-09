@@ -610,6 +610,66 @@
     {
       "type": "object",
       "additionalProperties": false,
+      "required": ["channel", "response"],
+      "properties": {
+        "channel": {
+          "const": "recording:choose-folder"
+        },
+        "response": {
+          "oneOf": [
+            {
+              "$ref": "#/$defs/error"
+            },
+            {
+              "type": "object",
+              "additionalProperties": false,
+              "required": ["ok", "value"],
+              "properties": {
+                "ok": {
+                  "const": true
+                },
+                "value": {
+                  "$ref": "#/$defs/recordingFolderView"
+                }
+              }
+            }
+          ]
+        }
+      }
+    },
+    {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["channel", "response"],
+      "properties": {
+        "channel": {
+          "const": "recording:reset-folder"
+        },
+        "response": {
+          "oneOf": [
+            {
+              "$ref": "#/$defs/error"
+            },
+            {
+              "type": "object",
+              "additionalProperties": false,
+              "required": ["ok", "value"],
+              "properties": {
+                "ok": {
+                  "const": true
+                },
+                "value": {
+                  "$ref": "#/$defs/recordingFolderView"
+                }
+              }
+            }
+          ]
+        }
+      }
+    },
+    {
+      "type": "object",
+      "additionalProperties": false,
       "required": ["channel", "payload", "response"],
       "properties": {
         "channel": {
@@ -4080,7 +4140,12 @@
             "Nothing was recorded.",
             "Choose a larger area to record.",
             "This recording could not be recovered. You can try again or discard it.",
-            "Recording part of the screen is not available on this device."
+            "Recording part of the screen is not available on this device.",
+            "The window you chose is no longer open. Choose it again.",
+            "This computer has no video encoder for the small recording format. Choose lossless instead.",
+            "This computer cannot record in the chosen video format. Choose H.264, or lossless.",
+            "The recordings folder is not available. Connect its drive, or choose another folder or the default one.",
+            "That folder cannot be written to. Choose another folder."
           ]
         }
       ]
@@ -4091,8 +4156,10 @@
       "additionalProperties": false,
       "required": [
         "displays",
+        "windows",
         "microphones",
         "cameras",
+        "hardware_codecs",
         "desktop_audio",
         "message"
       ],
@@ -4100,6 +4167,41 @@
         "desktop_audio": {
           "description": "Whether this computer can record its own sound (what it plays).",
           "type": "boolean"
+        },
+        "windows": {
+          "description": "Windows that can be recorded instead of a screen (Windows only). Ids are opaque; the window handle FFmpeg is given stays in main.",
+          "type": "array",
+          "maxItems": 64,
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["id", "label", "width", "height"],
+            "properties": {
+              "id": {
+                "$ref": "#/$defs/recordingDeviceId"
+              },
+              "label": {
+                "$ref": "#/$defs/recordingLabel"
+              },
+              "width": {
+                "type": "integer",
+                "minimum": 0
+              },
+              "height": {
+                "type": "integer",
+                "minimum": 0
+              }
+            }
+          }
+        },
+        "hardware_codecs": {
+          "description": "The codecs this computer can encode in hardware for the small recording preset, H.264 first; empty means only lossless can be recorded.",
+          "type": "array",
+          "maxItems": 2,
+          "uniqueItems": true,
+          "items": {
+            "enum": ["h264", "hevc"]
+          }
         },
         "displays": {
           "type": "array",
@@ -4205,6 +4307,73 @@
         },
         "region": {
           "$ref": "#/$defs/recordingRegion"
+        },
+        "quality": {
+          "description": "The small hardware preset or lossless. Omitted means the small preset when this computer has a hardware encoder and lossless (with a warning in the check) when it has none; asking for the small preset without an encoder is refused.",
+          "enum": ["high_quality", "lossless"]
+        },
+        "codec": {
+          "description": "The small preset's codec; omitted means H.264. HEVC is refused when this computer cannot encode it.",
+          "enum": ["h264", "hevc"]
+        },
+        "frame_rate": {
+          "description": "Frames per second of the screen and camera files; 30 when omitted.",
+          "enum": [30, 60]
+        },
+        "capture_method": {
+          "description": "Windows: how the screen is read. auto (the default) uses Desktop Duplication (ddagrab) where the display is certainly one of its outputs and GDI (gdigrab) otherwise; gdigrab forces GDI.",
+          "enum": ["auto", "ddagrab", "gdigrab"]
+        },
+        "window_id": {
+          "description": "Record this window (an id from the devices) instead of the display; the display id is still sent but only the window is recorded. Not together with a region. Null means no window.",
+          "anyOf": [
+            {
+              "type": "null"
+            },
+            {
+              "$ref": "#/$defs/recordingDeviceId"
+            }
+          ]
+        }
+      },
+      "not": {
+        "required": ["region", "window_id"],
+        "properties": {
+          "window_id": {
+            "type": "string"
+          }
+        }
+      }
+    },
+    "recordingFolderView": {
+      "description": "Where recordings are written, for display. The page never sends a path: main shows a native folder dialog or restores the default. A chosen folder must be writable (a probe file is written and removed). free_bytes is the folder's drive; changed is false when the dialog was cancelled.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["path", "is_default", "free_bytes", "changed"],
+      "properties": {
+        "path": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 1024,
+          "pattern": "^[^\\u0000-\\u001f\\u007f]+$"
+        },
+        "is_default": {
+          "type": "boolean"
+        },
+        "free_bytes": {
+          "anyOf": [
+            {
+              "type": "null"
+            },
+            {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 9007199254740991
+            }
+          ]
+        },
+        "changed": {
+          "type": "boolean"
         }
       }
     },
@@ -5182,6 +5351,23 @@
                   "pattern": "^(CommandOrControl\\+)?(Alt\\+)?(Shift\\+)?([A-Z0-9,.=-]|F([1-9]|1[0-9]|2[0-4])|Space|Left|Right|Up|Down|Home|End|PageUp|PageDown|Backspace|Delete)$"
                 }
               ]
+            }
+          }
+        },
+        "recordingFormat": {
+          "description": "How new recordings are stored (Settings). The small hardware preset in H.264 at 30 fps when absent; lossless is a deliberate choice (docs/06, owner decision U-009). The recordings folder is not a preference the page can see or set.",
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["quality", "codec", "frameRate"],
+          "properties": {
+            "quality": {
+              "enum": ["high_quality", "lossless"]
+            },
+            "codec": {
+              "enum": ["h264", "hevc"]
+            },
+            "frameRate": {
+              "enum": [30, 60]
             }
           }
         }
@@ -8961,12 +9147,14 @@
       }
     },
     "recordingCheckView": {
-      "description": "The answer to a recording check made before Record is pressed: the worst problem decides the status; block means Record is not offered. Free space is read from the recordings drive; the estimate uses lossless FFV1 screen and camera video and 16-bit PCM sound.",
+      "description": "The answer to a recording check made before Record is pressed: the worst problem decides the status; block means Record is not offered, and Start refuses the same blocks for the disk, the format, the folder and the window. Free space is read from the recordings folder's drive; the estimate is for the format the request resolves to (lossless FFV1, or the small hardware preset in H.264 or HEVC, planned from measured footage) and 16-bit PCM sound; the busiest moment, when Stop writes the finished file beside the segments, sets the minutes that fit.",
       "type": "object",
       "additionalProperties": false,
       "required": [
         "status",
         "free_bytes",
+        "format",
+        "folder",
         "bytes_per_minute",
         "minutes",
         "problems"
@@ -8986,6 +9174,44 @@
               "maximum": 9007199254740991
             }
           ]
+        },
+        "format": {
+          "description": "How the take will be stored: what the request resolves to on this computer. codec is null for lossless.",
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["quality", "codec"],
+          "properties": {
+            "quality": {
+              "enum": ["high_quality", "lossless"]
+            },
+            "codec": {
+              "anyOf": [
+                {
+                  "type": "null"
+                },
+                {
+                  "enum": ["h264", "hevc"]
+                }
+              ]
+            }
+          }
+        },
+        "folder": {
+          "description": "The recordings folder in use, as a path for the person to read.",
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["path", "is_default"],
+          "properties": {
+            "path": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 1024,
+              "pattern": "^[^\\u0000-\\u001f\\u007f]+$"
+            },
+            "is_default": {
+              "type": "boolean"
+            }
+          }
         },
         "bytes_per_minute": {
           "type": "integer",
@@ -9022,7 +9248,10 @@
                   "microphone",
                   "computer_sound",
                   "camera",
-                  "disk"
+                  "disk",
+                  "window",
+                  "format",
+                  "folder"
                 ]
               },
               "message": {

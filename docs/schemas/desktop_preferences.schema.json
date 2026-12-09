@@ -244,6 +244,36 @@
           ]
         }
       }
+    },
+    "recordingFormat": {
+      "description": "How new recordings are stored (Settings). The small hardware preset in H.264 at 30 fps when absent; lossless is a deliberate choice (docs/06, owner decision U-009). The recordings folder is not a preference the page can see or set.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "quality",
+        "codec",
+        "frameRate"
+      ],
+      "properties": {
+        "quality": {
+          "enum": [
+            "high_quality",
+            "lossless"
+          ]
+        },
+        "codec": {
+          "enum": [
+            "h264",
+            "hevc"
+          ]
+        },
+        "frameRate": {
+          "enum": [
+            30,
+            60
+          ]
+        }
+      }
     }
   }
 }

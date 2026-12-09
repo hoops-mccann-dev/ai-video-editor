@@ -1,5 +1,11 @@
 import { assertShortcutChoices, type ShortcutChoices } from "./shortcuts.ts";
 import { assertThemeChoice, type ThemeChoice } from "./theme.ts";
+import {
+  recordingCodecs,
+  recordingQualities,
+  type RecordingCodec,
+  type RecordingQuality,
+} from "./recording-view.ts";
 
 export interface Preferences {
   interfaceScale: 1 | 1.25 | 1.5 | 2;
@@ -14,6 +20,50 @@ export interface Preferences {
   theme?: ThemeChoice;
   /** Keyboard shortcuts the user changed; the defaults apply to the rest. */
   shortcuts?: ShortcutChoices;
+  /**
+   * How new recordings are stored (Settings). The small hardware preset in
+   * H.264 at 30 fps when absent; lossless is a deliberate choice (owner
+   * decision U-009, docs/06).
+   */
+  recordingFormat?: RecordingFormatPreference;
+}
+
+export interface RecordingFormatPreference {
+  quality: RecordingQuality;
+  codec: RecordingCodec;
+  frameRate: 30 | 60;
+}
+
+/** The recording format in effect: the small preset unless chosen otherwise. */
+export function effectiveRecordingFormat(
+  preferences: Preferences,
+): RecordingFormatPreference {
+  return (
+    preferences.recordingFormat ?? {
+      quality: "high_quality",
+      codec: "h264",
+      frameRate: 30,
+    }
+  );
+}
+
+function assertRecordingFormatPreference(
+  value: unknown,
+): asserts value is RecordingFormatPreference {
+  if (
+    !value ||
+    typeof value !== "object" ||
+    Array.isArray(value) ||
+    Object.getPrototypeOf(value) !== Object.prototype ||
+    Object.keys(value).length !== 3 ||
+    !("quality" in value) ||
+    !("codec" in value) ||
+    !("frameRate" in value) ||
+    !recordingQualities.includes(value.quality as RecordingQuality) ||
+    !recordingCodecs.includes(value.codec as RecordingCodec) ||
+    (value.frameRate !== 30 && value.frameRate !== 60)
+  )
+    throw new Error("Choose how recordings are stored.");
 }
 
 export type AssetPolicy = "any" | "copyright_free";
@@ -31,7 +81,8 @@ export function assertPreferences(
         key !== "interfaceScale" &&
         key !== "assetPolicy" &&
         key !== "theme" &&
-        key !== "shortcuts",
+        key !== "shortcuts" &&
+        key !== "recordingFormat",
     ) ||
     !Object.hasOwn(value, "interfaceScale") ||
     !("interfaceScale" in value) ||
@@ -46,6 +97,8 @@ export function assertPreferences(
     throw new Error("Choose which material Claude may use.");
   if ("theme" in value) assertThemeChoice(value.theme);
   if ("shortcuts" in value) assertShortcutChoices(value.shortcuts);
+  if ("recordingFormat" in value)
+    assertRecordingFormatPreference(value.recordingFormat);
 }
 
 /** The asset policy in effect: any material unless the user chose otherwise. */

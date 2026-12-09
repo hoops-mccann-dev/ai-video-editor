@@ -149,12 +149,19 @@ class DesktopIpcContractTests(unittest.TestCase):
     def test_recording_channels_use_opaque_ids_and_fixed_messages(self):
         devices = {'displays': [{'id': 'display-1', 'label': 'Built-in display', 'width': 2560, 'height': 1600, 'primary': True}],
                    'microphones': [{'id': 'pulse-1', 'label': 'USB microphone'}],
-                   'cameras': [{'id': 'dshow-video-1', 'label': 'Webcam'}], 'desktop_audio': True, 'message': None}
+                   'cameras': [{'id': 'dshow-video-1', 'label': 'Webcam'}], 'desktop_audio': True, 'message': None,
+                   'windows': [{'id': 'window-1a2b3c', 'label': 'Game', 'width': 1920, 'height': 1080}],
+                   'hardware_codecs': ['h264', 'hevc']}
         self.valid({'channel': 'recording:devices', 'response': {'ok': True, 'value': devices}})
         for wrong in [dict(devices, displays=[dict(devices['displays'][0], x=0)]),
                       dict(devices, microphones=[{'id': 'pulse-1', 'label': 'Mic', 'device': 'alsa_input.usb'}]),
                       dict(devices, cameras=[{'id': 'dshow-video-1', 'label': 'Cam', 'device': 'video=Cam'}]),
                       dict(devices, desktop_audio='yes'),
+                      dict(devices, windows=[dict(devices['windows'][0], hwnd='0x1a2b3c')]),
+                      dict(devices, windows=[dict(devices['windows'][0], id='0x1a2b3c;calc')]),
+                      dict(devices, hardware_codecs=['av1']),
+                      dict(devices, hardware_codecs=['h264', 'h264']),
+                      {key: value for key, value in devices.items() if key != 'hardware_codecs'},
                       dict(devices, message='ffmpeg: x11grab failed')]:
             self.invalid({'channel': 'recording:devices', 'response': {'ok': True, 'value': wrong}})
         self.invalid({'channel': 'recording:devices', 'payload': {}, 'response': {'ok': True, 'value': devices}})
@@ -174,6 +181,16 @@ class DesktopIpcContractTests(unittest.TestCase):
         self.valid({'channel': 'recording:start', 'payload': dict(start, desktop_audio=True), 'response': {'ok': True, 'value': recording}})
         self.invalid({'channel': 'recording:start', 'payload': dict(start, desktop_audio='yes'), 'response': {'ok': True, 'value': recording}})
         self.invalid({'channel': 'recording:start', 'payload': dict(start, camera_id='video=Cam 0'), 'response': {'ok': True, 'value': recording}})
+        region = {'x': 0, 'y': 0, 'width': 640, 'height': 360}
+        for good in [dict(start, quality='high_quality', codec='hevc', frame_rate=60, capture_method='ddagrab'),
+                     dict(start, quality='lossless', frame_rate=30, capture_method='gdigrab'),
+                     dict(start, window_id='window-1a2b3c'), dict(start, window_id=None, region=region)]:
+            self.valid({'channel': 'recording:start', 'payload': good, 'response': {'ok': True, 'value': recording}})
+            self.valid({'channel': 'recording:check', 'payload': good, 'response': {'ok': False, 'message': 'x'}})
+        for wrong in [dict(start, quality='small'), dict(start, codec='av1'), dict(start, frame_rate=24), dict(start, frame_rate='60'),
+                      dict(start, capture_method='x11grab'), dict(start, window_id='0x1a2b3c;calc'), dict(start, window_id='title=Game'),
+                      dict(start, window_id='window-1a2b3c', region=region), dict(start, folder='D:/Takes'), dict(start, path='D:/Takes')]:
+            self.invalid({'channel': 'recording:start', 'payload': wrong, 'response': {'ok': True, 'value': recording}})
         for wrong in [dict(start, display_id=':0.0+0,0 -i /etc/passwd'), dict(start, microphone_id='alsa input'), {'display_id': 'display-1'}]:
             self.invalid({'channel': 'recording:start', 'payload': wrong, 'response': {'ok': True, 'value': recording}})
 
@@ -417,21 +434,46 @@ class DesktopIpcContractTests(unittest.TestCase):
 
     def test_recording_check_channel(self):
         request = {'schema_version': '1.0', 'display_id': 'display-1', 'microphone_id': 'pulse-1'}
-        ok = {'status': 'ok', 'free_bytes': 500000000000, 'bytes_per_minute': 1900000000, 'minutes': 120, 'problems': []}
-        warn = {'status': 'warn', 'free_bytes': 90000000000, 'bytes_per_minute': 1900000000, 'minutes': 22,
+        fmt = {'quality': 'high_quality', 'codec': 'h264'}
+        folder = {'path': 'D:\\Recordings', 'is_default': False}
+        ok = {'status': 'ok', 'free_bytes': 500000000000, 'format': fmt, 'folder': folder, 'bytes_per_minute': 1900000000, 'minutes': 120, 'problems': []}
+        warn = {'status': 'warn', 'free_bytes': 90000000000, 'format': fmt, 'folder': folder, 'bytes_per_minute': 1900000000, 'minutes': 22,
                 'problems': [{'severity': 'warn', 'source': 'disk', 'message': 'About 22 minutes of recording fit on this drive. Free some space for a longer recording.'}]}
-        unknown = {'status': 'warn', 'free_bytes': None, 'bytes_per_minute': 1900000000, 'minutes': None,
+        unknown = {'status': 'warn', 'free_bytes': None, 'format': {'quality': 'lossless', 'codec': None}, 'folder': dict(folder, is_default=True), 'bytes_per_minute': 1900000000, 'minutes': None,
                    'problems': [{'severity': 'warn', 'source': 'disk', 'message': 'The free space on this drive could not be checked.'}]}
         for value in [ok, warn, unknown]:
             self.valid({'channel': 'recording:check', 'payload': request, 'response': {'ok': True, 'value': value}})
         self.valid({'channel': 'recording:check', 'payload': dict(request, camera_id='dshow-video-1', desktop_audio=True), 'response': {'ok': False, 'message': 'x'}})
         for wrong in [dict(request, display_id='../x'), dict(request, extra=1), {'schema_version': '1.0'}]:
             self.invalid({'channel': 'recording:check', 'payload': wrong, 'response': {'ok': True, 'value': ok}})
+        for source in ['window', 'format', 'folder']:
+            self.valid({'channel': 'recording:check', 'payload': request, 'response': {'ok': True, 'value': dict(warn, problems=[dict(warn['problems'][0], source=source)])}})
         for wrong in [dict(ok, status='fine'), dict(ok, minutes=-1), dict(ok, path='C:/x'),
+                      {key: value for key, value in ok.items() if key != 'format'},
+                      {key: value for key, value in ok.items() if key != 'folder'},
+                      dict(ok, format={'quality': 'small', 'codec': 'h264'}),
+                      dict(ok, format={'quality': 'high_quality', 'codec': 'av1'}),
+                      dict(ok, format=dict(fmt, extra=1)),
+                      dict(ok, folder=dict(folder, free_bytes=1)),
+                      dict(ok, folder={'path': '', 'is_default': True}),
                       dict(warn, problems=[dict(warn['problems'][0], source='network')]),
                       dict(warn, problems=[dict(warn['problems'][0], message='')]),
                       dict(warn, problems=[dict(warn['problems'][0], severity='error')])]:
             self.invalid({'channel': 'recording:check', 'payload': request, 'response': {'ok': True, 'value': wrong}})
+
+    def test_recording_folder_channels_send_no_path_from_the_page(self):
+        view = {'path': 'D:\\Recordings', 'is_default': False, 'free_bytes': 500000000000, 'changed': True}
+        for channel in ['recording:choose-folder', 'recording:reset-folder']:
+            self.valid({'channel': channel, 'response': {'ok': True, 'value': view}})
+            self.valid({'channel': channel, 'response': {'ok': True, 'value': dict(view, free_bytes=None, changed=False, is_default=True)}})
+            self.valid({'channel': channel, 'response': {'ok': False, 'message': 'That folder cannot be written to. Choose another folder.'}})
+            # The page cannot send a folder: there is no payload.
+            self.invalid({'channel': channel, 'payload': {'path': 'D:\\Recordings'}, 'response': {'ok': True, 'value': view}})
+            self.invalid({'channel': channel, 'payload': {}, 'response': {'ok': True, 'value': view}})
+            for wrong in [dict(view, changed='yes'), dict(view, path=''), dict(view, path='D:\\a\u0000b'),
+                          dict(view, free_bytes=-1), dict(view, extra=1),
+                          {key: value for key, value in view.items() if key != 'changed'}]:
+                self.invalid({'channel': channel, 'response': {'ok': True, 'value': wrong}})
 
     def test_recording_levels_channel(self):
         request = {'schema_version': '1.0', 'microphone_id': 'pulse-1', 'desktop_audio': True}

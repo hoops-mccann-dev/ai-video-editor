@@ -21,7 +21,12 @@ function missing(error: unknown): boolean {
   );
 }
 
-/** Main-owned userData directory only. Preferences never contain media or paths. */
+/**
+ * Main-owned userData directory only. The preferences the page reads and
+ * writes never contain media or paths. The one path the file holds, the
+ * recordings folder, is set only by main after a native folder dialog; the
+ * page can neither read it back nor change it by writing preferences.
+ */
 export class PreferencesStore {
   private readonly root: string;
   constructor(root: string) {
@@ -52,6 +57,12 @@ export class PreferencesStore {
       throw new Error(loadError);
   }
   private async current(): Promise<Preferences> {
+    return (await this.currentFile()).preferences;
+  }
+  private async currentFile(): Promise<{
+    preferences: Preferences;
+    recordingsFolder: string | null;
+  }> {
     await this.directory();
     const path = join(this.root, "preferences.json");
     try {
@@ -64,7 +75,8 @@ export class PreferencesStore {
       )
         throw new Error(loadError);
     } catch (error) {
-      if (missing(error)) return { interfaceScale: 1 };
+      if (missing(error))
+        return { preferences: { interfaceScale: 1 }, recordingsFolder: null };
       throw error;
     }
     const handle = await open(
@@ -78,18 +90,54 @@ export class PreferencesStore {
       const value: unknown = JSON.parse(
         await handle.readFile({ encoding: "utf8" }),
       );
-      assertPreferences(value);
+      const stored = value as Record<string, unknown>;
+      const folder = stored?.recordingsFolder;
+      if (
+        folder !== undefined &&
+        (typeof folder !== "string" ||
+          !isAbsolute(folder) ||
+          folder.length > 1024 ||
+          /[\u0000-\u001f\u007f]/u.test(folder))
+      )
+        throw new Error(loadError);
+      const rest = { ...stored };
+      delete rest.recordingsFolder;
+      assertPreferences(rest);
       return {
-        interfaceScale: value.interfaceScale,
-        ...(value.assetPolicy ? { assetPolicy: value.assetPolicy } : {}),
-        ...(value.theme ? { theme: structuredClone(value.theme) } : {}),
-        ...(value.shortcuts
-          ? { shortcuts: structuredClone(value.shortcuts) }
-          : {}),
+        preferences: snapshotOf(rest),
+        recordingsFolder: typeof folder === "string" ? folder : null,
       };
     } finally {
       await handle.close();
     }
+  }
+  /** The recordings folder main chose, or null for the default one. */
+  readRecordingsFolder(): Promise<string | null> {
+    return this.serialize(async () => {
+      try {
+        return (await this.currentFile()).recordingsFolder;
+      } catch {
+        throw new Error(loadError);
+      }
+    });
+  }
+  /** Stores the recordings folder (main only); null restores the default. */
+  writeRecordingsFolder(folder: string | null): Promise<void> {
+    if (
+      folder !== null &&
+      (!isAbsolute(folder) ||
+        folder.length > 1024 ||
+        /[\u0000-\u001f\u007f]/u.test(folder))
+    )
+      return Promise.reject(new Error(saveError));
+    return this.serialize(async () => {
+      try {
+        const current = await this.currentFile();
+        await this.persist(current.preferences, folder);
+      } catch {
+        throw new Error(saveError);
+      }
+    });
   }
   read(): Promise<Preferences> {
     return this.serialize(async () => {
@@ -103,37 +151,54 @@ export class PreferencesStore {
   write(value: unknown): Promise<Preferences> {
     // Snapshot caller data before awaiting; renderer mutation cannot change a queued write.
     assertPreferences(value);
-    const snapshot: Preferences = {
-      interfaceScale: value.interfaceScale,
-      ...(value.assetPolicy ? { assetPolicy: value.assetPolicy } : {}),
-      ...(value.theme ? { theme: structuredClone(value.theme) } : {}),
-      ...(value.shortcuts
-        ? { shortcuts: structuredClone(value.shortcuts) }
-        : {}),
-    };
+    const snapshot = snapshotOf(value);
     return this.serialize(async () => {
-      let staged: string | undefined;
       try {
-        // A damaged settings file must not be silently replaced.
-        await this.current();
-        staged = join(this.root, `.preferences-${randomUUID()}.tmp`);
-        const handle = await open(staged, "wx", 0o600);
-        try {
-          await handle.writeFile(`${JSON.stringify(snapshot)}\n`, "utf8");
-          await handle.sync();
-        } finally {
-          await handle.close();
-        }
-        await this.current();
-        await rename(staged, join(this.root, "preferences.json"));
-        staged = undefined;
+        // A damaged settings file must not be silently replaced; the folder
+        // main chose is kept.
+        const current = await this.currentFile();
+        await this.persist(snapshot, current.recordingsFolder);
         return { ...snapshot };
       } catch {
         throw new Error(saveError);
-      } finally {
-        // Only our uncommitted random temporary settings file, never source media.
-        if (staged) await unlink(staged).catch(() => undefined);
       }
     });
   }
+  private async persist(
+    snapshot: Preferences,
+    recordingsFolder: string | null,
+  ): Promise<void> {
+    let staged: string | undefined;
+    try {
+      staged = join(this.root, `.preferences-${randomUUID()}.tmp`);
+      const handle = await open(staged, "wx", 0o600);
+      try {
+        await handle.writeFile(
+          `${JSON.stringify({ ...snapshot, ...(recordingsFolder ? { recordingsFolder } : {}) })}\n`,
+          "utf8",
+        );
+        await handle.sync();
+      } finally {
+        await handle.close();
+      }
+      await this.current();
+      await rename(staged, join(this.root, "preferences.json"));
+      staged = undefined;
+    } finally {
+      // Only our uncommitted random temporary settings file, never source media.
+      if (staged) await unlink(staged).catch(() => undefined);
+    }
+  }
+}
+
+function snapshotOf(value: Preferences): Preferences {
+  return {
+    interfaceScale: value.interfaceScale,
+    ...(value.assetPolicy ? { assetPolicy: value.assetPolicy } : {}),
+    ...(value.theme ? { theme: structuredClone(value.theme) } : {}),
+    ...(value.shortcuts ? { shortcuts: structuredClone(value.shortcuts) } : {}),
+    ...(value.recordingFormat
+      ? { recordingFormat: { ...value.recordingFormat } }
+      : {}),
+  };
 }

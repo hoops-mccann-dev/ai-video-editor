@@ -1,4 +1,9 @@
-import { recordingIssues } from "./recording-view.ts";
+import {
+  recordingCodecs,
+  recordingIssues,
+  type RecordingCodec,
+  type RecordingQuality,
+} from "./recording-view.ts";
 
 /**
  * The recording check: what main can tell the person before Record is
@@ -8,47 +13,82 @@ import { recordingIssues } from "./recording-view.ts";
  * the verdict.
  */
 
-/**
- * Bits per pixel that lossless FFV1 (intra only, level 3) needs for a screen,
- * as a conservative planning figure. Measured with FFmpeg n8.1 on this
- * project's capture settings (`-c:v ffv1 -level 3 -g 1 -slices 16 -slicecrc 1`,
- * `bgr0`), per frame of pixels, 2026-12-09:
- *
- * - flat desktop content: code editor text on dark 0.28, black text on white
- *   0.24, gradient wallpaper 0.72, the synthetic test pattern (`testsrc2`,
- *   which the test capture records) 0.65 at 1080p, 0.69 at 720p, 1.5 at
- *   320x180;
- * - UI screenshots with photographic imagery (this project's own preview
- *   mock-ups, scaled to 1080p) 5.0 to 6.5;
- * - full-screen moving picture with sensor-like noise: 8.8 (noise 3) to 13.5
- *   (noise 8), the worst case a desktop meets (playing a noisy film).
- *
- * Ordinary screen work is well under 1 bit per pixel and a screen with a
- * photo or video area reaches 4 to 6, so 4 is above all the flat cases and
- * most mixed ones, and below the noisy-video worst case. A take that goes
- * over the estimate is still recorded (a full disk keeps what was written);
- * it is a planning figure, not a limit.
- */
-export const screenBitsPerPixel = 4;
+/** Bits per pixel of one frame from a size in GiB for one minute. */
+function bitsPerPixel(
+  gibPerMinute: number,
+  width: number,
+  height: number,
+  frameRate: number,
+): number {
+  return (gibPerMinute * 1024 ** 3 * 8) / (width * height * frameRate * 60);
+}
 
 /**
- * The same for the camera file (FFV1 `yuv422p`): sensor noise dominates.
- * Measured with a noise-added test picture at 720p: noise level 2 gives 3.5
- * bits per pixel, 4 gives 6.0, 8 gives 8.2; a clean picture (colour bars)
- * gives 0.05. 6 is a webcam in ordinary indoor light.
+ * Planning figures for the screen file, per pixel of each frame, from the
+ * owner's measurements on real footage (2026-12-09, 1440p, FFmpeg n8.1):
+ *
+ * - lossless FFV1 (intra only, so it scales with the frame rate): 0.8 GB a
+ *   minute on desktop UI and 3.9 GB a minute on busy 3D game footage at 30
+ *   fps; the busy figure is planned for, 5.05 bits per pixel;
+ * - small preset, H.264 (h264_amf, constant QP 16) 0.31 GB a minute and HEVC
+ *   (hevc_amf, QP 18) 0.16 GB a minute on the busy clip at 60 fps.
+ *
+ * (A GB is read as 1024^3 bytes, the cautious way.) These are planning
+ * figures, not limits: a take that is larger than the estimate is still
+ * recorded, a full disk keeps what was written.
  */
-export const cameraBitsPerPixel = 6;
+export const screenBitsPerPixel = {
+  lossless: bitsPerPixel(3.9, 2560, 1440, 30),
+  h264: bitsPerPixel(0.31, 2560, 1440, 60),
+  hevc: bitsPerPixel(0.16, 2560, 1440, 60),
+} as const;
+
+/**
+ * The small preset's figures were measured at 60 fps. Inter-frame coding
+ * needs more per frame at a lower rate, so a 30 fps take is planned at the
+ * same bytes a minute as the 60 fps figure (an upper bound, not a halving).
+ */
+export const hardwarePlanningFrameRate = 60;
+
+/**
+ * The camera file. Lossless is FFV1 `yuv422p`, sensor noise dominating:
+ * measured with a noise-added test picture at 720p, noise level 2 gives 3.5
+ * bits per pixel, 4 gives 6.0, 8 gives 8.2; a clean picture 0.05. 6 is a
+ * webcam in ordinary indoor light. The small preset's camera is the same
+ * encoder at a slightly coarser quantiser (H.264 QP 18, HEVC QP 20): a
+ * synthetic 720p30 picture with light sensor noise (noise level 4, AMD AMF,
+ * 2026-12-09) cost 0.95 bits per pixel as H.264 at QP 18 and 0.69 as HEVC at
+ * QP 18; heavier noise (levels 10 and 20) cost 3.2 to 5.1, so those figures
+ * are for a clean webcam, rounded up to 1.0 and 0.75. This is synthetic, not
+ * a measured webcam.
+ */
+export const cameraBitsPerPixel = {
+  lossless: 6,
+  h264: 1.0,
+  hevc: 0.75,
+} as const;
+
+/** The camera of the small preset is planned at its own 30 fps. */
+export const cameraPlanningFrameRate = 30;
 
 /** Matroska headers, cues and the per-slice checksums. */
 export const containerOverhead = 1.02;
 
 /**
- * Stop rewrites the take: with sound the aligned copy is written beside the
- * working segment (and a take with pauses joins a third copy), and a camera
- * recording is copied into the library. The disk must hold about two takes
- * at that moment, so the minutes that fit safely are half the raw figure.
+ * Stop writes the finished file beside the working segments (one pass: the
+ * segments' video is copied once and the sound is joined from small
+ * audio-only files), so the disk holds about two takes at that moment; a
+ * video-only single-segment take is only renamed. The minutes that fit
+ * safely are therefore half the raw figure.
  */
 export const finishingFactor = 2;
+
+/**
+ * A lossless camera file is re-encoded per segment to align it with the
+ * screen and then joined, so with pauses it briefly exists three times.
+ * (The small preset's camera is small enough that this is not planned for.)
+ */
+export const losslessCameraFinishingFactor = 3;
 
 /** Room kept free for the display copy and project files made after a take. */
 export const recordingReserveBytes = 4 * 1024 ** 3;
@@ -67,6 +107,8 @@ export interface TakeSettings {
   width: number;
   height: number;
   frameRate: number;
+  /** How the take is stored; the small preset needs its codec. */
+  format: RecordingFormat;
   /** A camera recorded alongside; its size in pixels, or null for none. */
   camera: { width: number; height: number } | null;
   /** Audio channels in the take's single track; 0 for no sound. */
@@ -74,12 +116,21 @@ export interface TakeSettings {
   sampleRate: number;
 }
 
+/** What a take is stored as: lossless, or the small preset in a codec. */
+export type RecordingFormat =
+  { quality: "lossless" } | { quality: "high_quality"; codec: RecordingCodec };
+
 export interface TakeEstimate {
   /** Whole bytes per minute of recording, by part, and in total. */
   screen: number;
   camera: number;
   audio: number;
   total: number;
+  /**
+   * Bytes per minute the drive must hold at the busiest moment (Stop): the
+   * total times the finishing factor, the camera by its own.
+   */
+  peak: number;
 }
 
 function positive(value: number, name: string): number {
@@ -89,9 +140,8 @@ function positive(value: number, name: string): number {
 }
 
 /**
- * Bytes one minute of a take needs on disk: the screen as FFV1, the camera as
- * FFV1 in 4:2:2, the sound as 16-bit PCM, plus container overhead. The camera
- * file is written at the screen's constant frame rate.
+ * Bytes one minute of a take needs on disk: the screen and camera in the
+ * chosen format, the sound as 16-bit PCM, plus container overhead.
  */
 export function estimateTakeBytesPerMinute(
   settings: TakeSettings,
@@ -99,10 +149,25 @@ export function estimateTakeBytesPerMinute(
   const rate = positive(settings.frameRate, "frame rate");
   const pixels = (size: { width: number; height: number }) =>
     positive(size.width, "width") * positive(size.height, "height");
-  const framesPerMinute = rate * 60;
-  const screen = (pixels(settings) * framesPerMinute * screenBitsPerPixel) / 8;
+  const lossless = settings.format.quality === "lossless";
+  const codec =
+    settings.format.quality === "high_quality" ? settings.format.codec : null;
+  // Lossless is intra-only: bytes follow the frame rate. The small preset is
+  // planned at its measured rate (see hardwarePlanningFrameRate).
+  const screenRate = lossless ? rate : hardwarePlanningFrameRate;
+  const screen =
+    (pixels(settings) *
+      screenRate *
+      60 *
+      screenBitsPerPixel[codec ?? "lossless"]) /
+    8;
+  const cameraRate = lossless ? rate : cameraPlanningFrameRate;
   const camera = settings.camera
-    ? (pixels(settings.camera) * framesPerMinute * cameraBitsPerPixel) / 8
+    ? (pixels(settings.camera) *
+        cameraRate *
+        60 *
+        cameraBitsPerPixel[codec ?? "lossless"]) /
+      8
     : 0;
   // 16-bit PCM: two bytes per sample per channel.
   const audio =
@@ -116,31 +181,57 @@ export function estimateTakeBytesPerMinute(
     camera: part(camera),
     audio: part(audio),
   };
-  return { ...parts, total: parts.screen + parts.camera + parts.audio };
+  const total = parts.screen + parts.camera + parts.audio;
+  return {
+    ...parts,
+    total,
+    peak:
+      (parts.screen + parts.audio) * finishingFactor +
+      parts.camera *
+        (lossless ? losslessCameraFinishingFactor : finishingFactor),
+  };
 }
 
 /**
  * Whole minutes of recording that fit on a drive with `freeBytes` free: the
- * reserve is kept back and the finishing copy is allowed for (see
- * `finishingFactor`). Zero when even a short take would not fit.
+ * reserve is kept back and the finishing copy is allowed for. `peakBytesPerMinute`
+ * is the estimate's `peak`. Zero when even a short take would not fit.
  */
 export function minutesThatFit(
   freeBytes: number,
-  bytesPerMinute: number,
+  peakBytesPerMinute: number,
 ): number {
-  if (!(bytesPerMinute > 0)) throw new Error("A minute of recording has size.");
+  if (!(peakBytesPerMinute > 0))
+    throw new Error("A minute of recording has size.");
   const usable = positive(freeBytes, "free space") - recordingReserveBytes;
   if (usable <= 0) return 0;
-  return Math.min(
-    maxReportedMinutes,
-    Math.floor(usable / (bytesPerMinute * finishingFactor)),
-  );
+  return Math.min(maxReportedMinutes, Math.floor(usable / peakBytesPerMinute));
 }
 
 export type RecordingCheckStatus = "ok" | "warn" | "block";
 
 export type RecordingCheckSource =
-  "recording" | "screen" | "microphone" | "computer_sound" | "camera" | "disk";
+  | "recording"
+  | "screen"
+  | "window"
+  | "microphone"
+  | "computer_sound"
+  | "camera"
+  | "disk"
+  | "format"
+  | "folder";
+
+const checkSources: readonly RecordingCheckSource[] = [
+  "recording",
+  "screen",
+  "window",
+  "microphone",
+  "computer_sound",
+  "camera",
+  "disk",
+  "format",
+  "folder",
+];
 
 export interface RecordingCheckProblem {
   severity: "warn" | "block";
@@ -154,6 +245,10 @@ export interface RecordingCheckView {
   status: RecordingCheckStatus;
   /** Free bytes on the drive recordings are written to; null if unknown. */
   free_bytes: number | null;
+  /** How the take will be stored: what the request resolves to here. */
+  format: { quality: RecordingQuality; codec: RecordingCodec | null };
+  /** The recordings folder (a display path; the page never sends one). */
+  folder: { path: string; is_default: boolean };
   /** The estimate for the chosen screen, camera and sound. */
   bytes_per_minute: number;
   /** Minutes of recording that fit safely; null when free space is unknown. */
@@ -167,6 +262,12 @@ export const recordingCheckMessages = Object.freeze({
   computerSound:
     "Computer sound is not available here, so only the microphone is recorded.",
   noSound: "No microphone is chosen, so this recording will have no sound.",
+  windowGone: recordingIssues.windowGone,
+  formatFallback:
+    "This computer has no video encoder for the small recording format, so this recording is saved without compression. The files are very large.",
+  noEncoder: recordingIssues.noEncoder,
+  codecUnavailable: recordingIssues.codecUnavailable,
+  folderMissing: recordingIssues.folderMissing,
   diskUnknown:
     "The free space on this drive could not be checked. Make sure there is room before a long recording.",
   diskNone:
@@ -177,15 +278,54 @@ export const recordingCheckMessages = Object.freeze({
     `About ${minutes} minutes of recording fit on this drive. Free some space for a longer recording.`,
 } as const);
 
+export type RecordingFormatProblem =
+  "fallback" | "no_encoder" | "codec_unavailable";
+
+/**
+ * What a start request's quality and codec resolve to on this computer.
+ * Omitted quality is the small preset, in H.264 (or the first codec the
+ * computer has); with no hardware encoder at all that becomes lossless and
+ * says so (`fallback`, a warning). Asking for the small preset or a codec
+ * the computer cannot encode is a block, never a change.
+ */
+export function resolveRecordingFormat(
+  request: { quality?: RecordingQuality; codec?: RecordingCodec },
+  available: readonly RecordingCodec[],
+): { format: RecordingFormat; problem: RecordingFormatProblem | null } {
+  const lossless: RecordingFormat = { quality: "lossless" };
+  if (request.quality === "lossless")
+    return { format: lossless, problem: null };
+  const codec =
+    request.codec ?? recordingCodecs.find((item) => available.includes(item));
+  if (codec === undefined)
+    return {
+      format: lossless,
+      problem: request.quality === undefined ? "fallback" : "no_encoder",
+    };
+  const format: RecordingFormat = { quality: "high_quality", codec };
+  if (available.includes(codec)) return { format, problem: null };
+  return {
+    format,
+    problem: available.length === 0 ? "no_encoder" : "codec_unavailable",
+  };
+}
+
 /** What main found out; the check turns it into a verdict. */
 export interface RecordingCheckFacts {
   /** Why recording is impossible on this computer, or null. */
   unavailable: string | null;
   /** A take is already running. */
   busy: boolean;
-  /** The chosen screen or area; null when the display is not available. */
+  /** The chosen screen, area or window; null when it is not available. */
   screen: { width: number; height: number } | null;
+  /** Whether the recording is of a window (missing) or a screen. */
+  window: "none" | "present" | "missing";
   frameRate: number;
+  /** The format the request resolved to, and what is wrong with it. */
+  format: RecordingFormat;
+  formatProblem: RecordingFormatProblem | null;
+  /** The recordings folder; `missing` when its drive is not there. */
+  folder: { path: string; isDefault: boolean; missing: boolean };
   microphone: "none" | "present" | "missing";
   /** Whether Record computer sound was asked for, and if it can be. */
   computerSound: "off" | "present" | "missing";
@@ -220,7 +360,18 @@ export function checkRecording(facts: RecordingCheckFacts): RecordingCheckView {
   ) => problems.push({ severity, source, message });
   if (facts.unavailable !== null) add("block", "recording", facts.unavailable);
   if (facts.busy) add("block", "recording", recordingIssues.busy);
-  if (facts.screen === null) add("block", "screen", recordingIssues.device);
+  if (facts.window === "missing")
+    add("block", "window", recordingCheckMessages.windowGone);
+  else if (facts.screen === null)
+    add("block", "screen", recordingIssues.device);
+  if (facts.folder.missing)
+    add("block", "folder", recordingCheckMessages.folderMissing);
+  if (facts.formatProblem === "fallback")
+    add("warn", "format", recordingCheckMessages.formatFallback);
+  else if (facts.formatProblem === "no_encoder")
+    add("block", "format", recordingCheckMessages.noEncoder);
+  else if (facts.formatProblem === "codec_unavailable")
+    add("block", "format", recordingCheckMessages.codecUnavailable);
   if (facts.microphone === "missing")
     add("block", "microphone", recordingIssues.device);
   if (facts.camera.state === "missing")
@@ -238,6 +389,7 @@ export function checkRecording(facts: RecordingCheckFacts): RecordingCheckView {
     width: size.width,
     height: size.height,
     frameRate: facts.frameRate,
+    format: facts.format,
     camera:
       facts.camera.state === "present"
         ? { width: facts.camera.width, height: facts.camera.height }
@@ -246,12 +398,13 @@ export function checkRecording(facts: RecordingCheckFacts): RecordingCheckView {
     sampleRate: 48_000,
   });
   const perMinute = Math.max(1, estimate.total);
+  const peak = Math.max(1, estimate.peak);
 
   let minutes: number | null = null;
   if (facts.freeBytes === null)
     add("warn", "disk", recordingCheckMessages.diskUnknown);
   else {
-    minutes = minutesThatFit(facts.freeBytes, perMinute);
+    minutes = minutesThatFit(facts.freeBytes, peak);
     if (minutes < blockBelowMinutes)
       add(
         "block",
@@ -270,6 +423,12 @@ export function checkRecording(facts: RecordingCheckFacts): RecordingCheckView {
   return {
     status,
     free_bytes: facts.freeBytes,
+    format: {
+      quality: facts.format.quality,
+      codec:
+        facts.format.quality === "high_quality" ? facts.format.codec : null,
+    },
+    folder: { path: facts.folder.path, is_default: facts.folder.isDefault },
     bytes_per_minute: perMinute,
     minutes,
     problems,
@@ -324,10 +483,31 @@ export function assertRecordingCheckView(
   const view = exact(value, [
     "status",
     "free_bytes",
+    "format",
+    "folder",
     "bytes_per_minute",
     "minutes",
     "problems",
   ]);
+  const format = exact(view.format, ["quality", "codec"]);
+  if (!["high_quality", "lossless"].includes(format.quality as string))
+    invalid();
+  if (
+    format.codec !== null &&
+    !recordingCodecs.includes(format.codec as RecordingCodec)
+  )
+    invalid();
+  if ((format.quality === "high_quality") !== (format.codec !== null))
+    invalid();
+  const folder = exact(view.folder, ["path", "is_default"]);
+  if (
+    typeof folder.path !== "string" ||
+    folder.path.length < 1 ||
+    folder.path.length > 1024 ||
+    /[\u0000-\u001f\u007f]/u.test(folder.path) ||
+    typeof folder.is_default !== "boolean"
+  )
+    invalid();
   if (!["ok", "warn", "block"].includes(view.status as string)) invalid();
   if (view.free_bytes !== null) whole(view.free_bytes, Number.MAX_SAFE_INTEGER);
   whole(view.bytes_per_minute, Number.MAX_SAFE_INTEGER);
@@ -337,17 +517,7 @@ export function assertRecordingCheckView(
   for (const problem of view.problems) {
     const item = exact(problem, ["severity", "source", "message"]);
     if (item.severity !== "warn" && item.severity !== "block") invalid();
-    if (
-      ![
-        "recording",
-        "screen",
-        "microphone",
-        "computer_sound",
-        "camera",
-        "disk",
-      ].includes(item.source as string)
-    )
-      invalid();
+    if (!checkSources.includes(item.source as RecordingCheckSource)) invalid();
     sentence(item.message);
     level = worst(level, item.severity);
   }

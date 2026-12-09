@@ -153,7 +153,9 @@ function previewProfile(
   // This conversion is only for the 8-bit display transport. Canonical
   // rendering and master export must read the preserved YUV source instead.
   if (
-    probe.codec_name !== "h264" ||
+    // H.264 is what phones and the small recording preset write; HEVC is the
+    // preset's smaller option. Both decode here with FFmpeg's own decoders.
+    (probe.codec_name !== "h264" && probe.codec_name !== "hevc") ||
     probe.pix_fmt !== "yuv420p" ||
     probe.color_range !== "tv" ||
     probe.color_space !== "bt709" ||
