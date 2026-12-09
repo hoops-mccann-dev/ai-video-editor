@@ -159,9 +159,10 @@ try {
   step = "auto-edit-is-minimal";
   await openStep(page, "Magic Edit");
   await expect(page.locator("#auto-all-start")).toBeVisible();
-  // Only the one action shows; everything else is under More options.
+  // The one big action leads; the Rough cut card stays visible beside it
+  // (f6aeae3), and the other tools are under More options.
+  await expect(page.locator("#auto-edit-more #magic-start")).toBeVisible();
   for (const id of [
-    "#magic-start",
     "#audio-card",
     "#captions-card",
     "#sound-card",
