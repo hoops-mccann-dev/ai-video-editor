@@ -27,8 +27,11 @@ import {
   exportUnsupported,
   idleExportView,
   type ExportProfileChoice,
+  type ExportQueueItem,
+  type ExportStartRequest,
   type ExportView,
 } from "../../../packages/domain/src/export-view.ts";
+import type { ShortExportOptions } from "../../../packages/domain/src/short-clips-view.ts";
 import { MediaError } from "../../../packages/media-engine/src/process.ts";
 import { recordExportFolder, redactPaths } from "./private-notes.ts";
 import { draftWindowClips } from "../../../packages/domain/src/short-clips.ts";
@@ -84,6 +87,32 @@ function describe(error: unknown, depth = 0): string {
   return `${error.name}: ${error.message}${detail}\n${error.stack ?? ""}${cause}`;
 }
 
+/** A clip a queued export renders after the video. */
+export interface QueuedClip {
+  id: string;
+  title: string;
+  outputPath: string;
+}
+
+/** The project's clips, rendered one by one for an export queue. */
+export interface QueuedClips {
+  /** The current clips and where each is written; throws when there are none. */
+  targets(
+    projectId: string,
+    folder: string,
+    options: ShortExportOptions,
+  ): Promise<QueuedClip[]>;
+  render(
+    projectId: string,
+    clip: QueuedClip,
+    options: ShortExportOptions,
+    signal: AbortSignal,
+    onProgress: (fraction: number) => void,
+  ): Promise<void>;
+  /** True while a clip is being exported outside the queue. */
+  busy(): boolean;
+}
+
 export interface DesktopExportOptions {
   drafts: DraftReader;
   /** Directory for delivery manifests (never shown to the renderer). */
@@ -96,6 +125,13 @@ export interface DesktopExportOptions {
     defaultPath: string;
     profile: ExportProfileChoice;
   }) => Promise<string | null>;
+  /** Main-owned folder dialog for a queued export; null when cancelled. */
+  chooseFolder?: (options: {
+    defaultPath: string;
+    profile: ExportProfileChoice;
+  }) => Promise<string | null>;
+  /** The clips an export queue renders after the video. */
+  clips?: QueuedClips;
   showInFolder: (file: string) => void;
   openFile: (file: string) => Promise<void>;
   ffmpeg?: string;
@@ -148,9 +184,45 @@ interface Job {
   camera: { sourceId: string; source: CameraSource } | null;
   /** Music and effects with their verified files, ready to mix. */
   sounds: SoundMixLayer[];
+  /** A loudness chosen for this export, overriding the project's setting. */
+  loudnessLufs: -16 | -14 | null;
+  /** The video followed by the clips of a queued export. */
+  queue: {
+    items: ExportQueueItem[];
+    clips: QueuedClip[];
+    options: ShortExportOptions;
+  } | null;
 }
 
+/** A file name that is free in the folder: "name.ext", then "name (2).ext". */
+async function freeName(
+  folder: string,
+  base: string,
+  extension: string,
+): Promise<string> {
+  for (let n = 1; ; n++) {
+    const name = `${base}${n === 1 ? "" : ` (${n})`}${extension}`;
+    try {
+      await access(path.join(folder, name), constants.F_OK);
+    } catch {
+      return name;
+    }
+  }
+}
+
+const profileSuffix: Record<ExportProfileChoice, string> = {
+  lossless_master: "master",
+  smaller_mp4: "share",
+  youtube_1080p: "YouTube 1080p",
+  youtube_1440p: "YouTube 1440p",
+  youtube_4k: "YouTube 4K",
+};
+
 const unsupportedSet = new Set<string>(exportUnsupported);
+const queueMessage = {
+  some: exportIssues.queueIncomplete,
+  cancelled: exportIssues.queueCancelled,
+} as const;
 
 function safeName(name: string): string {
   const base = name
@@ -386,8 +458,9 @@ export class DesktopExports {
 
   async start(
     projectId: string,
-    profile: ExportProfileChoice,
+    request: Pick<ExportStartRequest, "profile" | "loudness" | "shorts">,
   ): Promise<ExportView> {
+    const { profile } = request;
     if (this.job) {
       if (this.job.projectId === projectId) return this.get(projectId);
       throw new MediaError("INVALID_INPUT", exportIssues.busy);
@@ -423,36 +496,108 @@ export class DesktopExports {
     }
     const project = snapshot.project;
     const extension = profile === "lossless_master" ? ".mkv" : ".mp4";
-    const suffix = profile === "lossless_master" ? "master" : "share";
-    const chosen = await this.options.chooseDestination({
-      defaultPath: path.join(
-        this.options.defaultDirectory(project.project.name),
-        `${safeName(project.project.name)} ${suffix}${extension}`,
-      ),
-      profile,
-    });
-    if (!chosen) return this.get(projectId);
-    const outputPath =
-      path.extname(chosen).toLowerCase() === extension
-        ? chosen
-        : `${chosen}${extension}`;
+    const suffix = profileSuffix[profile];
+    let outputPath: string;
     let replace = false;
-    try {
-      await access(outputPath, constants.F_OK);
-      // The system dialog asked the user to confirm replacing this file.
-      replace = path.resolve(outputPath) === path.resolve(chosen);
-      if (!replace) throw new MediaError("INVALID_INPUT", exportIssues.failed);
-    } catch (error) {
-      if (error instanceof MediaError) {
-        this.fail(projectId, profile, error);
+    let queue: Job["queue"] = null;
+    if (request.shorts) {
+      // A queue asks for one folder: the video and its clips go there, and no
+      // existing file is replaced.
+      const clips = this.options.clips;
+      if (!clips || !this.options.chooseFolder || clips.busy()) {
+        this.fail(
+          projectId,
+          profile,
+          new MediaError("INVALID_INPUT", exportIssues.busy),
+        );
         return this.get(projectId);
+      }
+      const folder = await this.options.chooseFolder({
+        defaultPath: this.options.defaultDirectory(project.project.name),
+        profile,
+      });
+      if (!folder) return this.get(projectId);
+      let targets: QueuedClip[];
+      try {
+        targets = await clips.targets(projectId, folder, request.shorts);
+        if (targets.length === 0) throw new Error("no clips");
+      } catch {
+        this.fail(
+          projectId,
+          profile,
+          new MediaError("INVALID_INPUT", exportIssues.noClips),
+        );
+        return this.get(projectId);
+      }
+      outputPath = path.join(
+        folder,
+        await freeName(
+          folder,
+          `${safeName(project.project.name)} ${suffix}`,
+          extension,
+        ),
+      );
+      queue = {
+        items: [
+          {
+            kind: "video",
+            label: "Video",
+            state: "waiting",
+            fraction: null,
+            fileName: null,
+          },
+          ...targets.map((target): ExportQueueItem => ({
+            kind: "short",
+            label: target.title.slice(0, 120) || "Clip",
+            state: "waiting",
+            fraction: null,
+            fileName: null,
+          })),
+        ],
+        clips: targets,
+        options: request.shorts,
+      };
+    } else {
+      const chosen = await this.options.chooseDestination({
+        defaultPath: path.join(
+          this.options.defaultDirectory(project.project.name),
+          `${safeName(project.project.name)} ${suffix}${extension}`,
+        ),
+        profile,
+      });
+      if (!chosen) return this.get(projectId);
+      outputPath =
+        path.extname(chosen).toLowerCase() === extension
+          ? chosen
+          : `${chosen}${extension}`;
+      try {
+        await access(outputPath, constants.F_OK);
+        // The system dialog asked the user to confirm replacing this file.
+        replace = path.resolve(outputPath) === path.resolve(chosen);
+        if (!replace)
+          throw new MediaError("INVALID_INPUT", exportIssues.failed);
+      } catch (error) {
+        if (error instanceof MediaError) {
+          this.fail(projectId, profile, error);
+          return this.get(projectId);
+        }
       }
     }
     // Captions are fixed when the export starts, like the draft itself.
     const captions = await this.options.captions?.(projectId).catch(() => null);
-    const audio =
+    const projectAudio =
       (await this.options.audio?.(projectId).catch(() => null)) ??
       defaultAudioSettings;
+    // A loudness chosen for this export normalises to that target whatever
+    // the project's Volume setting says; "project" leaves the setting alone.
+    const loudnessLufs =
+      request.loudness === "project"
+        ? null
+        : (Number(request.loudness) as -16 | -14);
+    const audio: AudioSettings =
+      loudnessLufs === null
+        ? projectAudio
+        : { ...projectAudio, normalize: true };
     // Music and effects are fixed when the export starts too; each file is
     // checked against the hash its layer names before anything is rendered.
     const soundLayers: SoundMixLayer[] = [];
@@ -502,8 +647,14 @@ export class DesktopExports {
       controller,
       outputPath,
       draftSequence: snapshot.draft.draft_sequence,
+      loudnessLufs,
+      queue,
     };
     this.job = job;
+    if (queue) {
+      queue.items[0]!.state = "running";
+      queue.items[0]!.fraction = 0;
+    }
     this.set({
       status: "running",
       projectId,
@@ -512,6 +663,7 @@ export class DesktopExports {
       fraction: 0,
       result: null,
       message: null,
+      queue: queue ? structuredClone(queue.items) : null,
     });
     // Remember where the export writes, so staging folders an interrupted
     // export leaves behind can be swept at the next start.
@@ -555,14 +707,8 @@ export class DesktopExports {
           clips: plan.clips,
           frameCount: plan.frameCount,
           intervals: job.layouts,
-          onProgress: (fraction) => {
-            if (this.job !== job || this.view.status !== "running") return;
-            this.set({
-              ...this.view,
-              phase: "rendering",
-              fraction: Math.round(fraction * 250) / 1000,
-            });
-          },
+          onProgress: (fraction) =>
+            this.report(job, "rendering", Math.round(fraction * 250) / 1000),
         });
       }
       if (job.graphics.length) {
@@ -577,14 +723,8 @@ export class DesktopExports {
           directory: scratch,
           ffmpeg: this.options.ffmpeg ?? "ffmpeg",
           signal: job.controller.signal,
-          onProgress: (fraction) => {
-            if (this.job !== job || this.view.status !== "running") return;
-            this.set({
-              ...this.view,
-              phase: "rendering",
-              fraction: Math.round(fraction * 250) / 1000,
-            });
-          },
+          onProgress: (fraction) =>
+            this.report(job, "rendering", Math.round(fraction * 250) / 1000),
         });
       }
       if (cameraTrack && cameraTrack.segments.length)
@@ -602,24 +742,26 @@ export class DesktopExports {
           ffprobe: this.options.ffprobe ?? "ffprobe",
         },
         signal: job.controller.signal,
-        audioCleanup: job.audio,
+        audioCleanup: {
+          ...job.audio,
+          ...(job.loudnessLufs !== null
+            ? { loudnessLufs: job.loudnessLufs }
+            : {}),
+        },
         joinFadeMs: 8,
         ...(job.sounds.length ? { sounds: { layers: job.sounds } } : {}),
         ...composition(job, plan.format.video, graphics),
-        onProgress: (progress) => {
-          if (this.job !== job || this.view.status !== "running") return;
-          this.set({
-            ...this.view,
-            phase: progress.phase,
-            fraction:
-              Math.round((1 - share + progress.fraction * share) * 1000) / 1000,
-          });
-        },
+        onProgress: (progress) =>
+          this.report(
+            job,
+            progress.phase,
+            Math.round((1 - share + progress.fraction * share) * 1000) / 1000,
+          ),
       });
     } catch (error) {
       if (this.job === job) {
         this.job = null;
-        this.fail(job.projectId, job.profile, error);
+        this.fail(job.projectId, job.profile, error, job.queue?.items);
       }
       return;
     } finally {
@@ -645,18 +787,30 @@ export class DesktopExports {
       captionsFileName = null;
     }
     if (this.job !== job) return;
-    this.job = null;
     this.lastOutput = job.outputPath;
     // A success replaces the note of an earlier failure.
     void rm(path.join(this.options.recordRoot, "last-failure.json"), {
       force: true,
     }).catch(() => undefined);
+    // A queued export goes on with the clips; the job stays active so
+    // nothing else can start meanwhile.
+    if (job.queue) {
+      job.queue.items[0]!.state = "done";
+      job.queue.items[0]!.fraction = null;
+      job.queue.items[0]!.fileName = path.basename(job.outputPath);
+      const rendered = await this.runClips(job);
+      if (this.job !== job) return;
+      if (message === null && rendered !== "all")
+        message = queueMessage[rendered];
+    }
+    this.job = null;
     this.set({
       status: "completed",
       projectId: job.projectId,
       profile: job.profile,
       phase: null,
       fraction: null,
+      queue: job.queue ? structuredClone(job.queue.items) : null,
       result: {
         fileName: path.basename(job.outputPath),
         folderName: folderLabel(job.outputPath),
@@ -671,9 +825,70 @@ export class DesktopExports {
         audioCleaned:
           plan.format.audio !== null &&
           (job.audio.normalize || job.audio.denoise),
+        loudnessLufs:
+          plan.format.audio !== null && job.audio.normalize
+            ? (job.loudnessLufs ?? -16)
+            : null,
       },
       message,
     });
+  }
+
+  /** Publishes the running state with the current item's progress. */
+  private report(
+    job: Job,
+    phase: "rendering" | "verifying",
+    fraction: number,
+    itemIndex = 0,
+  ): void {
+    if (this.job !== job || this.view.status !== "running") return;
+    const item = job.queue?.items[itemIndex];
+    if (item) {
+      item.state = "running";
+      item.fraction = fraction;
+    }
+    this.set({
+      ...this.view,
+      phase,
+      fraction,
+      queue: job.queue ? structuredClone(job.queue.items) : null,
+    });
+  }
+
+  /**
+   * Renders the queue's clips one after another. A clip that fails does not
+   * stop the others; a cancel ends the clip and marks the rest cancelled.
+   */
+  private async runClips(job: Job): Promise<"all" | "some" | "cancelled"> {
+    const queue = job.queue!;
+    const clips = this.options.clips!;
+    let outcome: "all" | "some" | "cancelled" = "all";
+    for (const [index, clip] of queue.clips.entries()) {
+      const item = queue.items[index + 1]!;
+      if (job.controller.signal.aborted) {
+        for (const rest of queue.items.slice(index + 1))
+          rest.state = "cancelled";
+        return "cancelled";
+      }
+      this.report(job, "rendering", 0, index + 1);
+      try {
+        await clips.render(
+          job.projectId,
+          clip,
+          queue.options,
+          job.controller.signal,
+          (fraction) => this.report(job, "rendering", fraction, index + 1),
+        );
+        item.state = "done";
+        item.fileName = path.basename(clip.outputPath);
+      } catch {
+        item.state = job.controller.signal.aborted ? "cancelled" : "failed";
+        if (!job.controller.signal.aborted) outcome = "some";
+        else outcome = "cancelled";
+      }
+      item.fraction = null;
+    }
+    return outcome;
   }
 
   /** Delivery manifest: the exact render, its verification and the draft. */
@@ -718,6 +933,7 @@ export class DesktopExports {
     projectId: string,
     profile: ExportProfileChoice,
     error: unknown,
+    queueItems?: ExportQueueItem[],
   ): void {
     const message =
       error instanceof MediaError
@@ -727,12 +943,14 @@ export class DesktopExports {
             ? exportIssues.verification
             : error.code === "PROCESS_UNAVAILABLE"
               ? exportIssues.tools
-              : unsupportedSet.has(error.message) ||
-                  Object.values(exportIssues).includes(
-                    error.message as (typeof exportIssues)[keyof typeof exportIssues],
-                  )
-                ? error.message
-                : exportIssues.failed
+              : error.code === "SOURCE_MISSING"
+                ? exportIssues.sourceMissing
+                : unsupportedSet.has(error.message) ||
+                    Object.values(exportIssues).includes(
+                      error.message as (typeof exportIssues)[keyof typeof exportIssues],
+                    )
+                  ? error.message
+                  : exportIssues.failed
         : exportIssues.failed;
     // The technical reason stays private (never shown to the renderer), for
     // diagnosing a failure the user only sees as a plain message.
@@ -757,6 +975,18 @@ export class DesktopExports {
           ),
         )
         .catch(() => undefined);
+    // A queue whose video did not finish renders nothing after it.
+    const queue = queueItems
+      ? queueItems.map((item, index): ExportQueueItem => ({
+          ...item,
+          state:
+            index === 0 && message !== exportIssues.cancelled
+              ? "failed"
+              : "cancelled",
+          fraction: null,
+          fileName: null,
+        }))
+      : null;
     this.set({
       status: "failed",
       projectId,
@@ -765,6 +995,7 @@ export class DesktopExports {
       fraction: null,
       result: null,
       message,
+      queue,
     });
   }
 

@@ -2,6 +2,7 @@ import {
   viewSourceAt,
   viewTimelineAt,
 } from "../../../packages/domain/src/speed.ts";
+import { reachesBoundary } from "./playback-boundary.ts";
 import type {
   ProjectClipView,
   ProjectView,
@@ -119,7 +120,7 @@ export function setupPlayback(host: PlaybackHost): Playback {
   function stopAll(): void {
     for (const slot of slots) {
       slot.video.pause();
-      slot.video.hidden = true;
+      lower(slot.video);
     }
     if (watchdog) clearInterval(watchdog);
     watchdog = undefined;
@@ -147,8 +148,38 @@ export function setupPlayback(host: PlaybackHost): Playback {
       Math.max(clip.timelineStartUs, viewTimelineAt(clip, sourceUs)),
     );
     host.show(outputUs);
-    // The frame on screen is the clip's last one: move on after it.
-    if (sourceUs + frameUs > clip.sourceEndUs - frameUs / 2) void advance(run);
+    // Stop before the removed footage that follows the clip is presented.
+    if (reachesBoundary(sourceUs, clip, frameUs)) void advance(run);
+  }
+
+  /**
+   * Resolves once `video` has presented a frame, so what is revealed is
+   * never an unpainted element. Falls back after a moment: a stalled video
+   * must not hold playback.
+   */
+  function presented(video: HTMLVideoElement): Promise<void> {
+    return new Promise<void>((resolve) => {
+      const timer = setTimeout(done, 250);
+      function done(): void {
+        clearTimeout(timer);
+        video.dataset.presented = "true";
+        resolve();
+      }
+      video.requestVideoFrameCallback(done);
+    });
+  }
+
+  /** Puts a video on top; it is transparent until its first frame is painted. */
+  function raise(video: HTMLVideoElement): void {
+    delete video.dataset.presented;
+    video.style.zIndex = "1";
+    video.hidden = false;
+  }
+
+  function lower(video: HTMLVideoElement): void {
+    video.hidden = true;
+    video.style.zIndex = "";
+    delete video.dataset.presented;
   }
 
   function follow(run: number): void {
@@ -191,10 +222,15 @@ export function setupPlayback(host: PlaybackHost): Playback {
       return;
     }
     if (run !== token || !running) return;
-    standby.video.hidden = false;
-    current.video.hidden = true;
+    // The next clip goes on top of the paused last frame and replaces it
+    // only once it has painted a frame of its own: never a blank in between.
+    current.video.style.zIndex = "0";
+    raise(standby.video);
     active = 1 - active;
     follow(run);
+    await presented(standby.video);
+    if (run !== token || !running) return;
+    lower(current.video);
     if (nextIndex + 1 < clips.length)
       void load(current, nextIndex + 1, clips[nextIndex + 1]!.sourceStartUs);
   }
@@ -233,10 +269,13 @@ export function setupPlayback(host: PlaybackHost): Playback {
       return;
     }
     if (run !== token) return;
-    slot.video.hidden = false;
-    host.canvas.hidden = true;
+    // The still frame stays under the video until the video has painted.
+    raise(slot.video);
     outputUs = at;
     follow(run);
+    await presented(slot.video);
+    if (run !== token) return;
+    host.canvas.hidden = true;
     if (index + 1 < clips.length)
       void load(slots[1], index + 1, clips[index + 1]!.sourceStartUs);
     // Frame callbacks stop when a video stalls or ends; keep position honest.

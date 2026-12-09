@@ -17,6 +17,7 @@ const result: ExportResultView = {
   captionsFileName: null,
   captionsBurnedIn: false,
   audioCleaned: false,
+  loudnessLufs: null,
 };
 
 test("the Done card says length, size and folder in plain words", () => {

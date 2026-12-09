@@ -79,9 +79,14 @@ type Sample = {
 /** Reads the visible preview video's centre pixel as a colour name. */
 async function sample(page: Page): Promise<Sample> {
   return page.evaluate(() => {
+    // The picture a viewer sees: the topmost shown video that has painted a
+    // frame (a video that is still starting is transparent over the previous
+    // picture, so it is not what is on screen yet).
     const video = [
       ...document.querySelectorAll<HTMLVideoElement>(".preview-video"),
-    ].find((item) => !item.hidden);
+    ]
+      .filter((item) => !item.hidden && item.dataset.presented === "true")
+      .sort((a, b) => Number(b.style.zIndex) - Number(a.style.zIndex))[0];
     const play = document.getElementById("play")!;
     const seek = document.getElementById("seek") as HTMLInputElement;
     let colour = "none";

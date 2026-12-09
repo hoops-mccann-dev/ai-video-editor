@@ -1,7 +1,31 @@
 /** Renderer-visible export state. Paths stay in main; only the file name is shown. */
 
-export const exportProfiles = ["lossless_master", "smaller_mp4"] as const;
+import {
+  assertShortExportOptions,
+  type ShortExportOptions,
+} from "./short-clips-view.ts";
+
+/**
+ * The master is the default and the only lossless choice. The others are
+ * explicit lossy share copies: a generic smaller MP4 and the YouTube presets
+ * (1080p, 1440p, 4K H.264 with AAC at 48 kHz).
+ */
+export const exportProfiles = [
+  "lossless_master",
+  "smaller_mp4",
+  "youtube_1080p",
+  "youtube_1440p",
+  "youtube_4k",
+] as const;
 export type ExportProfileChoice = (typeof exportProfiles)[number];
+
+/**
+ * Loudness of the exported audio: as the project's Volume setting says
+ * (to -16 LUFS when it is on, untouched otherwise), or normalised to a fixed
+ * target for this export (-14 LUFS is YouTube's reference level).
+ */
+export const exportLoudness = ["project", "-16", "-14"] as const;
+export type ExportLoudnessChoice = (typeof exportLoudness)[number];
 
 export const exportIssues = Object.freeze({
   busy: "Another export is running. Wait for it or cancel it first.",
@@ -15,6 +39,14 @@ export const exportIssues = Object.freeze({
   tools: "FFmpeg is needed to export. Install FFmpeg and try again.",
   integrity:
     "The edit could not be checked, so nothing was exported. Reopen the project and try again.",
+  sourceMissing:
+    "A video file of this project is missing. Go to Home to find it again.",
+  noClips:
+    "There are no current clips to render. Find clips in Clips first, or turn clips off.",
+  queueIncomplete:
+    "The video was saved, but some clips could not be rendered. The others are saved.",
+  queueCancelled:
+    "The video was saved. The clips that were not finished were cancelled.",
 } as const);
 
 /** Fixed explanations for drafts the verified exporter refuses to convert. */
@@ -41,6 +73,8 @@ export const exportUnsupported = Object.freeze([
   "A music or sound file of this video is missing or was changed. Add it again in Magic Edit.",
 ] as const);
 
+export type { ShortExportOptions };
+
 const messageSet = new Set<string>([
   ...Object.values(exportIssues),
   ...exportUnsupported,
@@ -63,6 +97,29 @@ export interface ExportResultView {
   captionsBurnedIn: boolean;
   /** Audio was cleaned (noise reduction and/or loudness) before encoding. */
   audioCleaned: boolean;
+  /** The loudness the audio was normalised to, or null when it was not. */
+  loudnessLufs: -16 | -14 | null;
+}
+
+export const queueItemStates = [
+  "waiting",
+  "running",
+  "done",
+  "failed",
+  "cancelled",
+] as const;
+export type QueueItemState = (typeof queueItemStates)[number];
+
+/** One render of a queued export: the main video, then each clip. */
+export interface ExportQueueItem {
+  kind: "video" | "short";
+  /** "Video", or the clip's title. */
+  label: string;
+  state: QueueItemState;
+  /** Progress of this item while it runs. */
+  fraction: number | null;
+  /** The file name once the item is written, never a path. */
+  fileName: string | null;
 }
 
 export interface ExportView {
@@ -70,10 +127,12 @@ export interface ExportView {
   projectId: string | null;
   profile: ExportProfileChoice | null;
   phase: "rendering" | "verifying" | null;
-  /** Whole-export completion between 0 and 1 while running. */
+  /** Completion between 0 and 1 while running (of the current item in a queue). */
   fraction: number | null;
   result: ExportResultView | null;
   message: string | null;
+  /** The items of a queued export (video, then clips); null for a single export. */
+  queue: ExportQueueItem[] | null;
 }
 
 export interface ExportProjectRequest {
@@ -83,6 +142,12 @@ export interface ExportProjectRequest {
 
 export interface ExportStartRequest extends ExportProjectRequest {
   profile: ExportProfileChoice;
+  loudness: ExportLoudnessChoice;
+  /**
+   * Render the project's current clips after the video, with these clip
+   * options, into the folder the video is saved in; null for the video only.
+   */
+  shorts: ShortExportOptions | null;
 }
 
 const idPattern = /^[A-Za-z0-9][A-Za-z0-9._-]{1,127}$/u;
@@ -132,7 +197,13 @@ export function assertExportProjectRequest(
 export function assertExportStartRequest(
   value: unknown,
 ): asserts value is ExportStartRequest {
-  const request = exact(value, ["schema_version", "project_id", "profile"]);
+  const request = exact(value, [
+    "schema_version",
+    "project_id",
+    "profile",
+    "loudness",
+    "shorts",
+  ]);
   if (
     request.schema_version !== "1.0" ||
     typeof request.project_id !== "string" ||
@@ -140,6 +211,9 @@ export function assertExportStartRequest(
   )
     invalid();
   profile(request.profile);
+  if (!exportLoudness.includes(request.loudness as ExportLoudnessChoice))
+    invalid();
+  if (request.shorts !== null) assertShortExportOptions(request.shorts);
 }
 
 /** A file name only: no directory separators, control characters or drive. */
@@ -154,6 +228,42 @@ function fileName(value: unknown): void {
     invalid();
 }
 
+function assertQueue(queue: unknown, status: string): void {
+  if (!Array.isArray(queue) || queue.length < 2 || queue.length > 65) invalid();
+  let running = 0;
+  queue.forEach((raw, index) => {
+    const item = exact(raw, ["kind", "label", "state", "fraction", "fileName"]);
+    if (
+      item.kind !== (index === 0 ? "video" : "short") ||
+      typeof item.label !== "string" ||
+      !item.label.length ||
+      item.label.length > 120 ||
+      /[\u0000-\u001f\u007f]/u.test(item.label) ||
+      !queueItemStates.includes(item.state as QueueItemState)
+    )
+      invalid();
+    const active = item.state === "running";
+    if (active) running++;
+    if (
+      active !== (item.fraction !== null) ||
+      (item.fraction !== null &&
+        (typeof item.fraction !== "number" ||
+          !Number.isFinite(item.fraction) ||
+          item.fraction < 0 ||
+          item.fraction > 1))
+    )
+      invalid();
+    if (item.fileName !== null) fileName(item.fileName);
+    if ((item.state === "done") !== (item.fileName !== null)) invalid();
+  });
+  // An item runs only while the export runs, and one at a time.
+  if (
+    running > 1 ||
+    (running === 1 && status !== "running" && status !== "cancelling")
+  )
+    invalid();
+}
+
 export function assertExportView(value: unknown): asserts value is ExportView {
   const view = exact(value, [
     "status",
@@ -163,6 +273,7 @@ export function assertExportView(value: unknown): asserts value is ExportView {
     "fraction",
     "result",
     "message",
+    "queue",
   ]);
   if (
     !["idle", "running", "cancelling", "completed", "failed"].includes(
@@ -200,12 +311,14 @@ export function assertExportView(value: unknown): asserts value is ExportView {
     (view.status === "idle" &&
       (view.projectId !== null ||
         view.profile !== null ||
-        view.message !== null)) ||
+        view.message !== null ||
+        view.queue !== null)) ||
     (view.status !== "idle" &&
       (view.projectId === null || view.profile === null)) ||
     (view.status === "failed" && view.message === null)
   )
     invalid();
+  if (view.queue !== null) assertQueue(view.queue, view.status as string);
   if (view.result !== null) {
     const result = exact(view.result, [
       "fileName",
@@ -219,10 +332,14 @@ export function assertExportView(value: unknown): asserts value is ExportView {
       "captionsFileName",
       "captionsBurnedIn",
       "audioCleaned",
+      "loudnessLufs",
     ]);
     if (
       typeof result.captionsBurnedIn !== "boolean" ||
-      typeof result.audioCleaned !== "boolean"
+      typeof result.audioCleaned !== "boolean" ||
+      (result.loudnessLufs !== null &&
+        result.loudnessLufs !== -16 &&
+        result.loudnessLufs !== -14)
     )
       invalid();
     if (
@@ -260,5 +377,6 @@ export function idleExportView(): ExportView {
     fraction: null,
     result: null,
     message: null,
+    queue: null,
   };
 }

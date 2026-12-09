@@ -10,6 +10,14 @@ import {
   deliveryVideoArguments,
   selectDeliveryEncoder,
 } from "./delivery-encoder.ts";
+import {
+  isYoutubeProfile,
+  youtubeAudioBitrate,
+  youtubeAudioSampleRate,
+  youtubeFrameSize,
+  youtubeVideoArguments,
+  type YoutubeProfile,
+} from "./delivery-presets.ts";
 import { mixSoundLayers, type SoundMixLayer } from "./sound-mix.ts";
 import { fadeClipEdges, joinFadeFrames } from "./join-fade.ts";
 import { atempoChain } from "../../domain/src/speed.ts";
@@ -25,7 +33,7 @@ import { publishFileWithoutOverwrite } from "./files.ts";
  * hashes before it is published.
  */
 
-export type ExportProfile = "lossless_master" | "smaller_mp4";
+export type ExportProfile = "lossless_master" | "smaller_mp4" | YoutubeProfile;
 
 export interface ExportClip {
   sourceId: string;
@@ -754,7 +762,12 @@ export interface ExportRequest {
    */
   joinFadeMs?: number;
   /** Speech cleanup applied to the assembled audio before encoding. */
-  audioCleanup?: { normalize: boolean; denoise: boolean };
+  audioCleanup?: {
+    normalize: boolean;
+    denoise: boolean;
+    /** Integrated loudness target in LUFS when normalising; default -16. */
+    loudnessLufs?: -16 | -14;
+  };
   /**
    * Music and sound effects mixed into the assembled audio after the speech
    * cleanup (the caller has verified each file). The recording needs audio.
@@ -808,6 +821,7 @@ async function cleanAudio(options: {
   sampleCount: number;
   normalize: boolean;
   denoise: boolean;
+  loudnessLufs?: -16 | -14;
   signal?: AbortSignal;
 }): Promise<string> {
   const { audio } = options;
@@ -824,7 +838,7 @@ async function cleanAudio(options: {
   const filters: string[] = [];
   if (options.denoise) filters.push("afftdn=nr=12:nf=-50:tn=1");
   if (options.normalize) {
-    const target = "I=-16:TP=-1.5:LRA=11";
+    const target = `I=${options.loudnessLufs ?? -16}:TP=-1.5:LRA=11`;
     const measured = await runProcess({
       executable: options.ffmpeg,
       timeoutMs: audioPassTimeoutMs(options.sampleCount, audio.sampleRate),
@@ -907,7 +921,7 @@ export async function exportDraft(
   const extension = extname(outputPath).toLowerCase();
   if (
     (profile === "lossless_master" && extension !== ".mkv") ||
-    (profile === "smaller_mp4" && extension !== ".mp4")
+    (profile !== "lossless_master" && extension !== ".mp4")
   )
     throw new MediaError(
       "INVALID_INPUT",
@@ -1172,6 +1186,9 @@ export async function exportDraft(
           sampleCount: plan.sampleCount,
           normalize: cleanup.normalize,
           denoise: cleanup.denoise,
+          ...(cleanup.loudnessLufs !== undefined
+            ? { loudnessLufs: cleanup.loudnessLufs }
+            : {}),
           ...(signal ? { signal } : {}),
         });
       }
@@ -1190,7 +1207,7 @@ export async function exportDraft(
     }
 
     // 2. Canonical video frames streamed straight into the encoder.
-    const composition: ExportComposition | null =
+    const requested: ExportComposition | null =
       request.compose ??
       (request.overlayAss !== undefined
         ? {
@@ -1201,6 +1218,50 @@ export async function exportDraft(
             pixelFormat: video.pixelFormat,
           }
         : null);
+    // A YouTube preset delivers the preset's height in 4:2:0, converted once
+    // in the compositor (BT.709, limited range for RGB recordings) so the
+    // encoder only compresses; captions are drawn after the scaling.
+    const youtube = isYoutubeProfile(profile) ? profile : null;
+    let composition = requested;
+    if (youtube) {
+      const base: ExportComposition = requested ?? {
+        filter: "",
+        width: video.width,
+        height: video.height,
+        pixelFormat: video.pixelFormat,
+      };
+      const size = youtubeFrameSize(youtube, base);
+      const scale =
+        size.width !== base.width || size.height !== base.height
+          ? `scale=${size.width}:${size.height}:flags=lanczos`
+          : null;
+      composition = {
+        ...base,
+        after: [base.after, scale].filter(Boolean).join(","),
+        width: size.width,
+        height: size.height,
+        pixelFormat: "yuv420p",
+        // Tags a source leaves unset are filled with BT.709 limited range,
+        // which is what a player assumes for an HD picture anyway; tags the
+        // source states are kept. RGB recordings are converted to it.
+        color:
+          base.color ??
+          (video.pixelFormat.startsWith("yuv")
+            ? {
+                range: video.color.range ?? "tv",
+                space: video.color.space ?? "bt709",
+                primaries: video.color.primaries ?? "bt709",
+                transfer: video.color.transfer ?? "bt709",
+              }
+            : {
+                range: "tv",
+                space: "bt709",
+                primaries: "bt709",
+                transfer: "bt709",
+              }),
+      };
+      if (!composition.after) delete composition.after;
+    }
     const target = composition
       ? {
           width: composition.width,
@@ -1221,7 +1282,7 @@ export async function exportDraft(
           color: video.color,
         };
     const deliveryEncoder =
-      profile === "smaller_mp4"
+      profile !== "lossless_master"
         ? await selectDeliveryEncoder(executables.ffmpeg)
         : null;
     const encoderArgs = [
@@ -1281,15 +1342,32 @@ export async function exportDraft(
             "matroska",
           ]
         : [
-            ...deliveryVideoArguments(deliveryEncoder!, {
-              width: target.width,
-              height: target.height,
-              frameRate: video.frameRate,
-            }),
+            ...(youtube
+              ? youtubeVideoArguments(
+                  deliveryEncoder!,
+                  youtube,
+                  video.frameRate,
+                )
+              : deliveryVideoArguments(deliveryEncoder!, {
+                  width: target.width,
+                  height: target.height,
+                  frameRate: video.frameRate,
+                })),
             "-pix_fmt",
             "yuv420p",
             ...colorArgs(target.color),
-            ...(audio ? ["-c:a", "aac", "-b:a", "192k"] : []),
+            ...(audio
+              ? youtube
+                ? [
+                    "-c:a",
+                    "aac",
+                    "-b:a",
+                    youtubeAudioBitrate(audio.channels),
+                    "-ar",
+                    String(youtubeAudioSampleRate),
+                  ]
+                : ["-c:a", "aac", "-b:a", "192k"]
+              : []),
             "-movflags",
             "+faststart",
             "-f",
@@ -1565,7 +1643,8 @@ export async function exportDraft(
           (target.color.transfer !== undefined &&
             outVideo.color_transfer !== target.color.transfer))) ||
       (audio &&
-        (Number(outAudio!.sample_rate) !== audio.sampleRate ||
+        (Number(outAudio!.sample_rate) !==
+          (youtube ? youtubeAudioSampleRate : audio.sampleRate) ||
           Number(outAudio!.channels) !== audio.channels ||
           (profile === "lossless_master" &&
             outAudio!.codec_name !== pcmCodec(audio))))

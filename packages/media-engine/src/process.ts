@@ -8,6 +8,7 @@ export type MediaErrorCode =
   | "OUTPUT_LIMIT"
   | "INVALID_INPUT"
   | "UNSUPPORTED_PROFILE"
+  | "SOURCE_MISSING"
   | "FIDELITY_MISMATCH";
 
 export class MediaError extends Error {

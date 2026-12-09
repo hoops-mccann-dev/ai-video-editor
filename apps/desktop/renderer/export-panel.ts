@@ -1,14 +1,25 @@
 import type {
+  ExportLoudnessChoice,
   ExportProfileChoice,
   ExportView,
 } from "../../../packages/domain/src/export-view.ts";
 import type { ProjectView } from "../../../packages/domain/src/project-view.ts";
+import type {
+  ShortFormat,
+  ShortFraming,
+  ShortSpeed,
+} from "../../../packages/domain/src/short-clips.ts";
 
+const youtubeNote = (size: string) =>
+  `MP4 for YouTube: ${size}, H.264 High, AAC at 48 kHz. A lossy copy; your lossless master is untouched.`;
 const profileNotes: Record<ExportProfileChoice, string> = {
   lossless_master:
     "Matroska, FFV1 video and PCM audio. Nothing is lost; files are large.",
   smaller_mp4:
     "Compressed H.264/AAC copy for sharing. Your lossless master is untouched.",
+  youtube_1080p: youtubeNote("1920 × 1080"),
+  youtube_1440p: youtubeNote("2560 × 1440"),
+  youtube_4k: youtubeNote("3840 × 2160"),
 };
 
 function size(bytes: number): string {
@@ -47,6 +58,9 @@ export function setupExportPanel(options: {
   const progress = element<HTMLProgressElement>("export-progress");
   const phase = element("export-phase");
   const cancelButton = element<HTMLButtonElement>("export-cancel");
+  const loudness = element<HTMLSelectElement>("export-loudness");
+  const withClips = element<HTMLInputElement>("export-with-clips");
+  const queueList = element("export-queue");
   const done = element("export-done");
   const result = element("export-result");
   const errorText = element("export-error");
@@ -57,6 +71,18 @@ export function setupExportPanel(options: {
   let localError: string | null = null;
   let timer: ReturnType<typeof setTimeout> | undefined;
   let viewProject: string | undefined;
+
+  /** The options currently chosen in the Clips step. */
+  const clipOptions = () => ({
+    format: element<HTMLSelectElement>("shorts-format").value as ShortFormat,
+    framing: element<HTMLSelectElement>("shorts-framing").value as ShortFraming,
+    position: Number(element<HTMLInputElement>("shorts-position").value) / 100,
+    captions: element<HTMLInputElement>("shorts-captions").checked,
+    title: element<HTMLInputElement>("shorts-title").checked,
+    speed: Number(
+      element<HTMLSelectElement>("shorts-speed").value,
+    ) as ShortSpeed,
+  });
 
   const request = () => ({
     schema_version: "1.0" as const,
@@ -87,6 +113,31 @@ export function setupExportPanel(options: {
     startButton.hidden = active || state === "completed";
     startButton.disabled = pending;
     profileSelect.disabled = pending;
+    loudness.disabled = pending;
+    withClips.disabled = pending;
+    // The queue's rows: the video, then each clip, with where each stands.
+    queueList.hidden = !active || !view?.queue;
+    queueList.replaceChildren();
+    if (active && view?.queue)
+      for (const item of view.queue) {
+        const row = document.createElement("li"),
+          label = document.createElement("span"),
+          status = document.createElement("span");
+        row.dataset.state = item.state;
+        label.textContent = item.label;
+        status.textContent =
+          item.state === "running" && item.fraction !== null
+            ? `${Math.round(item.fraction * 100)}%`
+            : {
+                waiting: "Waiting",
+                running: "",
+                done: "Done",
+                failed: "Failed",
+                cancelled: "Cancelled",
+              }[item.state];
+        row.append(label, status);
+        queueList.append(row);
+      }
     for (const card of cards) {
       card.setAttribute(
         "aria-checked",
@@ -107,7 +158,11 @@ export function setupExportPanel(options: {
       const exported = view.result;
       result.textContent = `${exported.fileName} · ${clock(exported.durationUs)} · ${size(exported.outputBytes)}${
         exported.profile === "lossless_master" ? " · verified lossless" : ""
-      }${exported.audioCleaned ? " · audio cleaned" : ""}${exported.captionsBurnedIn ? " · captions burned in" : ""}${exported.captionsFileName ? ` · captions in ${exported.captionsFileName}` : ""}`;
+      }${exported.loudnessLufs !== null ? ` · ${exported.loudnessLufs} LUFS` : exported.audioCleaned ? " · audio cleaned" : ""}${
+        view.queue
+          ? ` · ${view.queue.filter((item) => item.kind === "short" && item.state === "done").length} of ${view.queue.length - 1} clips saved`
+          : ""
+      }${exported.captionsBurnedIn ? " · captions burned in" : ""}${exported.captionsFileName ? ` · captions in ${exported.captionsFileName}` : ""}`;
     }
     const message =
       localError ??
@@ -169,6 +224,9 @@ export function setupExportPanel(options: {
         window.desktop.startExport({
           ...request(),
           profile: profileSelect.value as ExportProfileChoice,
+          loudness: loudness.value as ExportLoudnessChoice,
+          // The clips are made with the options chosen in Clips.
+          shorts: withClips.checked ? clipOptions() : null,
         }),
       ),
   );

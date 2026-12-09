@@ -669,6 +669,31 @@ class DesktopIpcContractTests(unittest.TestCase):
         self.invalid({'channel': 'projects:delete', 'payload': {'id': project_id},
                       'response': {'ok': True, 'value': view}})
 
+    def test_project_relink_channels_carry_names_and_ids_only(self):
+        project_id = '11111111-1111-4111-8111-111111111111'
+        source_id = '22222222-2222-4222-8222-222222222222'
+        issue = {'id': project_id, 'name': 'Tutorial',
+                 'sources': [{'id': source_id, 'name': 'part-1.mp4', 'state': 'missing', 'sizeBytes': 1234}]}
+        for items in [[], [issue]]:
+            self.valid({'channel': 'projects:source-issues', 'response': {'ok': True, 'value': items}})
+        self.valid({'channel': 'projects:source-issues', 'response': {'ok': False, 'message': 'x'}})
+        for bad in [{**issue, 'path': '/private/part-1.mp4'}, {**issue, 'sources': []},
+                    {**issue, 'sources': [{**issue['sources'][0], 'state': 'ok'}]},
+                    {**issue, 'sources': [{**issue['sources'][0], 'name': '/private/part-1.mp4'}]},
+                    {**issue, 'sources': [{**issue['sources'][0], 'path': '/private/part-1.mp4'}]}]:
+            self.invalid({'channel': 'projects:source-issues', 'response': {'ok': True, 'value': [bad]}})
+        for result in ['relinked', 'cancelled']:
+            self.valid({'channel': 'projects:relink', 'payload': {'id': project_id, 'sourceId': source_id},
+                        'response': {'ok': True, 'value': result}})
+        self.valid({'channel': 'projects:relink', 'payload': {'id': project_id, 'sourceId': source_id},
+                    'response': {'ok': False, 'message': 'That file is not the video this project was made from.'}})
+        for payload in [{'id': project_id}, {'id': project_id, 'sourceId': '/private/part-1.mp4'},
+                        {'id': project_id, 'sourceId': source_id, 'path': '/private/part-1.mp4'}, None]:
+            self.invalid({'channel': 'projects:relink', 'payload': payload,
+                          'response': {'ok': True, 'value': 'relinked'}})
+        self.invalid({'channel': 'projects:relink', 'payload': {'id': project_id, 'sourceId': source_id},
+                      'response': {'ok': True, 'value': 'found'}})
+
     def test_project_close_and_codex_conversation_channels_are_explicit(self):
         project_id = '11111111-1111-4111-8111-111111111111'
         self.valid({
@@ -849,12 +874,32 @@ class DesktopIpcContractTests(unittest.TestCase):
         self.valid(running)
         running['response']['value']['fraction'] = 1.5
         self.invalid(running)
-        self.valid({'channel': 'export:start',
-                    'payload': {'schema_version': '1.0', 'project_id': 'project-1', 'profile': 'smaller_mp4'},
+        start = {'schema_version': '1.0', 'project_id': 'project-1', 'profile': 'smaller_mp4',
+                 'loudness': 'project', 'shorts': None}
+        self.valid({'channel': 'export:start', 'payload': start,
                     'response': {'ok': True, 'value': running['response']['value'] | {'fraction': 0.0}}})
-        self.invalid({'channel': 'export:start',
-                      'payload': {'schema_version': '1.0', 'project_id': 'project-1', 'profile': 'prores'},
-                      'response': {'ok': True, 'value': example['response']['value']}})
+        for profile in ['lossless_master', 'youtube_1080p', 'youtube_1440p', 'youtube_4k']:
+            for loudness in ['project', '-16', '-14']:
+                self.valid({'channel': 'export:start', 'payload': start | {'profile': profile, 'loudness': loudness},
+                            'response': {'ok': True, 'value': running['response']['value'] | {'fraction': 0.0}}})
+        clips = {'format': 'vertical', 'framing': 'fit', 'position': 0.5, 'captions': True, 'title': False, 'speed': 1}
+        queued = deepcopy(running['response']['value'])
+        queued.update(profile='youtube_1080p', fraction=0.5, queue=[
+            {'kind': 'video', 'label': 'Video', 'state': 'done', 'fraction': None, 'fileName': 'Talk YouTube 1080p.mp4'},
+            {'kind': 'short', 'label': 'A clip', 'state': 'running', 'fraction': 0.5, 'fileName': None},
+            {'kind': 'short', 'label': 'Another', 'state': 'waiting', 'fraction': None, 'fileName': None}])
+        self.valid({'channel': 'export:start', 'payload': start | {'shorts': clips},
+                    'response': {'ok': True, 'value': queued}})
+        for bad in [start | {'profile': 'prores'}, start | {'loudness': '-23'}, start | {'shorts': True},
+                    start | {'shorts': clips | {'speed': 3}}, start | {'shorts': clips | {'path': '/tmp'}},
+                    {key: value for key, value in start.items() if key != 'loudness'},
+                    start | {'path': '/tmp/out.mp4'}]:
+            self.invalid({'channel': 'export:start', 'payload': bad,
+                          'response': {'ok': True, 'value': example['response']['value']}})
+        leaked = deepcopy(queued)
+        leaked['queue'][0]['fileName'] = '/tmp/Talk.mp4'
+        self.invalid({'channel': 'export:get', 'payload': {'schema_version': '1.0', 'project_id': 'project-1'},
+                      'response': {'ok': True, 'value': leaked}})
         self.invalid({'channel': 'export:start',
                       'payload': {'schema_version': '1.0', 'project_id': 'project-1',
                                   'profile': 'lossless_master', 'path': '/tmp/out.mkv'},

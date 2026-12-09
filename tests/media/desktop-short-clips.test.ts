@@ -256,3 +256,49 @@ test("saved clips are listed without paths, shown on request and forgotten witho
     await f.cleanup();
   }
 });
+
+test("an export queue gets the current clips with free names in the chosen folder", async () => {
+  const f = await fixture();
+  const options = {
+    format: "vertical",
+    framing: "fit",
+    position: 0.5,
+    captions: false,
+    title: false,
+    speed: 1,
+  } as const;
+  try {
+    // No clips found yet: nothing to queue (the queue reports "no clips").
+    await assert.rejects(
+      () => f.shorts.queueTargets(project, f.root, options),
+      (error: unknown) => error instanceof ShortClipError,
+    );
+    const found = await f.shorts.find(project);
+    assert.ok(found.candidates.length >= 2);
+    const [first, second] = found.candidates;
+    await f.shorts.discard(project, second!.id);
+    const queued = await f.shorts.queueTargets(project, f.root, options);
+    assert.ok(queued.every((clip) => clip.id !== second!.id));
+    assert.equal(queued[0]!.id, first!.id);
+    assert.equal(
+      queued.length,
+      found.candidates.length - 1,
+      "discarded clips are left out",
+    );
+    // A file with the clip's name is never overwritten: the next name is used.
+    const taken = queued[0]!.outputPath;
+    await writeFile(taken, "x");
+    const again = await f.shorts.queueTargets(project, f.root, options);
+    assert.notEqual(again[0]!.outputPath, taken);
+    assert.match(again[0]!.outputPath, / \(2\)\.mp4$/u);
+    // Names are unique within the queue, in the folder asked for.
+    assert.equal(
+      new Set(again.map((clip) => clip.outputPath)).size,
+      again.length,
+    );
+    assert.ok(again.every((clip) => clip.outputPath.startsWith(f.root)));
+    assert.equal(f.shorts.busy(), false);
+  } finally {
+    await f.cleanup();
+  }
+});

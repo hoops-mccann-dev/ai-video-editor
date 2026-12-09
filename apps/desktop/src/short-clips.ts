@@ -172,6 +172,8 @@ export class DesktopShortClips {
   private readonly options: ShortClipsOptions;
   private job: (ShortJobView & { projectId: string }) | null = null;
   private controller: AbortController | null = null;
+  /** Clips an export queue is rendering right now. */
+  private queued = 0;
   /** What Claude's last clip-picking run did, for the view's message. */
   private pickState: {
     projectId: string;
@@ -211,8 +213,9 @@ export class DesktopShortClips {
 
   busy(projectId?: string): boolean {
     return (
-      this.job?.status === "running" &&
-      (!projectId || this.job.projectId === projectId)
+      this.queued > 0 ||
+      (this.job?.status === "running" &&
+        (!projectId || this.job.projectId === projectId))
     );
   }
 
@@ -761,6 +764,79 @@ export class DesktopShortClips {
       if (entry.clipId === clipId && (await exists(entry.outputPath)))
         return entry.outputPath;
     return null;
+  }
+
+  /**
+   * For an export queue: the project's current clips (not discarded) with
+   * the file each would be written to in `folder`, named for its title.
+   * Throws when the clips are missing or no longer match the draft.
+   */
+  async queueTargets(
+    projectId: string,
+    folder: string,
+    options: ShortExportOptions,
+  ): Promise<{ id: string; title: string; outputPath: string }[]> {
+    const { stored } = await this.current(projectId);
+    const candidates = stored.candidates.filter(
+      (item) => !stored.discarded.includes(item.id),
+    );
+    if (candidates.length === 0) throw new ShortClipError(shortIssues.noClips);
+    for (const candidate of candidates)
+      await this.checkSpeed(projectId, candidate, options.speed);
+    const used = new Set<string>();
+    const targets: { id: string; title: string; outputPath: string }[] = [];
+    for (const candidate of candidates) {
+      const base = safeName(candidate.title);
+      let name = `${base}.mp4`;
+      for (
+        let n = 2;
+        used.has(name) || (await exists(path.join(folder, name)));
+        n++
+      )
+        name = `${base} (${n}).mp4`;
+      used.add(name);
+      targets.push({
+        id: candidate.id,
+        title: candidate.title,
+        outputPath: path.join(folder, name),
+      });
+    }
+    return targets;
+  }
+
+  /** Renders one queued clip and lists it with the project's saved clips. */
+  async renderQueued(
+    projectId: string,
+    clip: { id: string; outputPath: string },
+    options: ShortExportOptions,
+    signal: AbortSignal,
+    onProgress: (fraction: number) => void,
+  ): Promise<void> {
+    const { stored, words } = await this.current(projectId);
+    const candidate = stored.candidates.find((item) => item.id === clip.id);
+    if (!candidate) throw new ShortClipError(shortIssues.unknown);
+    this.queued++;
+    try {
+      await this.renderClip({
+        projectId,
+        candidate,
+        words,
+        options,
+        outputPath: clip.outputPath,
+        signal,
+        onProgress,
+      });
+    } finally {
+      this.queued--;
+    }
+    await this.remember(projectId, candidate, options, clip.outputPath).catch(
+      () => undefined,
+    );
+  }
+
+  /** True while a clip of an export queue is being rendered. */
+  queuedBusy(): boolean {
+    return this.queued > 0;
   }
 
   /** Shows a saved clip in the file manager. */
