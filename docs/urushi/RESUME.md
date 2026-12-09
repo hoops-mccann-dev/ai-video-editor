@@ -5,7 +5,7 @@
 - **Branch:** `main` at the latest commit (not pushed). Merged tonight: Test 5 seconds take (`7ccba38`), separate microphone and computer sound in the edit and export with ducking and a level slider (`407080a`), D1 spec (`d166201`). Focused host tests and type check green after each merge; full `npm run check` last green on `813ac8f`.
 - **Guest evidence 2026-12-09 (Claude Code 2.1.302, signed in):** recording, short-clips, playback pass; signed-in `claude-connection` passes (real edit, shared Undo, Stop, restart); `one-click-edit` passes (4 real Claude changes, 89 s).
 - **Windows installer:** built with the engine (0.0.1, 261 MB, SHA-256 70b4f8ba...cd3031); Wine smoke stopped for the game hold.
-- **Running:** D1 creator profile worker (no UI). The container is stopped; game hold until the night window ends.
+- **D1 backend merged (`a4f4232`):** profile store, IPC, Edit my video preset, Claude and API turn text; Settings UI pending a preview. The container is stopped; game hold until the night window ends.
 - **Next, guest (when free and nobody waits):** Wine smoke; native recording (Test 5 seconds step) and `stem-audio`; screenshot of the dialog against `record-check.png`.
 - **Not built yet:** Mark button and timeline markers (preview requested, last in line), D1 Settings section (needs a preview), D2 plan step, D3 template, preview playback of the stem mix.
 
