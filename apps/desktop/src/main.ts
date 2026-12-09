@@ -66,6 +66,7 @@ import type { DraftEditIntent } from "../../../packages/domain/src/draft-transac
 import { PreferencesStore } from "./preferences.ts";
 import { CreatorProfileStore } from "./creator-profile.ts";
 import { ProjectPlanStore } from "./project-plan.ts";
+import { DesktopPlanAssistant } from "./plan-assistant.ts";
 import { DesktopTranscriptionManager } from "./transcription.ts";
 import { ProjectStore } from "../../../packages/project-store/src/store.ts";
 import {
@@ -83,6 +84,7 @@ import {
   type CameraCatalog,
   type LayoutPlanner,
   appActionToolNames,
+  planToolNames,
   type CodexVideoEditToolName,
   type ZoomTargeter,
 } from "../../../packages/codex-tools/src/service.ts";
@@ -927,6 +929,27 @@ async function start(): Promise<void> {
     }),
   );
   const markersForTool = (ids: string[]) => recordingExtras.markersFor(ids);
+  // Claude's plan tools: the plan store plus the project's takes. The plan is
+  // project data beside the draft, so these never reach the transaction engine.
+  const planAssistant = new DesktopPlanAssistant(
+    projectPlans,
+    async (projectId) => {
+      const { project } = await drafts.snapshotWithProject(projectId);
+      const sources =
+        project.schema_version === "1.1" ? project.sources : [project.source];
+      const markers = await markersForTool(
+        sources.map((source) => source.source_id),
+      ).catch(() => []);
+      return sources.map((source, index) => ({
+        source_id: source.source_id,
+        name: `recording ${index + 1}`,
+        duration_us: source.duration_us,
+        markers: markers
+          .filter((marker) => marker.sourceId === source.source_id)
+          .map((marker) => ({ time_us: marker.timeUs, note: marker.note })),
+      }));
+    },
+  );
   // A recording's separate microphone and computer sound files, once their
   // size and hash match what was recorded; null when it has none.
   const stemFiles = async (sourceId: string) => {
@@ -2575,6 +2598,9 @@ async function start(): Promise<void> {
     // A full edit runs on its own; it does not start other edits.
     if (run && typeof name === "string" && appActionToolNames.has(name))
       throw new CodexVideoEditToolError("tool_not_available");
+    // A full edit runs on the timeline alone; the plan is not its business.
+    if (run && typeof name === "string" && planToolNames.has(name))
+      throw new CodexVideoEditToolError("tool_not_available");
     // Choosing clips only reads, looks and proposes; it never edits.
     if (
       claude?.runKind(projectId) === "shorts_pick" &&
@@ -2615,6 +2641,7 @@ async function start(): Promise<void> {
           layoutPlanner,
           appActionsFor("claude"),
           markersForTool,
+          planAssistant,
         ).invoke(name, input),
       drafts,
       notify: publishDraftNotice,
@@ -2655,8 +2682,11 @@ async function start(): Promise<void> {
   claude = new DesktopClaude(userData, {
     platform: process.platform,
     env: process.env,
-    prepareWorkspace: (projectId, directory) =>
-      refreshClaudeWorkspace(projectId, directory, true),
+    prepareWorkspace: (projectId, directory) => {
+      // A new turn has read nothing of the plan yet.
+      planAssistant.beginTurn(projectId);
+      return refreshClaudeWorkspace(projectId, directory, true);
+    },
     assetPolicy: async () =>
       effectiveAssetPolicy(
         await new PreferencesStore(

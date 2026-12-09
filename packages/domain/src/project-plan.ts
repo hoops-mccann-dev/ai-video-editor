@@ -1033,6 +1033,11 @@ export type ShotCoverageState = "covered" | "proposed" | "missing";
 export interface ShotCoverage {
   shot_id: string;
   state: ShotCoverageState;
+  /**
+   * False for a pickup with no linked take: pickups do not count until used
+   * (D3), so it stays out of every total below.
+   */
+  counted: boolean;
   links: (PlanLinkTarget & { state: TakeState; status: LinkStatus })[];
 }
 
@@ -1083,23 +1088,29 @@ export function planCoverage(
       : usable.length > 0
         ? "proposed"
         : "missing";
-    return { shot_id: shot.id, state, links };
+    return {
+      shot_id: shot.id,
+      state,
+      counted: !(shot.pickup && shot.takes.length === 0),
+      links,
+    };
   });
+  const counted = shots.filter((shot) => shot.counted);
   const count = (state: ShotCoverageState) =>
-    shots.filter((shot) => shot.state === state).length;
+    counted.filter((shot) => shot.state === state).length;
   const must = new Set(
     plan.shots.filter((s) => s.priority === "must").map((s) => s.id),
   );
   return {
     shots,
-    total: shots.length,
+    total: counted.length,
     covered: count("covered"),
     proposed: count("proposed"),
     missing: count("missing"),
-    missing_must: shots.filter(
+    missing_must: counted.filter(
       (shot) => shot.state === "missing" && must.has(shot.shot_id),
     ).length,
-    ready_to_edit: shots.every(
+    ready_to_edit: counted.every(
       (shot) => !must.has(shot.shot_id) || shot.state === "covered",
     ),
   };

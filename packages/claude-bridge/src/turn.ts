@@ -54,6 +54,14 @@ const activityLabels: Record<string, { label: string; mutating: boolean }> = {
     label: "Finding where things happen on screen",
     mutating: false,
   },
+  // The plan is project data beside the draft: these never change the timeline.
+  plan_get: { label: "Reading the plan", mutating: false },
+  plan_set_text: { label: "Writing the plan", mutating: false },
+  plan_note: { label: "Adding a research note", mutating: false },
+  plan_shot_set: { label: "Updating the shot list", mutating: false },
+  plan_shot_remove: { label: "Removing a shot", mutating: false },
+  plan_shot_move: { label: "Reordering the shot list", mutating: false },
+  plan_link_take: { label: "Suggesting a take for a shot", mutating: false },
   timeline_undo: { label: "Undoing the last edit", mutating: true },
 };
 

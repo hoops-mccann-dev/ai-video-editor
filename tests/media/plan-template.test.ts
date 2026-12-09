@@ -126,6 +126,9 @@ test("loading into an empty plan fills shots, checklist, outline and the record"
   const coverage = planCoverage(plan, []);
   assert.equal(coverage.missing_must, 22);
   assert.equal(coverage.ready_to_edit, false);
+  // The 7 unused pickups do not count until they are linked.
+  assert.equal(coverage.total, 28);
+  assert.equal(coverage.missing, 28);
 });
 
 test("loading into a plan with content only appends the missing ids", () => {

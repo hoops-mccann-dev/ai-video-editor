@@ -221,7 +221,7 @@ test("turn arguments disable built-in tools, settings and prompts", () => {
   assert.equal(value("--session-id"), "11111111-2222-4333-8444-555555555555");
   assert.equal(value("--effort"), "high");
   assert.ok(!args.includes("--resume"));
-  assert.equal(claudeEditorTools.length, 33);
+  assert.equal(claudeEditorTools.length, 40);
   for (const name of [
     "zoom_set",
     "zoom_remove",
@@ -238,6 +238,13 @@ test("turn arguments disable built-in tools, settings and prompts", () => {
     "layout_set",
     "layout_remove",
     "layout_plan",
+    "plan_get",
+    "plan_set_text",
+    "plan_note",
+    "plan_shot_set",
+    "plan_shot_remove",
+    "plan_shot_move",
+    "plan_link_take",
   ])
     assert.ok(claudeEditorTools.includes(`mcp__ai_video_editor__${name}`));
   for (const name of claudeEditorTools)

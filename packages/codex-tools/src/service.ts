@@ -56,6 +56,15 @@ import {
   type SoundLayer,
 } from "../../domain/src/sounds.ts";
 
+import {
+  describePlanCoverage,
+  planCoverage,
+  planTextFields,
+  type PlanChange,
+  type PlanShotFields,
+  type ProjectPlan,
+} from "../../domain/src/project-plan.ts";
+
 export const codexVideoEditToolNames = [
   "project.get_summary",
   "timeline.get_summary",
@@ -97,7 +106,22 @@ export const claudeOnlyToolNames = [
   "layout.remove",
   "layout.plan",
   "app.start_edit_my_video",
+  "plan.get",
+  "plan.set_text",
+  "plan.note",
+  "plan.shot_set",
+  "plan.shot_remove",
+  "plan.shot_move",
+  "plan.link_take",
 ] as const;
+
+/**
+ * The plan tools (docs/urushi/D2-PLAN-STEP.md). They read and write the
+ * project plan only; none of them touches the draft or its Undo history.
+ */
+export const planToolNames: ReadonlySet<string> = new Set(
+  claudeOnlyToolNames.filter((name) => name.startsWith("plan.")),
+);
 
 /**
  * The app actions a chat may take (the same code the buttons run). Export
@@ -196,6 +220,34 @@ export interface ShortsProposer {
       reasons: string[];
     }[],
   ): Promise<{ accepted: number; rejected: string[] }>;
+}
+
+/** A take of the project, as the plan assistant sees it. */
+export interface PlanAssistantTake {
+  source_id: string;
+  /** "recording 1", as the Claude workspace names it. */
+  name: string;
+  duration_us: number;
+  markers: { time_us: number; note: string | null }[];
+}
+
+/**
+ * Main's door to the project plan for the assistant: the plan store plus the
+ * project's takes. `view` is a plain read; `shown` records that the assistant
+ * was given the plan this turn (main refuses to overwrite non-empty text the
+ * assistant has not seen). `update` is one plan revision; it refuses a stale
+ * base revision and throws one plain sentence. It never touches the draft.
+ */
+export interface PlanAssistant {
+  view(
+    projectId: string,
+  ): Promise<{ plan: ProjectPlan; takes: PlanAssistantTake[] }>;
+  shown(projectId: string, revision: number): void;
+  update(
+    projectId: string,
+    baseRevision: number,
+    change: PlanChange,
+  ): Promise<ProjectPlan>;
 }
 
 /** What an app action did, in plain words the assistant relays to the user. */
@@ -331,6 +383,7 @@ export type CodexVideoEditToolErrorCode =
   | "sound_rejected"
   | "component_rejected"
   | "layout_rejected"
+  | "plan_rejected"
   | "frame_unavailable"
   | "service_unavailable";
 
@@ -357,6 +410,7 @@ const messages: Record<CodexVideoEditToolErrorCode, string> = {
   sound_rejected: "The sound could not be used.",
   component_rejected: "The graphic component could not be used.",
   layout_rejected: "The layout could not be used.",
+  plan_rejected: "The plan could not be changed.",
   service_unavailable:
     "The editing service is unavailable. Reopen the project and try again.",
 };
@@ -390,7 +444,8 @@ export class CodexVideoEditToolError extends Error {
             (code === "composition_rejected" ||
                 code === "sound_rejected" ||
                 code === "component_rejected" ||
-                code === "layout_rejected") &&
+                code === "layout_rejected" ||
+                code === "plan_rejected") &&
               graphicReason !== undefined
             ? `${messages[code]} ${graphicReason.replace(/[\u0000-\u001f\u007f]/gu, " ").slice(0, 400)}`
             : messages[code],
@@ -730,6 +785,7 @@ export class CodexVideoEditToolService {
   private readonly layoutPlanner: LayoutPlanner | undefined;
   private readonly appActions: AppActions | undefined;
   private readonly markerReader: MarkerReader | undefined;
+  private readonly planAssistant: PlanAssistant | undefined;
 
   constructor(
     activeProjectId: string,
@@ -746,6 +802,7 @@ export class CodexVideoEditToolService {
     layoutPlanner?: LayoutPlanner,
     appActions?: AppActions,
     markerReader?: MarkerReader,
+    planAssistant?: PlanAssistant,
   ) {
     if (!idPattern.test(activeProjectId)) reject("invalid_request");
     this.activeProjectId = activeProjectId;
@@ -762,6 +819,7 @@ export class CodexVideoEditToolService {
     this.layoutPlanner = layoutPlanner;
     this.appActions = appActions;
     this.markerReader = markerReader;
+    this.planAssistant = planAssistant;
   }
 
   private applier():
@@ -846,6 +904,20 @@ export class CodexVideoEditToolService {
           return await this.removeLayout(input);
         case "layout.plan":
           return await this.planLayout(input);
+        case "plan.get":
+          return await this.getPlan(input);
+        case "plan.set_text":
+          return await this.setPlanText(input);
+        case "plan.note":
+          return await this.setPlanNote(input);
+        case "plan.shot_set":
+          return await this.setPlanShot(input);
+        case "plan.shot_remove":
+          return await this.removePlanShot(input);
+        case "plan.shot_move":
+          return await this.movePlanShot(input);
+        case "plan.link_take":
+          return await this.linkPlanTake(input);
         case "app.start_magic_edit":
           return await this.startMagicEdit(input);
         case "app.start_edit_my_video":
@@ -2227,6 +2299,340 @@ export class CodexVideoEditToolService {
           ? `${plan.changes.length} layout ${plan.changes.length === 1 ? "change" : "changes"} proposed from ${plan.activity_places} places where the screen changes. Apply the ones you agree with using layout.set at at_us; adjust the rest. The screen alone is the arrangement before the first change.`
           : "Nothing to propose: the edit has too little speech to arrange the camera around.",
     };
+  }
+
+  private planRequest(
+    input: unknown,
+    optional: readonly string[] = [],
+    required: readonly string[] = [],
+  ): Record<string, unknown> & { project_id: string; base_revision: number } {
+    const request = exact(
+      input,
+      ["schema_version", "project_id", "base_revision", ...required],
+      optional,
+    );
+    if (request.schema_version !== "1.0") reject("invalid_request");
+    assertActiveProject(request, this.activeProjectId);
+    integer(request.base_revision, 0);
+    if (!this.planAssistant) reject("tool_not_available");
+    return request as Record<string, unknown> & {
+      project_id: string;
+      base_revision: number;
+    };
+  }
+
+  private planRefused(reason: string): never {
+    throw new CodexVideoEditToolError("plan_rejected", undefined, reason);
+  }
+
+  /**
+   * One plan revision: the base revision is checked here (so the refusal can
+   * name the current one) and again by the store, which writes it. Nothing
+   * here reads or changes the draft.
+   */
+  private async changePlan(
+    baseRevision: number,
+    build: (view: {
+      plan: ProjectPlan;
+      takes: PlanAssistantTake[];
+    }) => PlanChange,
+    extra: (before: ProjectPlan, after: ProjectPlan) => object = () => ({}),
+  ): Promise<unknown> {
+    const assistant = this.planAssistant!;
+    const view = await assistant.view(this.activeProjectId);
+    if (view.plan.revision !== baseRevision)
+      this.planRefused(
+        `The plan changed and is now at revision ${view.plan.revision}. Call plan.get and try again.`,
+      );
+    const change = build(view);
+    let next: ProjectPlan;
+    try {
+      next = await assistant.update(this.activeProjectId, baseRevision, change);
+    } catch (error) {
+      this.planRefused(
+        error instanceof Error && error.message
+          ? error.message
+          : "The plan could not be saved.",
+      );
+    }
+    const coverage = planCoverage(
+      next,
+      view.takes.map((take) => ({
+        id: take.source_id,
+        duration_us: take.duration_us,
+      })),
+    );
+    return {
+      schema_version: "1.0",
+      project_id: this.activeProjectId,
+      revision: next.revision,
+      ...extra(view.plan, next),
+      coverage: describePlanCoverage(coverage) || "No shots yet.",
+    };
+  }
+
+  /** Reads the plan with its coverage and the project's takes. Read-only. */
+  private async getPlan(input: unknown): Promise<unknown> {
+    const request = exact(input, ["schema_version", "project_id"]);
+    if (request.schema_version !== "1.0") reject("invalid_request");
+    assertActiveProject(request, this.activeProjectId);
+    if (!this.planAssistant) reject("tool_not_available");
+    const { plan, takes } = await this.planAssistant.view(this.activeProjectId);
+    this.planAssistant.shown(this.activeProjectId, plan.revision);
+    const coverage = planCoverage(
+      plan,
+      takes.map((take) => ({
+        id: take.source_id,
+        duration_us: take.duration_us,
+      })),
+    );
+    return {
+      schema_version: "1.0",
+      project_id: this.activeProjectId,
+      revision: plan.revision,
+      template: plan.template,
+      idea: plan.idea,
+      research: plan.research,
+      script: plan.script,
+      recording_notes: plan.recording_plan.notes,
+      checklist: plan.recording_plan.checklist,
+      shots: plan.shots.map((shot) => {
+        const entry = coverage.shots.find((item) => item.shot_id === shot.id);
+        return {
+          ...shot,
+          coverage: entry?.state ?? "missing",
+          counted: entry?.counted ?? true,
+        };
+      }),
+      coverage: {
+        total: coverage.total,
+        covered: coverage.covered,
+        proposed: coverage.proposed,
+        missing: coverage.missing,
+        missing_must: coverage.missing_must,
+        ready_to_edit: coverage.ready_to_edit,
+        text: describePlanCoverage(coverage),
+      },
+      takes,
+      summary:
+        "Links you make are proposed; only the person keeps them. An unused pickup is not counted until it is linked.",
+    };
+  }
+
+  private async setPlanText(input: unknown): Promise<unknown> {
+    const request = this.planRequest(input, [], ["field", "text"]);
+    const field = request.field;
+    if (
+      typeof field !== "string" ||
+      !(planTextFields as readonly string[]).includes(field) ||
+      typeof request.text !== "string"
+    )
+      reject("invalid_request");
+    return this.changePlan(request.base_revision, () => ({
+      kind: "set_text",
+      field: field as (typeof planTextFields)[number],
+      text: request.text as string,
+    }));
+  }
+
+  private async setPlanNote(input: unknown): Promise<unknown> {
+    const request = this.planRequest(
+      input,
+      ["note_id", "text", "source"],
+      ["action"],
+    );
+    const { action, note_id: noteId, text, source } = request;
+    if (action !== "set" && action !== "remove") reject("invalid_request");
+    if (noteId !== undefined && typeof noteId !== "string")
+      reject("invalid_request");
+    if (action === "remove") {
+      if (
+        typeof noteId !== "string" ||
+        text !== undefined ||
+        source !== undefined
+      )
+        reject("invalid_request");
+      return this.changePlan(request.base_revision, () => ({
+        kind: "note_remove",
+        note_id: noteId as string,
+      }));
+    }
+    if (
+      typeof text !== "string" ||
+      (source !== undefined && typeof source !== "string")
+    )
+      reject("invalid_request");
+    return this.changePlan(
+      request.base_revision,
+      (view) => ({
+        kind: "note_set",
+        note: {
+          id: (noteId as string | undefined) ?? null,
+          text: text as string,
+          // An edit that names no source keeps the one the note had.
+          source:
+            (source as string | undefined) ??
+            view.plan.research.find((note) => note.id === noteId)?.source ??
+            "",
+        },
+      }),
+      (before, after) => {
+        const known = new Set(before.research.map((note) => note.id));
+        const id =
+          (noteId as string | undefined) ??
+          after.research.find((note) => !known.has(note.id))?.id;
+        return id ? { note_id: id } : {};
+      },
+    );
+  }
+
+  private async setPlanShot(input: unknown): Promise<unknown> {
+    const request = this.planRequest(input, [
+      "shot_id",
+      "position",
+      "title",
+      "purpose",
+      "on_screen",
+      "say",
+      "est_seconds",
+      "priority",
+      "pickup",
+      "pickup_of",
+    ]);
+    const fields: Partial<PlanShotFields> = {};
+    for (const key of ["title", "purpose", "on_screen", "say"] as const) {
+      if (request[key] === undefined) continue;
+      if (typeof request[key] !== "string") reject("invalid_request");
+      fields[key] = request[key] as string;
+    }
+    if (request.est_seconds !== undefined) {
+      integer(request.est_seconds, 1);
+      fields.est_seconds = request.est_seconds;
+    }
+    if (request.priority !== undefined) {
+      if (request.priority !== "must" && request.priority !== "optional")
+        reject("invalid_request");
+      fields.priority = request.priority;
+    }
+    if (request.pickup !== undefined) {
+      if (typeof request.pickup !== "boolean") reject("invalid_request");
+      fields.pickup = request.pickup;
+    }
+    if (request.pickup_of !== undefined) {
+      if (typeof request.pickup_of !== "string") reject("invalid_request");
+      fields.pickup_of = request.pickup_of;
+      // Naming what a shot repairs makes it a pickup.
+      if (fields.pickup === undefined) fields.pickup = true;
+    }
+    const shotId = request.shot_id;
+    if (shotId !== undefined && typeof shotId !== "string")
+      reject("invalid_request");
+    if (request.position !== undefined) integer(request.position, 0);
+    if (shotId === undefined) {
+      if (fields.title === undefined || fields.priority === undefined)
+        this.planRefused("A new shot needs a title and a priority.");
+      return this.changePlan(
+        request.base_revision,
+        () => ({
+          kind: "shot_add",
+          shot: {
+            title: fields.title!,
+            purpose: fields.purpose ?? "",
+            on_screen: fields.on_screen ?? "",
+            say: fields.say ?? "",
+            est_seconds: fields.est_seconds ?? null,
+            priority: fields.priority!,
+            pickup: fields.pickup ?? false,
+            pickup_of: fields.pickup_of ?? null,
+          },
+          position: (request.position as number | undefined) ?? null,
+        }),
+        (before, after) => {
+          const known = new Set(before.shots.map((shot) => shot.id));
+          const added = after.shots.find((shot) => !known.has(shot.id));
+          return added ? { shot_id: added.id } : {};
+        },
+      );
+    }
+    if (request.position !== undefined)
+      this.planRefused("Use plan.shot_move to change the order of shots.");
+    if (Object.keys(fields).length === 0)
+      this.planRefused("Give at least one field to change.");
+    return this.changePlan(
+      request.base_revision,
+      () => ({ kind: "shot_update", shot_id: shotId as string, fields }),
+      () => ({ shot_id: shotId }),
+    );
+  }
+
+  private async removePlanShot(input: unknown): Promise<unknown> {
+    const request = this.planRequest(input, ["unlink"], ["shot_id"]);
+    if (
+      typeof request.shot_id !== "string" ||
+      (request.unlink !== undefined && typeof request.unlink !== "boolean")
+    )
+      reject("invalid_request");
+    return this.changePlan(request.base_revision, () => ({
+      kind: "shot_remove",
+      shot_id: request.shot_id as string,
+      unlink: request.unlink === true,
+    }));
+  }
+
+  private async movePlanShot(input: unknown): Promise<unknown> {
+    const request = this.planRequest(input, [], ["shot_id", "to_index"]);
+    if (typeof request.shot_id !== "string") reject("invalid_request");
+    integer(request.to_index, 0);
+    return this.changePlan(request.base_revision, () => ({
+      kind: "shot_move",
+      shot_id: request.shot_id as string,
+      to_index: request.to_index as number,
+    }));
+  }
+
+  /**
+   * Proposes a link from a shot to a take (or a range of it). It is stored as
+   * `proposed`: only the person keeps a link, so there is no tool for that.
+   */
+  private async linkPlanTake(input: unknown): Promise<unknown> {
+    const request = this.planRequest(
+      input,
+      ["start_us", "end_us"],
+      ["shot_id", "source_id"],
+    );
+    if (
+      typeof request.shot_id !== "string" ||
+      typeof request.source_id !== "string"
+    )
+      reject("invalid_request");
+    if ((request.start_us === undefined) !== (request.end_us === undefined))
+      reject("invalid_request");
+    let startUs: number | null = null;
+    let endUs: number | null = null;
+    if (request.start_us !== undefined) {
+      integer(request.start_us, 0);
+      integer(request.end_us, 1);
+      if (request.end_us <= request.start_us) reject("invalid_request");
+      startUs = request.start_us;
+      endUs = request.end_us;
+    }
+    return this.changePlan(request.base_revision, (view) => {
+      const take = view.takes.find(
+        (item) => item.source_id === request.source_id,
+      );
+      if (!take) this.planRefused("That take is not in this project.");
+      if (endUs !== null && endUs > take.duration_us)
+        this.planRefused("That range runs past the end of the take.");
+      return {
+        kind: "take_link",
+        shot_id: request.shot_id as string,
+        source_id: request.source_id as string,
+        start_us: startUs,
+        end_us: endUs,
+        state: "proposed",
+        chosen: false,
+      };
+    });
   }
 
   private async removeLayout(input: unknown): Promise<unknown> {

@@ -783,6 +783,48 @@ test("coverage is derived: covered, proposed, missing, removed take, bad range",
   );
 });
 
+test("unused pickups stay out of the coverage totals until they are linked", () => {
+  let plan = withShots(["Main", "Pickup"]);
+  plan = applyPlanChange(plan, {
+    kind: "shot_update",
+    shot_id: "s02",
+    fields: { pickup: true, pickup_of: "s01" },
+  });
+  plan = applyPlanChange(plan, {
+    kind: "take_link",
+    ...link("s01", sourceA),
+    state: "kept",
+    chosen: false,
+  });
+  const sources = [{ id: sourceA, duration_us: 10000 }];
+  const unused = planCoverage(plan, sources);
+  assert.deepEqual(
+    [unused.total, unused.covered, unused.missing, unused.missing_must],
+    [1, 1, 0, 0],
+  );
+  assert.equal(unused.ready_to_edit, true);
+  assert.equal(describePlanCoverage(unused), "1 of 1 covered");
+  assert.deepEqual(
+    unused.shots.map((shot) => [shot.shot_id, shot.counted]),
+    [
+      ["s01", true],
+      ["s02", false],
+    ],
+  );
+  // Used (linked, even to a proposed take): it counts like any shot.
+  const proposed = applyPlanChange(plan, {
+    kind: "take_link",
+    ...link("s02", sourceA),
+    state: "proposed",
+    chosen: false,
+  });
+  const used = planCoverage(proposed, sources);
+  assert.deepEqual([used.total, used.covered, used.proposed], [2, 1, 1]);
+  // A used pickup whose take was removed is missing, and a must-have one blocks.
+  const gone = planCoverage(proposed, []);
+  assert.deepEqual([gone.total, gone.missing], [2, 2]);
+});
+
 async function storeFixture() {
   const root = await mkdtemp(join(tmpdir(), "project-plan-"));
   await mkdir(join(root, projectId));

@@ -607,6 +607,21 @@ export const codexVideoEditMcpTools = [
   },
 ] as const;
 
+const planBase = {
+  schema_version: { type: "string", const: "1.0" },
+  project_id: id,
+  base_revision: { type: "integer", minimum: 0 },
+};
+const planId = { type: "string", pattern: "^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$" };
+const planWrite = {
+  readOnlyHint: false,
+  destructiveHint: false,
+  idempotentHint: false,
+  openWorldHint: false,
+};
+const baseNote =
+  " base_revision is the revision plan.get last returned; a stale call is refused with the current revision. The plan never changes the timeline.";
+
 /** Claude's own tools, on files in its project workspace (ADR 0021). */
 export const claudeOnlyMcpTools = [
   {
@@ -925,6 +940,140 @@ export const claudeOnlyMcpTools = [
       idempotentHint: false,
       openWorldHint: false,
     },
+  },
+  {
+    name: claudeOnlyToolNames[11],
+    description:
+      "Read the project plan (the work done before filming): idea, research notes, script, recording notes, checklist, the shot list with each shot's coverage (covered, proposed or missing) and linked takes, a coverage summary, and the project's takes (source_id, name, length, markers the person dropped while recording). Read-only. Call it before you change anything and again after the person edits; the revision it returns is the base_revision of every other plan tool. Unused pickups are listed but not counted. You cannot look anything up on the web: say so when notes are not from what the person gave you.",
+    inputSchema: {
+      type: "object",
+      additionalProperties: false,
+      required: ["schema_version", "project_id"],
+      properties: {
+        schema_version: { type: "string", const: "1.0" },
+        project_id: id,
+      },
+    },
+    annotations: {
+      readOnlyHint: true,
+      destructiveHint: false,
+      idempotentHint: true,
+      openWorldHint: false,
+    },
+  },
+  {
+    name: claudeOnlyToolNames[12],
+    description:
+      "Replace one text of the plan: idea (up to 1000 characters), script (up to 30000) or recording_notes (up to 4000). Replacing text that is not empty needs a plan.get earlier in this turn, so you do not overwrite what you have not read; keep the person's own wording where you can." +
+      baseNote,
+    inputSchema: {
+      type: "object",
+      additionalProperties: false,
+      required: [...Object.keys(planBase), "field", "text"],
+      properties: {
+        ...planBase,
+        field: { type: "string", enum: ["idea", "script", "recording_notes"] },
+        text: { type: "string", maxLength: 30000 },
+      },
+    },
+    annotations: planWrite,
+  },
+  {
+    name: claudeOnlyToolNames[13],
+    description:
+      'Add, edit or remove one research note. action "set" with text (up to 4000 characters) and an optional source (where it came from, up to 500) adds a note, or with note_id replaces that note; action "remove" needs note_id. Notes are what the person pasted or attached: you cannot search the web.' +
+      baseNote,
+    inputSchema: {
+      type: "object",
+      additionalProperties: false,
+      required: [...Object.keys(planBase), "action"],
+      properties: {
+        ...planBase,
+        action: { type: "string", enum: ["set", "remove"] },
+        note_id: planId,
+        text: { type: "string", maxLength: 4000 },
+        source: { type: "string", maxLength: 500 },
+      },
+    },
+    annotations: planWrite,
+  },
+  {
+    name: claudeOnlyToolNames[14],
+    description:
+      'Add or edit one shot of the shot list. Without shot_id a shot is added (title and priority are needed; position is its place in the list, default the end); with shot_id the given fields are changed and the shot\'s links stay as they are. priority is "must" (blocks ready-to-edit until covered) or "optional". title is up to 500 characters, as are purpose, on_screen (what the viewer sees) and say (the talking points, not a full script unless the person wrote one). est_seconds is the planned length. pickup true marks a shot added after filming to repair something; pickup_of names the shot it repairs. A shot can be added at most 200 times in a plan.' +
+      baseNote,
+    inputSchema: {
+      type: "object",
+      additionalProperties: false,
+      required: [...Object.keys(planBase)],
+      properties: {
+        ...planBase,
+        shot_id: planId,
+        position: { type: "integer", minimum: 0, maximum: 200 },
+        title: { type: "string", minLength: 1, maxLength: 500 },
+        purpose: { type: "string", maxLength: 500 },
+        on_screen: { type: "string", maxLength: 500 },
+        say: { type: "string", maxLength: 500 },
+        est_seconds: { type: "integer", minimum: 1, maximum: 36000 },
+        priority: { type: "string", enum: ["must", "optional"] },
+        pickup: { type: "boolean" },
+        pickup_of: planId,
+      },
+    },
+    annotations: planWrite,
+  },
+  {
+    name: claudeOnlyToolNames[15],
+    description:
+      "Remove one shot from the shot list. It is refused when the shot has linked takes unless unlink is true (the links go with it; the takes themselves are never touched)." +
+      baseNote,
+    inputSchema: {
+      type: "object",
+      additionalProperties: false,
+      required: [...Object.keys(planBase), "shot_id"],
+      properties: {
+        ...planBase,
+        shot_id: planId,
+        unlink: { type: "boolean" },
+      },
+    },
+    annotations: planWrite,
+  },
+  {
+    name: claudeOnlyToolNames[16],
+    description:
+      "Move one shot to a new place in the shot list (to_index counts from 0)." +
+      baseNote,
+    inputSchema: {
+      type: "object",
+      additionalProperties: false,
+      required: [...Object.keys(planBase), "shot_id", "to_index"],
+      properties: {
+        ...planBase,
+        shot_id: planId,
+        to_index: { type: "integer", minimum: 0, maximum: 199 },
+      },
+    },
+    annotations: planWrite,
+  },
+  {
+    name: claudeOnlyToolNames[17],
+    description:
+      "Propose that a take (or a range of it, in the take's own time, microseconds) covers a shot. The link is stored as proposed: it shows as a suggestion until the person keeps it, and only the person can keep or choose a link. Use only evidence you can read: the take's transcript, its markers and the shot's say and on_screen; say in your reply what you based it on. source_id is one of the takes plan.get lists. start_us and end_us are given together or not at all (the whole take)." +
+      baseNote,
+    inputSchema: {
+      type: "object",
+      additionalProperties: false,
+      required: [...Object.keys(planBase), "shot_id", "source_id"],
+      properties: {
+        ...planBase,
+        shot_id: planId,
+        source_id: id,
+        start_us: { type: "integer", minimum: 0 },
+        end_us: { type: "integer", minimum: 1 },
+      },
+    },
+    annotations: planWrite,
   },
 ] as const;
 

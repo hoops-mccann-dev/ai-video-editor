@@ -213,3 +213,15 @@ App actions for chats, run by main through the same code as the buttons. They ch
 - `app.start_edit_my_video` (Claude only) takes `level` (`tidy`, `polished`, `bold`) and runs the Edit my video sequence: the rough cut, then the full production edit if the rough cut completed.
 
 None of these is available during a rough-cut, clip-picking or full-edit run (main refuses them, as it refuses every tool outside the run's list). The shared list gains the first three, so Claude's editor inventory is thirty-three tools, Codex's twenty-two (MCP and host-defined route) and the API providers' twenty-one (they do not list `media.get_frames`); the API client's definition limit is twenty-four. Earlier counts in this document describe the inventory at the time they were written.
+
+### `plan.get`, `plan.set_text`, `plan.note`, `plan.shot_set`, `plan.shot_remove`, `plan.shot_move`, `plan.link_take` (Claude only; D2, U-011)
+
+The project plan (docs/urushi/D2-PLAN-STEP.md) is project data beside the draft: these tools go through main's plan store and never the draft transaction engine, so they have no draft freshness fields and no timeline Undo. Every writing tool carries `base_revision` (the revision `plan.get` last returned); a stale call is refused with `plan_rejected` naming the current revision, and each call is one plan revision.
+
+- `plan.get` is read-only: the plan (idea, research notes, script, `recording_notes`, checklist, shots with `coverage` and `counted`), a coverage summary and the project's takes (`source_id`, `name`, `duration_us`, markers).
+- `plan.set_text` replaces `idea`, `script` or `recording_notes`; replacing non-empty text needs a `plan.get` earlier in the same turn.
+- `plan.note` is `action` `set` (add, or replace with `note_id`) or `remove`.
+- `plan.shot_set` adds (needs `title` and `priority`; optional `position`) or edits (with `shot_id`) one shot; `plan.shot_remove` is refused for a shot with linked takes unless `unlink` is true; `plan.shot_move` takes `to_index`.
+- `plan.link_take` proposes a link of a project take (whole, or `start_us` and `end_us` together) to a shot. It is stored as `proposed`; no tool keeps, chooses or unlinks a link, loads a template or restores a version: those stay with the person.
+
+Errors are `plan_rejected` with a plain sentence. The tools are not offered to Codex or the API providers and are refused during a full edit. The Claude inventory is forty tools (ADR 0018 addendum 2026-12-10).
