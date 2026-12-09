@@ -10,10 +10,13 @@ Audit, decision register, test matrix, readiness checklist, this roadmap, a pass
 
 ## Gate B: recording-ready (first priority after A)
 
-Goal: a reliable screen, facecam and audio recording made by the owner on the tutorial PC, played back and recovered.
+Goal: a reliable screen, facecam and audio recording made by the owner on the tutorial PC, played back and recovered. **The tutorial is filmed on the Windows 11 PC (owner decision, 2026-12-09), so gates B and F are proven on Windows and the Windows capture path comes first.**
+
+Windows capture reuses FFmpeg (the pinned LGPL 8.1 build already bundled in the installer) and the Rust engine, not a new capture stack: `gdigrab` for screens and regions today, `dshow` for microphone and camera (camera modes read on Windows), WASAPI loopback through `urushi-engine loopback` for computer and game sound. Added for Windows: `ddagrab` (Desktop Duplication, GPU, in the same FFmpeg 8.1) for full-screen games and 60 fps, and window capture. On the host the recorder's encode, pause/resume and join path already runs in `npm run check` with synthetic sources (Windows evidence for that layer). What has never run on Windows with real devices: screen capture of a real desktop, a real camera, a real microphone, WASAPI loopback. Those are proven only at checkpoint B with the owner.
 
 | Step | Work | Proof |
 | --- | --- | --- |
+| B0 | **Windows capture path first**: `ddagrab` option with GPU download and 60 fps, window capture (`gdigrab` by title with a window list), device listing and modes hardened for Windows names, a host-side Windows capture harness that records only synthetic sources, and B5's installer. | Unit tests for argument builders; host media tests on Windows with synthetic sources; checkpoint B. |
 | B1 | **Recording check** in the New recording dialog: live microphone and computer-sound meters with a clipping warning, camera picture, free disk space against the estimated size of an FFV1 take per minute, the chosen drive, and a 5-second test take that plays back. Blocking problems are named before Record is pressed. | Unit tests for size estimate and level parsing; native `recording` test extended with synthetic devices. |
 | B2 | **Markers during recording**: a hotkey and a button drop a marker (optional note) into the take; markers appear on the timeline and become chapter candidates in Publish. | Session schema, recovery keeps markers, native test. |
 | B3 | **Separate audio tracks**: microphone and computer sound are also kept as their own PCM files beside the mixed track, so the edit can lower game sound under the voice. | Media test that finds each tone in its own file and the sum in the mix. |
