@@ -1,6 +1,6 @@
 # Urushi coordinator RESUME
 
-## Status (2026-12-10 03:00)
+## Status (2026-12-10 01:05)
 
 - **Branch:** `main` at the latest commit (not pushed). Merged since 00:31: rough-cut select starts from the creator profile (`4fe39aa`); preview playback plays the separate-sound mix at the computer sound level (`92dd076`); D2 and D3 specs (`0398e60`) with their defaults (U-011); D2 plan backend: domain, `plan.json` store with 20-revision history, IPC `plan:get`/`plan:update` (`c86a485`); D3 Zero-to-Hero template and `template_load` (`c8e931f`); seven Claude-only `plan.*` tools, Claude inventory 33 to 40, unused pickups out of coverage (`c7c87a0`); build script `--app-version` (`97ebaef`). Earlier: Test 5 seconds take (`7ccba38`), stem mix in edit and export (`407080a`), D1 backend (`a4f4232`). Type check and focused host tests green after each merge; full `npm run check` last green on `813ac8f`.
 - **Guest evidence 2026-12-09 (Claude Code 2.1.302, signed in):** recording, short-clips, playback pass; signed-in `claude-connection` passes (real edit, shared Undo, Stop, restart); `one-click-edit` passes (4 real Claude changes, 89 s).
