@@ -80,6 +80,7 @@ import type {
   RecordingRegionResult,
   RecordingView,
 } from "../../../packages/domain/src/recording-view.ts";
+import type { RecordingMarkRequest } from "../../../packages/domain/src/recording-markers.ts";
 import type {
   ExportProjectRequest,
   ExportStartRequest,
@@ -313,6 +314,12 @@ export interface DesktopBridge {
   discardInterruptedRecording(
     request: InterruptedTakeRequest,
   ): Promise<Reply<InterruptedTakes>>;
+  /**
+   * Drops a marker at the take's current media time, with an optional note of
+   * at most 200 characters; the reply is the live view (its `markers` is the
+   * count). Only while recording or paused, otherwise the view is unchanged.
+   */
+  markRecording(request: RecordingMarkRequest): Promise<Reply<RecordingView>>;
   pauseRecording(): Promise<Reply<RecordingView>>;
   resumeRecording(): Promise<Reply<RecordingView>>;
   stopRecording(): Promise<Reply<RecordingView>>;
@@ -459,6 +466,7 @@ export const channels = Object.freeze({
   recordingInterrupted: "recording:interrupted",
   recordingRecover: "recording:recover",
   recordingDiscardInterrupted: "recording:discard-interrupted",
+  recordingMark: "recording:mark",
   recordingPause: "recording:pause",
   recordingResume: "recording:resume",
   recordingStop: "recording:stop",

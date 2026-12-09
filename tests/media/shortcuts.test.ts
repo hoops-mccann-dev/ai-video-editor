@@ -37,10 +37,15 @@ test("every action has a valid default, allowed for its scope, and no two share 
     assert.ok(!seen.has(action.default), `${action.id} repeats a default`);
     seen.add(action.default);
   }
-  // Recording works from any program, so its three keys are global.
+  // Recording works from any program, so its four keys are global (the
+  // fourth drops a marker into the take).
   assert.deepEqual(
     shortcutActions.filter((a) => a.scope === "global").map((a) => a.id),
-    ["record.start", "record.pause", "record.stop"],
+    ["record.start", "record.pause", "record.stop", "record.mark"],
+  );
+  assert.equal(
+    shortcutActions.find((a) => a.id === "record.mark")!.default,
+    "CommandOrControl+Shift+F8",
   );
 });
 
@@ -142,11 +147,13 @@ test("the recording keys are registered with the system and fire their action", 
   assert.deepEqual([...system.live.keys()].sort(), [
     "CommandOrControl+Shift+F10",
     "CommandOrControl+Shift+F11",
+    "CommandOrControl+Shift+F8",
     "CommandOrControl+Shift+F9",
   ]);
   system.live.get("CommandOrControl+Shift+F10")!();
   system.live.get("CommandOrControl+Shift+F11")!();
-  assert.deepEqual(fired, ["record.pause", "record.stop"]);
+  system.live.get("CommandOrControl+Shift+F8")!();
+  assert.deepEqual(fired, ["record.pause", "record.stop", "record.mark"]);
   assert.deepEqual(service.status(), { unavailable: [] });
 });
 
@@ -155,7 +162,7 @@ test("a key another program owns is reported and the others still work", () => {
   const service = new ShortcutService(system, () => undefined);
   service.apply(undefined);
   assert.deepEqual(service.status(), { unavailable: ["record.pause"] });
-  assert.equal(system.live.size, 2);
+  assert.equal(system.live.size, 3);
   assertShortcutStatus(service.status());
 });
 
@@ -166,9 +173,10 @@ test("changing, turning off and releasing shortcuts leaves nothing behind", () =
   assert.deepEqual([...system.live.keys()].sort(), [
     "Alt+F1",
     "CommandOrControl+Shift+F10",
+    "CommandOrControl+Shift+F8",
   ]);
   service.apply(undefined);
-  assert.equal(system.live.size, 3);
+  assert.equal(system.live.size, 4);
   assert.ok(!system.live.has("Alt+F1"));
   service.release();
   assert.equal(system.live.size, 0);
@@ -186,8 +194,26 @@ test("a throwing system registry is treated as a refusal", () => {
   );
   service.apply(undefined);
   assert.deepEqual(service.status().unavailable.sort(), [
+    "record.mark",
     "record.pause",
     "record.start",
     "record.stop",
   ]);
+});
+
+test("a marker shortcut can be moved or turned off like the others", () => {
+  assertShortcutChoices({ "record.mark": "Alt+M" });
+  assertShortcutChoices({ "record.mark": null });
+  assert.throws(
+    () => assertShortcutChoices({ "record.mark": "M" }),
+    /works in other programs too/u,
+  );
+  assert.throws(
+    () => assertShortcutChoices({ "record.mark": "CommandOrControl+Shift+F9" }),
+    /use the same shortcut/u,
+  );
+  assertPreferences({
+    interfaceScale: 1,
+    shortcuts: { "record.mark": "Alt+F8" },
+  });
 });

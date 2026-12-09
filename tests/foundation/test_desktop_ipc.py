@@ -173,6 +173,23 @@ class DesktopIpcContractTests(unittest.TestCase):
         self.invalid({'channel': 'recording:stop', 'response': {'ok': True, 'value': dict(finished, media=None)}})
         self.invalid({'channel': 'recording:get', 'response': {'ok': True, 'value': dict(recording, media=self.summary)}})
         self.invalid({'channel': 'recording:get', 'response': {'ok': True, 'value': dict(recording, path='/home/user/take.mkv')}})
+        # The live view counts the markers dropped into the take (optional for older fixtures).
+        for count in [0, 3, 200]:
+            self.valid({'channel': 'recording:get', 'response': {'ok': True, 'value': dict(recording, markers=count)}})
+        for wrong in [-1, 201, 1.5, '3', None]:
+            self.invalid({'channel': 'recording:get', 'response': {'ok': True, 'value': dict(recording, markers=wrong)}})
+        saved_but = 'The recording was saved, but its markers or separate sound files could not be kept.'
+        self.valid({'channel': 'recording:stop', 'response': {'ok': True, 'value': dict(finished, markers=2, message=saved_but)}})
+        # recording:mark drops a marker at the take's media time; the reply is the live view.
+        for good in [{'schema_version': '1.0'}, {'schema_version': '1.0', 'note': None},
+                     {'schema_version': '1.0', 'note': 'Mistake here'}, {'schema_version': '1.0', 'note': 'x' * 200}]:
+            self.valid({'channel': 'recording:mark', 'payload': good, 'response': {'ok': True, 'value': dict(recording, markers=1)}})
+        self.valid({'channel': 'recording:mark', 'payload': {'schema_version': '1.0'}, 'response': {'ok': False, 'message': 'x'}})
+        for wrong in [{}, {'schema_version': '1.0', 'note': 'x' * 201}, {'schema_version': '1.0', 'note': 5},
+                      {'schema_version': '1.0', 'note': 'bad\x00note'}, {'schema_version': '1.0', 'time_us': 5},
+                      {'schema_version': '1.0', 'note': 'a', 'path': '/x'}, {'schema_version': '2.0'}]:
+            self.invalid({'channel': 'recording:mark', 'payload': wrong, 'response': {'ok': True, 'value': recording}})
+        self.invalid({'channel': 'recording:mark', 'response': {'ok': True, 'value': recording}})
         start = {'schema_version': '1.0', 'display_id': 'display-1', 'microphone_id': None}
         self.valid({'channel': 'recording:start', 'payload': start, 'response': {'ok': True, 'value': recording}})
         self.valid({'channel': 'recording:start', 'payload': dict(start, microphone_id='pulse-1'), 'response': {'ok': False, 'message': 'A recording is already in progress.'}})
@@ -336,6 +353,7 @@ class DesktopIpcContractTests(unittest.TestCase):
     def test_shortcut_preferences_and_status(self):
         base = {'interfaceScale': 1}
         for shortcuts in [{}, {'edit.split': 'X'}, {'record.start': 'CommandOrControl+Alt+R', 'edit.zoom': None},
+                          {'record.mark': 'CommandOrControl+Shift+F8'}, {'record.mark': None},
                           {'frame.next': 'Right', 'settings.open': 'CommandOrControl+,'}]:
             value = dict(base, shortcuts=shortcuts)
             self.valid({'channel': 'preferences:set', 'payload': value, 'response': {'ok': True, 'value': value}})
@@ -343,7 +361,7 @@ class DesktopIpcContractTests(unittest.TestCase):
                       {'edit.split': 'Shift+Alt+S'}, {'edit.split': 'Tab'}]:
             self.invalid({'channel': 'preferences:set', 'payload': dict(base, shortcuts=wrong),
                           'response': {'ok': True, 'value': base}})
-        for unavailable in [[], ['record.pause'], ['record.start', 'record.stop']]:
+        for unavailable in [[], ['record.pause'], ['record.start', 'record.stop'], ['record.mark']]:
             self.valid({'channel': 'shortcuts:status', 'response': {'ok': True, 'value': {'unavailable': unavailable}}})
         for wrong in [['edit.split'], ['record.stop', 'record.stop'], ['nope']]:
             self.invalid({'channel': 'shortcuts:status', 'response': {'ok': True, 'value': {'unavailable': wrong}}})
@@ -575,6 +593,17 @@ class DesktopIpcContractTests(unittest.TestCase):
         listing = next(branch for branch in self.schema['oneOf'] if branch['properties']['channel'].get('const') == 'projects:list')
         self.assertEqual(listing['properties']['response']['oneOf'][1]['properties']['value']['maxItems'], 1000)
         self.invalid({'channel': 'projects:delete', 'payload': {'id': view['id']}, 'response': {'ok': True, 'value': view}})
+
+    def test_project_view_carries_recording_markers_by_source(self):
+        view = self.project_view()
+        marker = {'sourceId': view['source']['id'], 'timeUs': 12_500_000, 'note': 'Cut this mistake'}
+        for markers in [[marker], [marker, dict(marker, timeUs=0, note=None)], []]:
+            self.valid(self.project_exchange('open', dict(view, markers=markers)))
+        for wrong in [dict(marker, timeUs=-1), dict(marker, timeUs=1.5), dict(marker, note=''), dict(marker, note=' padded '),
+                      dict(marker, note='x' * 201), dict(marker, sourceId='source-1'), dict(marker, path='/x'),
+                      {'sourceId': marker['sourceId'], 'timeUs': 1}]:
+            self.invalid(self.project_exchange('open', dict(view, markers=[wrong])))
+        self.invalid(self.project_exchange('open', dict(view, markers=[marker] * 401)))
 
     def test_project_frame_and_draft_event_are_head_bound_and_path_free(self):
         view = self.project_view()

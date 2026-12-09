@@ -1,0 +1,72 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "What a recording brings besides its picture: markers and separate sound files",
+  "description": "The app's own note, `<app data>/recording-extras/<media id>.json`, keyed by the recording's media library id (so every project made from it sees it). Markers are media time of the finished recording in microseconds, right across Pause and Resume. The two sound files exist only when the microphone and the computer sound were both recorded; they are 48 kHz 16-bit PCM (Matroska audio) in `<app data>/recording-extras/<media id>/`, exactly the length of the recording and aligned to its first video frame with the filter that aligns the mixed track; the mixed track stays the recording's audio. Hashes are checked on every use. The take folder's `take.json` keeps `markers: [{segment, offset_us, note}]` while recording (segment file name and time inside it) and its `session.json` keeps `markers: [{time_us, note}]` and `stems` (file name, sha256 and size of each file, duration_us) as evidence.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["schema_version", "media_id", "markers", "stems"],
+  "properties": {
+    "schema_version": { "const": "1.0" },
+    "media_id": {
+      "type": "string",
+      "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$"
+    },
+    "markers": {
+      "type": "array",
+      "maxItems": 200,
+      "description": "In time order.",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["time_us", "note"],
+        "properties": {
+          "time_us": { "type": "integer", "minimum": 0, "maximum": 9007199254740991 },
+          "note": {
+            "anyOf": [
+              { "type": "null" },
+              { "type": "string", "minLength": 1, "maxLength": 200, "pattern": "^\\S(.*\\S)?$" }
+            ]
+          }
+        }
+      }
+    },
+    "stems": {
+      "anyOf": [
+        { "type": "null" },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["sample_rate", "duration_us", "microphone", "computer_sound"],
+          "properties": {
+            "sample_rate": { "const": 48000 },
+            "duration_us": { "type": "integer", "minimum": 1, "maximum": 9007199254740991 },
+            "microphone": { "$ref": "#/$defs/stem_microphone" },
+            "computer_sound": { "$ref": "#/$defs/stem_computer" }
+          }
+        }
+      ]
+    }
+  },
+  "$defs": {
+    "stem_microphone": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["file", "sha256", "size_bytes"],
+      "properties": {
+        "file": { "const": "microphone.mka" },
+        "sha256": { "type": "string", "pattern": "^[0-9a-f]{64}$" },
+        "size_bytes": { "type": "integer", "minimum": 1 }
+      }
+    },
+    "stem_computer": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["file", "sha256", "size_bytes"],
+      "properties": {
+        "file": { "const": "computer-sound.mka" },
+        "sha256": { "type": "string", "pattern": "^[0-9a-f]{64}$" },
+        "size_bytes": { "type": "integer", "minimum": 1 }
+      }
+    }
+  }
+}

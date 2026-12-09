@@ -114,6 +114,12 @@ export interface TakeSettings {
   /** Audio channels in the take's single track; 0 for no sound. */
   audioChannels: number;
   sampleRate: number;
+  /**
+   * Separate sound files kept beside the mixed track (the microphone and the
+   * computer sound: 2, or 0). Each is planned as stereo 16-bit PCM, the
+   * cautious size, whatever the microphone really delivers.
+   */
+  stemFiles?: number;
 }
 
 /** What a take is stored as: lossless, or the small preset in a codec. */
@@ -125,6 +131,8 @@ export interface TakeEstimate {
   screen: number;
   camera: number;
   audio: number;
+  /** The separate sound files; 0 without them. */
+  stems: number;
   total: number;
   /**
    * Bytes per minute the drive must hold at the busiest moment (Stop): the
@@ -175,18 +183,28 @@ export function estimateTakeBytesPerMinute(
     2 *
     positive(settings.sampleRate, "sample rate") *
     60;
+  const stems =
+    positive(settings.stemFiles ?? 0, "separate sound files") *
+    2 *
+    2 *
+    positive(settings.sampleRate, "sample rate") *
+    60;
   const part = (bytes: number) => Math.ceil(bytes * containerOverhead);
   const parts = {
     screen: part(screen),
     camera: part(camera),
     audio: part(audio),
+    stems: part(stems),
   };
-  const total = parts.screen + parts.camera + parts.audio;
+  const total = parts.screen + parts.camera + parts.audio + parts.stems;
   return {
     ...parts,
     total,
+    // The separate sounds are aligned segment by segment (the raw file goes
+    // once its aligned copy exists) and joined, like the mixed track: about
+    // two of them exist at the busiest moment.
     peak:
-      (parts.screen + parts.audio) * finishingFactor +
+      (parts.screen + parts.audio + parts.stems) * finishingFactor +
       parts.camera *
         (lossless ? losslessCameraFinishingFactor : finishingFactor),
   };
@@ -396,6 +414,11 @@ export function checkRecording(facts: RecordingCheckFacts): RecordingCheckView {
         : null,
     audioChannels: hasSound ? 2 : 0,
     sampleRate: 48_000,
+    // Both sounds recorded: each also kept as its own file.
+    stemFiles:
+      facts.microphone === "present" && facts.computerSound === "present"
+        ? 2
+        : 0,
   });
   const perMinute = Math.max(1, estimate.total);
   const peak = Math.max(1, estimate.peak);

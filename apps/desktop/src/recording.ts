@@ -53,7 +53,9 @@ import {
   CaptureStartError,
   renameWithRetry,
   takeRecordName,
+  type FinishedRecording,
 } from "../../../packages/recorder/src/session.ts";
+import { cleanMarkerNote } from "../../../packages/domain/src/recording-markers.ts";
 import type { MediaSummary } from "../../../packages/domain/src/library.ts";
 import {
   assertInterruptedTakes,
@@ -106,6 +108,11 @@ export interface PhysicalDisplay {
   primary: boolean;
 }
 
+/** The markers and separate sounds of a finished take, for the project. */
+export type CaptureExtras = Pick<FinishedRecording, "markers" | "stems"> & {
+  durationUs: number;
+};
+
 export interface RecorderOptions {
   root: string;
   platform: NodeJS.Platform;
@@ -123,6 +130,14 @@ export interface RecorderOptions {
    * the screen recording's. Called once both are imported.
    */
   onCamera?(screenMediaId: string, cameraMediaId: string): Promise<void>;
+  /**
+   * What a finished take brings besides the picture: its markers and, with
+   * both microphone and computer sound, the two sounds as their own files
+   * (still in the take folder; the receiver moves them away, the folder is
+   * emptied afterwards). Called once the take is imported; a failure is
+   * reported to the person, never lost silently.
+   */
+  onCapture?(mediaId: string, capture: CaptureExtras): Promise<void>;
   /** Runs captures under the capture supervisor (see the session). */
   supervisor?: {
     executable: string;
@@ -218,6 +233,7 @@ const idle: RecordingView = Object.freeze({
   missedFrames: 0,
   media: null,
   message: null,
+  markers: 0,
 });
 
 /**
@@ -596,6 +612,7 @@ export class DesktopRecorder {
         missedFrames: state.dropped + state.duplicated,
         media: null,
         message: interrupted ? recordingIssues.interrupted : this.view.message,
+        markers: state.markers,
       };
     }
     assertRecordingView(this.view);
@@ -1210,6 +1227,18 @@ export class DesktopRecorder {
     return recordingIssues.start;
   }
 
+  /**
+   * Drops a marker at the take's current media time (the hotkey and the
+   * dialog button). Recording or paused only; a take holds at most 200.
+   * The note is optional text of at most 200 characters.
+   */
+  async mark(note: string | null = null): Promise<RecordingView> {
+    const cleaned = cleanMarkerNote(note);
+    if (this.session && ["recording", "paused"].includes(this.get().status))
+      this.session.mark(cleaned);
+    return this.get();
+  }
+
   async pause(): Promise<RecordingView> {
     if (this.session && this.view.status === "recording") {
       this.wantRecording = false;
@@ -1242,6 +1271,7 @@ export class DesktopRecorder {
     const last = this.get();
     this.view = { ...last, status: "finishing" };
     let media: MediaSummary;
+    let extrasKept = true;
     try {
       if (session.state().frames === 0 && last.status === "paused") {
         await session.cancel();
@@ -1257,14 +1287,20 @@ export class DesktopRecorder {
       if (finished.cameraPath && cameraNamed)
         await renameWithRetry(finished.cameraPath, cameraNamed);
       // The working segments are deleted while the take is imported (never
-      // the two named recordings), and the screen take is moved in (already
-      // hashed) rather than copied and re-read.
+      // the named recordings or the separate sound files), and the screen
+      // take is moved in (already hashed) rather than copied and re-read.
       const [imported] = await Promise.all([
         this.options.importFile(named, { sha256: finished.sha256 }),
-        this.removeWorking(
-          this.directory!,
-          cameraNamed ? [named, cameraNamed] : [named],
-        ),
+        this.removeWorking(this.directory!, [
+          named,
+          ...(cameraNamed ? [cameraNamed] : []),
+          ...(finished.stems
+            ? [
+                finished.stems.microphone.path,
+                finished.stems.computerSound.path,
+              ]
+            : []),
+        ]),
       ]);
       media = imported;
       // A camera take: its own recording, linked to the screen's.
@@ -1272,6 +1308,7 @@ export class DesktopRecorder {
         const cameraMedia = await this.options.importFile(cameraNamed);
         await this.options.onCamera?.(media.id, cameraMedia.id);
       }
+      extrasKept = await this.keepExtras(media.id, finished);
     } catch (error) {
       // The take folder is kept only while the session can still use it.
       await this.discard();
@@ -1298,9 +1335,33 @@ export class DesktopRecorder {
       elapsedUs: media.durationUs,
       missedFrames: last.missedFrames,
       media,
-      message: null,
+      message: extrasKept ? null : recordingIssues.extras,
+      markers: last.markers ?? 0,
     };
     return this.get();
+  }
+
+  /**
+   * Hands a finished take's markers and separate sounds to the project side.
+   * False when something was lost: the sounds could not be finished, or the
+   * receiver failed.
+   */
+  private async keepExtras(
+    mediaId: string,
+    finished: FinishedRecording,
+  ): Promise<boolean> {
+    if (finished.markers.length === 0 && !finished.stems)
+      return !finished.stemsFailed;
+    try {
+      await this.options.onCapture?.(mediaId, {
+        markers: finished.markers,
+        stems: finished.stems,
+        durationUs: finished.durationUs,
+      });
+    } catch {
+      return false;
+    }
+    return !finished.stemsFailed;
   }
 
   /** Deletes a take's working media (not its record or `keep`). */
@@ -1381,6 +1442,8 @@ export class DesktopRecorder {
     if (!take) throw new RecordingError(recordingIssues.recover);
     const directory = take.directory;
     let media: MediaSummary;
+    let extrasKept = true;
+    let markerCount = 0;
     try {
       const session = await CaptureSession.recover({
         ffmpeg: this.ffmpeg,
@@ -1397,6 +1460,8 @@ export class DesktopRecorder {
       media = await this.options.importFile(named, {
         sha256: finished.sha256,
       });
+      markerCount = finished.markers.length;
+      extrasKept = await this.keepExtras(media.id, finished);
     } catch {
       // The segments stay so the user can try again or discard them.
       throw new RecordingError(recordingIssues.recover);
@@ -1409,7 +1474,8 @@ export class DesktopRecorder {
       elapsedUs: media.durationUs,
       missedFrames: 0,
       media,
-      message: null,
+      message: extrasKept ? null : recordingIssues.extras,
+      markers: markerCount,
     };
     return this.get();
   }

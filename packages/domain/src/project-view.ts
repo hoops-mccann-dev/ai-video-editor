@@ -27,6 +27,10 @@ import {
   mediaIdPattern,
 } from "./library.ts";
 import type { MediaFrame, MediaSummary } from "./library.ts";
+import {
+  assertProjectMarkers,
+  type ProjectMarker,
+} from "./recording-markers.ts";
 import { assertTranscriptTextOverrides } from "./transcription.ts";
 import type { TranscriptTextOverride } from "./transcription.ts";
 
@@ -181,6 +185,13 @@ export interface ProjectView extends Omit<ProjectDraftView, "projectId"> {
   source: MediaSummary;
   /** Present only for an ordered two-source project; source aliases sources[0]. */
   sources?: MediaSummary[];
+  /**
+   * Markers dropped while the source recordings were made (docs/06), in
+   * source time, per recording; absent when there are none. The timeline
+   * places them with `markersOnTimeline` (a marker whose moment was cut away
+   * has no place there).
+   */
+  markers?: ProjectMarker[];
 }
 export interface ManualTrimRequest {
   schema_version: "1.0";
@@ -1261,8 +1272,14 @@ export function assertProjectView(
     typeof value === "object" &&
     !Array.isArray(value) &&
     Object.hasOwn(value, "layouts");
+  const hasMarkers =
+    value !== null &&
+    typeof value === "object" &&
+    !Array.isArray(value) &&
+    Object.hasOwn(value, "markers");
   exact(value, [
     ...keys,
+    ...(hasMarkers ? ["markers"] : []),
     ...(hasSources ? ["sources"] : []),
     ...(hasClips ? ["clips"] : []),
     ...(hasTranscriptEdits ? ["transcriptEdits"] : []),
@@ -1299,6 +1316,16 @@ export function assertProjectView(
       "previewAvailable",
     ] as const)
       if (value.sources[0][key] !== value.source[key]) invalid();
+  }
+  if (hasMarkers) {
+    assertProjectMarkers(value.markers);
+    const known = new Set([
+      (value.source as MediaSummary).id,
+      ...(hasSources ? (value.sources as MediaSummary[]).map((s) => s.id) : []),
+    ]);
+    // A marker belongs to one of the project's own recordings.
+    if (!(value.markers as ProjectMarker[]).every((m) => known.has(m.sourceId)))
+      invalid();
   }
   const draftView = {
     projectId: value.id,

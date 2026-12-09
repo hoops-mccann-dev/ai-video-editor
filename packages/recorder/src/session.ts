@@ -1,8 +1,8 @@
 import { spawn, type ChildProcess } from "node:child_process";
 import { createHash, randomUUID } from "node:crypto";
 import { createReadStream } from "node:fs";
-import { readFile, rename, rm, writeFile } from "node:fs/promises";
-import { join } from "node:path";
+import { readFile, rename, rm, stat, writeFile } from "node:fs/promises";
+import { basename, join } from "node:path";
 import { killProcessTree } from "./process-tree.ts";
 import { startLoopbackHelper } from "./loopback.ts";
 import {
@@ -16,6 +16,7 @@ import {
   hardwareEncoderArguments,
   parseInputStarts,
   parseProgress,
+  recordsStems,
   segmentArguments,
   type CaptureCounters,
   type CaptureFormat,
@@ -23,6 +24,11 @@ import {
   type ScreenGrab,
   type SegmentRequest,
 } from "./capture.ts";
+import {
+  cleanMarkerNote,
+  markerLimits,
+  type RecordingMarker,
+} from "../../domain/src/recording-markers.ts";
 
 /**
  * One recording take. Each Record/Resume runs one capture segment; Pause and
@@ -44,6 +50,13 @@ export interface SegmentRecord {
   /** The segment's camera file, when a camera was recorded. */
   cameraFile?: string;
   cameraStartSeconds?: number | null;
+  /**
+   * The segment's separate sounds (microphone and computer sound), when both
+   * were recorded: raw PCM written beside the mixed track, aligned at Stop
+   * with the same filter as the mix.
+   */
+  microphoneFile?: string;
+  computerFile?: string;
   /** Ended without Pause/Stop (device loss or encoder failure). */
   interrupted: boolean;
 }
@@ -55,6 +68,16 @@ export interface SessionState {
   duplicated: number;
   dropped: number;
   interrupted: boolean;
+  /** Markers dropped into the take so far. */
+  markers: number;
+}
+
+/** One finished separate sound: its file, hash and size. */
+export interface FinishedStem {
+  path: string;
+  /** SHA-256 of `path`. */
+  sha256: string;
+  sizeBytes: number;
 }
 
 export interface FinishedRecording {
@@ -69,6 +92,16 @@ export interface FinishedRecording {
   record: string;
   /** SHA-256 of `path`, computed once so the library need not read it again. */
   sha256: string;
+  /**
+   * The microphone and the computer sound as their own 48 kHz 16-bit PCM
+   * files (Matroska audio), sample-exact the length of the take and aligned
+   * the way the mixed track is; null unless both were recorded.
+   */
+  stems: { microphone: FinishedStem; computerSound: FinishedStem } | null;
+  /** Both sounds were recorded but their separate files could not be finished. */
+  stemsFailed: boolean;
+  /** The take's markers at their media time, in time order. */
+  markers: RecordingMarker[];
 }
 
 /** Why a capture did not start; main maps it to a plain, actionable message. */
@@ -115,6 +148,8 @@ interface Running {
   counters: CaptureCounters;
   /** FFmpeg's final "progress=end" arrived, so `counters.frames` is exact. */
   ended: boolean;
+  /** When the frame counter last grew (milliseconds, wall clock). */
+  frameSeenAt: number;
   /** Called once when the first frame has been captured. */
   onFrame?: () => void;
 }
@@ -224,9 +259,29 @@ export interface TakeRecord {
   frame_rate: 30 | 60;
   segments: SegmentRecord[];
   pauses: { afterFrames: number }[];
+  /** Markers by the segment they fell in and the time inside it (docs/06). */
+  markers?: {
+    segment: string | null;
+    offset_us: number;
+    note: string | null;
+  }[];
 }
 
 export const takeRecordName = "take.json";
+
+/** A marker as taken: where in which segment; resolved to take time at Stop. */
+interface TakenMarker {
+  segment: string | null;
+  offsetUs: number;
+  note: string | null;
+}
+
+const segmentFileName = /^segment-\d{3}\.mkv$/u;
+
+/** Microseconds of `frames` frames at `frameRate`. */
+function frameUs(frames: number, frameRate: number): number {
+  return Math.round((frames * 1_000_000) / frameRate);
+}
 
 export class CaptureSession {
   readonly id: string = randomUUID();
@@ -242,6 +297,7 @@ export class CaptureSession {
   private saving: Promise<void> = Promise.resolve();
   /** Frame counts FFmpeg reported at a clean stop; no re-count needed. */
   private readonly exactFrames = new Map<string, number>();
+  private readonly markers: TakenMarker[] = [];
 
   constructor(options: SessionOptions) {
     this.options = options;
@@ -322,7 +378,24 @@ export class CaptureSession {
         options.directory,
         String(segment.file).split(/[\\/]/u).pop() ?? "",
       );
-      if (!/^segment-\d{3}\.mkv$/u.test(file.split(/[\\/]/u).pop()!)) continue;
+      if (!segmentFileName.test(file.split(/[\\/]/u).pop()!)) continue;
+      // The separate sounds, when the take had them: both or neither.
+      const stemFile = (
+        value: unknown,
+        pattern: RegExp,
+      ): string | undefined => {
+        const name =
+          typeof value === "string" ? (value.split(/[\\/]/u).pop() ?? "") : "";
+        return pattern.test(name) ? join(options.directory, name) : undefined;
+      };
+      const microphoneFile = stemFile(
+        segment.microphoneFile,
+        /^microphone-\d{3}\.mka$/u,
+      );
+      const computerFile = stemFile(
+        segment.computerFile,
+        /^computer-\d{3}\.mka$/u,
+      );
       const cameraFile =
         typeof segment.cameraFile === "string"
           ? join(
@@ -330,14 +403,46 @@ export class CaptureSession {
               String(segment.cameraFile).split(/[\\/]/u).pop() ?? "",
             )
           : undefined;
+      // The stored names are replaced by the checked ones below.
+      const plain: Record<string, unknown> = { ...segment };
+      delete plain.microphoneFile;
+      delete plain.computerFile;
       session.segments.push({
-        ...segment,
+        ...(plain as unknown as SegmentRecord),
         file,
         ...(cameraFile &&
         /^camera-\d{3}\.mkv$/u.test(cameraFile.split(/[\\/]/u).pop()!)
           ? { cameraFile }
           : {}),
+        ...(microphoneFile && computerFile
+          ? { microphoneFile, computerFile }
+          : {}),
       });
+    }
+    // Markers survive the crash with the take record; a damaged one is
+    // skipped and never costs the take.
+    for (const marker of Array.isArray(record.markers)
+      ? record.markers.slice(0, markerLimits.perTake)
+      : []) {
+      try {
+        if (
+          !Number.isSafeInteger(marker.offset_us) ||
+          marker.offset_us < 0 ||
+          marker.offset_us > 1e13
+        )
+          continue;
+        session.markers.push({
+          segment:
+            typeof marker.segment === "string" &&
+            segmentFileName.test(marker.segment)
+              ? marker.segment
+              : null,
+          offsetUs: marker.offset_us,
+          note: cleanMarkerNote(marker.note),
+        });
+      } catch {
+        continue;
+      }
     }
     session.pauses.push(...record.pauses);
     return session;
@@ -406,6 +511,11 @@ export class CaptureSession {
       frame_rate: this.options.request.frameRate,
       segments,
       pauses: [...this.pauses],
+      markers: this.markers.map((marker) => ({
+        segment: marker.segment,
+        offset_us: marker.offsetUs,
+        note: marker.note,
+      })),
     };
     const file = join(this.options.directory, takeRecordName);
     this.saving = this.saving
@@ -437,7 +547,78 @@ export class CaptureSession {
       elapsedUs: Math.round((counters.frames * 1_000_000) / this.frameRate),
       ...counters,
       interrupted: this.segments.some((segment) => segment.interrupted),
+      markers: this.markers.length,
     };
+  }
+
+  /**
+   * Drops a marker at the take's current media time: the frames recorded so
+   * far (pauses are not in the take, so they are not in the time). While
+   * recording, the running segment's frame count is up to a tenth of a
+   * second old (FFmpeg reports every 0.1 s), so the time since it last grew
+   * is added, at most 0.2 s of it. While paused the marker sits at the pause
+   * point. Returns null when there is no take to mark (not recording or
+   * paused with something recorded) or the take holds as many as it can.
+   */
+  mark(note: string | null): { timeUs: number; count: number } | null {
+    if (this.markers.length >= markerLimits.perTake) return null;
+    const rate = this.frameRate;
+    const closed = this.segments.reduce(
+      (sum, segment) => sum + segment.frames,
+      0,
+    );
+    const running = this.current;
+    let segment: string | null;
+    let offsetUs: number;
+    let timeUs: number;
+    if (this.status === "recording" && running) {
+      const since = Math.min(
+        200,
+        Math.max(0, Date.now() - running.frameSeenAt),
+      );
+      offsetUs = frameUs(running.counters.frames, rate) + since * 1000;
+      segment = basename(running.record.file);
+      timeUs = frameUs(closed, rate) + offsetUs;
+    } else if (this.status === "paused" && this.segments.length > 0) {
+      const last = this.segments.at(-1)!;
+      offsetUs = frameUs(last.frames, rate);
+      segment = basename(last.file);
+      timeUs = frameUs(closed, rate);
+    } else return null;
+    this.markers.push({ segment, offsetUs, note: cleanMarkerNote(note) });
+    this.saveTake();
+    this.options.onUpdate?.();
+    return { timeUs, count: this.markers.length };
+  }
+
+  /**
+   * The markers at their time in the finished take: the start of their
+   * segment among the segments that made it into the file, plus the offset
+   * (kept inside that segment). A marker whose segment left nothing behind
+   * moves to where that segment would have begun.
+   */
+  private finishedMarkers(usable: readonly SegmentRecord[]): RecordingMarker[] {
+    const rate = this.frameRate;
+    const starts = new Map<string, { startUs: number; lengthUs: number }>();
+    let frames = 0;
+    for (const segment of this.segments) {
+      const used = usable.includes(segment);
+      starts.set(basename(segment.file), {
+        startUs: frameUs(frames, rate),
+        lengthUs: used ? frameUs(segment.frames, rate) : 0,
+      });
+      if (used) frames += segment.frames;
+    }
+    const total = frameUs(frames, rate);
+    return this.markers
+      .map((marker) => {
+        const where = marker.segment ? starts.get(marker.segment) : undefined;
+        const timeUs = where
+          ? where.startUs + Math.min(marker.offsetUs, where.lengthUs)
+          : total;
+        return { timeUs: Math.min(timeUs, total), note: marker.note };
+      })
+      .sort((a, b) => a.timeUs - b.timeUs);
   }
 
   /**
@@ -489,6 +670,15 @@ export class CaptureSession {
           `camera-${String(this.segments.length + 1).padStart(3, "0")}.mkv`,
         )
       : undefined;
+    // With the microphone and the computer sound both, each is also kept as
+    // its own file, written by the same FFmpeg process as the mixed track.
+    const number = String(this.segments.length + 1).padStart(3, "0");
+    const stems = recordsStems(this.options.request)
+      ? {
+          microphone: join(this.options.directory, `microphone-${number}.mka`),
+          computerSound: join(this.options.directory, `computer-${number}.mka`),
+        }
+      : undefined;
     // Computer sound: the helper listens first, FFmpeg then connects to it.
     const wanted = this.options.request.desktopAudio;
     let loopback: ChildProcess | null = null;
@@ -508,6 +698,7 @@ export class CaptureSession {
       ...request,
       outputPath: file,
       ...(cameraFile ? { cameraOutputPath: cameraFile } : {}),
+      ...(stems ? { stemOutputPaths: stems } : {}),
     });
     const supervisor = this.options.supervisor;
     const child = supervisor
@@ -531,6 +722,7 @@ export class CaptureSession {
       stderr: "",
       stopping: false,
       ended: false,
+      frameSeenAt: Date.now(),
       counters: { frames: 0, duplicated: 0, dropped: 0 },
       record: {
         file,
@@ -541,6 +733,12 @@ export class CaptureSession {
         audioStartSeconds: null,
         audioOffsetSamples: 0,
         ...(cameraFile ? { cameraFile, cameraStartSeconds: null } : {}),
+        ...(stems
+          ? {
+              microphoneFile: stems.microphone,
+              computerFile: stems.computerSound,
+            }
+          : {}),
         interrupted: false,
       },
       done: Promise.resolve(),
@@ -554,7 +752,9 @@ export class CaptureSession {
     child.stdin.on("error", () => undefined);
     child.stdout.setEncoding("utf8");
     child.stdout.on("data", (chunk: string) => {
+      const before = running.counters.frames;
       running.counters = parseProgress(chunk, running.counters);
+      if (running.counters.frames > before) running.frameSeenAt = Date.now();
       if (chunk.includes("progress=end")) running.ended = true;
       if (running.counters.frames > 0) running.onFrame?.();
       this.options.onUpdate?.();
@@ -591,6 +791,12 @@ export class CaptureSession {
       const index = this.segments.indexOf(running.record);
       if (index >= 0) this.segments.splice(index, 1);
       await rm(file, { force: true }).catch(() => undefined);
+      for (const unused of [
+        cameraFile,
+        stems?.microphone,
+        stems?.computerSound,
+      ])
+        if (unused) await rm(unused, { force: true }).catch(() => undefined);
       this.status = outcome === "timeout" ? "failed" : "paused";
       throw new CaptureStartError(
         outcome === "timeout"
@@ -702,6 +908,154 @@ export class CaptureSession {
       "-pix_fmt",
       "yuv422p",
     ];
+  }
+
+  private async describeStem(path: string): Promise<FinishedStem> {
+    const [sha256, size] = await Promise.all([hashFile(path), stat(path)]);
+    return { path, sha256, sizeBytes: size.size };
+  }
+
+  /**
+   * Aligns each segment's microphone and computer-sound files to the
+   * segment's first video frame with the filter that aligned the mixed
+   * track (same start offset, same exact length), then joins them with
+   * stream copy into `microphone.mka` and `computer-sound.mka`. Null if
+   * anything fails: the mixed track is the take's audio either way.
+   */
+  private async finishStems(
+    usable: readonly SegmentRecord[],
+  ): Promise<{ microphone: string; computerSound: string } | null> {
+    const directory = this.options.directory;
+    const fn = this.frameRate;
+    const made: string[] = [];
+    const final = {
+      microphone: join(directory, "microphone.mka"),
+      computerSound: join(directory, "computer-sound.mka"),
+    };
+    try {
+      const aligned = await pooled(
+        usable.map((segment) => async () => {
+          const name = String(this.segments.indexOf(segment) + 1);
+          const targets = {
+            microphone: join(directory, `aligned-microphone-${name}.mka`),
+            computerSound: join(directory, `aligned-computer-${name}.mka`),
+          };
+          made.push(targets.microphone, targets.computerSound);
+          const samples = (segment.frames * captureSampleRate) / fn;
+          const start = segment.audioStartSeconds;
+          const tail = [
+            "-c:a",
+            "pcm_s16le",
+            "-fflags",
+            "+bitexact",
+            "-f",
+            "matroska",
+          ];
+          if (
+            start !== null &&
+            segment.microphoneFile &&
+            segment.computerFile
+          ) {
+            const filter = `${audioAlignmentFilter({
+              videoStartSeconds: segment.videoStartSeconds ?? 0,
+              audioStartSeconds: start,
+            })},atrim=end_sample=${samples},apad=whole_len=${samples}`;
+            await run(this.options.ffmpeg, [
+              "-hide_banner",
+              "-nostdin",
+              "-loglevel",
+              "error",
+              "-i",
+              segment.microphoneFile,
+              "-i",
+              segment.computerFile,
+              "-filter_complex",
+              `[0:a:0]${filter}[m];[1:a:0]${filter}[c]`,
+              "-map",
+              "[m]",
+              ...tail,
+              targets.microphone,
+              "-map",
+              "[c]",
+              ...tail,
+              targets.computerSound,
+            ]);
+          } else {
+            // No sample ever arrived: silence of the segment's length.
+            for (const target of [targets.microphone, targets.computerSound])
+              await run(this.options.ffmpeg, [
+                "-hide_banner",
+                "-nostdin",
+                "-loglevel",
+                "error",
+                "-f",
+                "lavfi",
+                "-i",
+                `anullsrc=r=${captureSampleRate}:cl=stereo,atrim=end_sample=${samples}`,
+                ...tail,
+                target,
+              ]);
+          }
+          // The raw files are no longer needed once aligned.
+          await Promise.all(
+            [segment.microphoneFile, segment.computerFile].map((file) =>
+              file
+                ? rm(file, { force: true }).catch(() => undefined)
+                : undefined,
+            ),
+          );
+          return targets;
+        }),
+        3,
+      );
+      for (const which of ["microphone", "computerSound"] as const) {
+        const files = aligned.map((item) => item[which]);
+        if (files.length === 1) await renameWithRetry(files[0]!, final[which]);
+        else {
+          const list = join(directory, `${which}-segments.txt`);
+          await writeFile(
+            list,
+            files
+              .map(
+                (file, index) =>
+                  `file '${file.replaceAll("'", "'\\''")}'\nduration ${(usable[index]!.frames / fn).toFixed(9)}`,
+              )
+              .join("\n") + "\n",
+          );
+          await run(this.options.ffmpeg, [
+            "-hide_banner",
+            "-nostdin",
+            "-loglevel",
+            "error",
+            "-f",
+            "concat",
+            "-safe",
+            "0",
+            "-i",
+            list,
+            "-c",
+            "copy",
+            "-fflags",
+            "+bitexact",
+            "-f",
+            "matroska",
+            final[which],
+          ]);
+          made.push(list);
+        }
+      }
+      await Promise.all(
+        made.map((file) => rm(file, { force: true }).catch(() => undefined)),
+      );
+      return final;
+    } catch {
+      await Promise.all(
+        [...made, final.microphone, final.computerSound].map((file) =>
+          rm(file, { force: true }).catch(() => undefined),
+        ),
+      );
+      return null;
+    }
   }
 
   /** Stops, aligns and joins the take; returns the finished file. */
@@ -953,7 +1307,25 @@ export class CaptureSession {
         );
       }
       const frames = usable.reduce((sum, segment) => sum + segment.frames, 0);
-      const sha256 = await hashFile(finalPath);
+      // The separate sounds, when the take has them. They never decide
+      // whether the take is saved: the mixed track is the take's audio.
+      const hadStems = usable.some(
+        (segment) => segment.microphoneFile && segment.computerFile,
+      );
+      const stemFiles = hadStems ? await this.finishStems(usable) : null;
+      const [sha256, stems] = await Promise.all([
+        hashFile(finalPath),
+        stemFiles
+          ? Promise.all([
+              this.describeStem(stemFiles.microphone),
+              this.describeStem(stemFiles.computerSound),
+            ]).then(([microphone, computerSound]) => ({
+              microphone,
+              computerSound,
+            }))
+          : Promise.resolve(null),
+      ]);
+      const markers = this.finishedMarkers(usable);
       const record = join(this.options.directory, "session.json");
       await writeFile(
         record,
@@ -973,6 +1345,25 @@ export class CaptureSession {
             pauses: this.pauses,
             frames,
             output_sha256: sha256,
+            markers: markers.map((marker) => ({
+              time_us: marker.timeUs,
+              note: marker.note,
+            })),
+            stems: stems
+              ? {
+                  microphone: {
+                    file: basename(stems.microphone.path),
+                    sha256: stems.microphone.sha256,
+                    size_bytes: stems.microphone.sizeBytes,
+                  },
+                  computer_sound: {
+                    file: basename(stems.computerSound.path),
+                    sha256: stems.computerSound.sha256,
+                    size_bytes: stems.computerSound.sizeBytes,
+                  },
+                  duration_us: frameUs(frames, fn),
+                }
+              : null,
           },
           null,
           2,
@@ -988,6 +1379,9 @@ export class CaptureSession {
         durationUs: Math.round((frames * 1_000_000) / fn),
         record,
         sha256,
+        stems,
+        stemsFailed: hadStems && stems === null,
+        markers,
       };
     } catch (error) {
       this.status = "failed";

@@ -157,6 +157,11 @@ export interface RecordingView {
   /** The imported take once finished. */
   media: MediaSummary | null;
   message: string | null;
+  /**
+   * Markers dropped into the take so far (docs/06). Main always sends it;
+   * it is optional only so older fixtures stay valid.
+   */
+  markers?: number;
 }
 
 export const recordingIssues = Object.freeze({
@@ -182,6 +187,8 @@ export const recordingIssues = Object.freeze({
   interrupted:
     "Recording stopped unexpectedly. The part recorded so far was kept.",
   finish: "The recording could not be saved. Try recording again.",
+  extras:
+    "The recording was saved, but its markers or separate sound files could not be kept.",
   empty: "Nothing was recorded.",
   region: "Choose a larger area to record.",
   recover:
@@ -440,14 +447,23 @@ export function assertRecordingDevices(
 export function assertRecordingView(
   value: unknown,
 ): asserts value is RecordingView {
+  const hasMarkers =
+    value !== null &&
+    typeof value === "object" &&
+    Object.hasOwn(value, "markers");
   const view = exact(value, [
     "status",
     "elapsedUs",
     "missedFrames",
     "media",
     "message",
+    ...(hasMarkers ? ["markers"] : []),
   ]);
   if (typeof view.status !== "string" || !statuses.has(view.status)) invalid();
+  if (hasMarkers) {
+    count(view.markers);
+    if ((view.markers as number) > 200) invalid();
+  }
   count(view.elapsedUs);
   count(view.missedFrames);
   if (view.media !== null) assertMediaSummary(view.media);

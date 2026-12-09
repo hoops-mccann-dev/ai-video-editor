@@ -24,6 +24,7 @@ import {
   type ProjectView,
 } from "../../../packages/domain/src/project-view.ts";
 import type { MediaFrame } from "../../../packages/domain/src/library.ts";
+import type { ProjectMarker } from "../../../packages/domain/src/recording-markers.ts";
 import { mediaMeasurements } from "../../../packages/media-engine/src/library.ts";
 
 type DraftReader = {
@@ -161,10 +162,18 @@ export async function invokeWithProjectDraftRefresh<T>(options: {
 export class DesktopProjectRuntime {
   private readonly drafts: DraftReader;
   private readonly frames: FrameReader;
+  /** The markers of the recordings a project is made from, by source id. */
+  private readonly markers:
+    ((sourceIds: string[]) => Promise<ProjectMarker[]>) | undefined;
 
-  constructor(drafts: DraftReader, frames: FrameReader) {
+  constructor(
+    drafts: DraftReader,
+    frames: FrameReader,
+    markers?: (sourceIds: string[]) => Promise<ProjectMarker[]>,
+  ) {
     this.drafts = drafts;
     this.frames = frames;
+    this.markers = markers;
   }
 
   async view(projectId: string): Promise<ProjectView> {
@@ -188,6 +197,12 @@ export class DesktopProjectRuntime {
       ...mediaMeasurements(probes[index]!),
       durationUs: source.duration_us,
     }));
+    // Markers dropped while recording; a damaged note file costs only them.
+    const markers = this.markers
+      ? await this.markers(sources.map((source) => source.source_id)).catch(
+          () => [],
+        )
+      : [];
     const value: ProjectView = {
       id: snapshot.project.project_id,
       name: snapshot.project.name,
@@ -200,6 +215,7 @@ export class DesktopProjectRuntime {
       graphics: draft.graphics ?? [],
       transitions: draft.transitions ?? [],
       layouts: draft.layouts ?? [],
+      ...(markers.length > 0 ? { markers } : {}),
       ...(snapshot.schema_version === "1.1" ? { sources: summaries } : {}),
       timeline: draft.timeline,
       clips: draft.clips!,

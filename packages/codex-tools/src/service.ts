@@ -11,6 +11,10 @@ import {
 } from "../../domain/src/transcription.ts";
 import { isClipSpeed, sourceAt } from "../../domain/src/speed.ts";
 import {
+  markersOnTimeline,
+  type ProjectMarker,
+} from "../../domain/src/recording-markers.ts";
+import {
   zoomIntervals,
   zoomLimits,
   zoomSourceRange,
@@ -211,6 +215,13 @@ export interface AppActionResult {
  * buttons for the connection that is chatting. Main implements them; there
  * is no export, deletion or cleanup here (those stay explicit user actions).
  */
+/**
+ * The markers the creator dropped while recording the project's sources
+ * (docs/06), by the sources' ids. They are shown in the project summary so
+ * the assistant can cut, zoom or chapter around moments the creator flagged.
+ */
+export type MarkerReader = (sourceIds: string[]) => Promise<ProjectMarker[]>;
+
 export interface AppActions {
   startMagicEdit(
     projectId: string,
@@ -717,6 +728,7 @@ export class CodexVideoEditToolService {
   private readonly cameraCatalog: CameraCatalog | undefined;
   private readonly layoutPlanner: LayoutPlanner | undefined;
   private readonly appActions: AppActions | undefined;
+  private readonly markerReader: MarkerReader | undefined;
 
   constructor(
     activeProjectId: string,
@@ -732,6 +744,7 @@ export class CodexVideoEditToolService {
     cameraCatalog?: CameraCatalog,
     layoutPlanner?: LayoutPlanner,
     appActions?: AppActions,
+    markerReader?: MarkerReader,
   ) {
     if (!idPattern.test(activeProjectId)) reject("invalid_request");
     this.activeProjectId = activeProjectId;
@@ -747,6 +760,7 @@ export class CodexVideoEditToolService {
     this.cameraCatalog = cameraCatalog;
     this.layoutPlanner = layoutPlanner;
     this.appActions = appActions;
+    this.markerReader = markerReader;
   }
 
   private applier():
@@ -859,6 +873,29 @@ export class CodexVideoEditToolService {
       draft.draft.base_revision_id !== project.revision.revision_id
     )
       reject("service_unavailable");
+    const sourceIds = (
+      project.schema_version === "1.1" ? project.sources : [project.source]
+    ).map((source) => source.source_id);
+    // Markers from recording, in the recording's time and (when the moment is
+    // still in the edit) in edit time. Absent when the app has no markers.
+    const markers = this.markerReader
+      ? await this.markerReader(sourceIds).catch(() => [] as ProjectMarker[])
+      : null;
+    const placed = markers
+      ? markersOnTimeline(
+          draft.draft.timeline.clips
+            .filter((clip) => clip.enabled)
+            .map((clip) => ({
+              sourceId: clip.source_id,
+              timelineStartUs: clip.timeline_start_us,
+              timelineEndUs: clip.timeline_end_us,
+              sourceStartUs: clip.source_start_us,
+              sourceEndUs: clip.source_end_us,
+              ...(clip.speed ? { speed: clip.speed } : {}),
+            })),
+          markers,
+        )
+      : [];
     return {
       schema_version: "1.0",
       project_id: project.project.project_id,
@@ -887,6 +924,24 @@ export class CodexVideoEditToolService {
         timeline_sha256: draft.draft.timeline_sha256,
         undo_transaction_id: draft.undo_transaction_id,
       },
+      ...(markers && markers.length > 0
+        ? {
+            // Moments the creator flagged while recording (up to 200 per
+            // recording). `timeline_time_us` is null when the moment was cut.
+            markers: markers.map((marker) => ({
+              source_id: marker.sourceId,
+              source_time_us: marker.timeUs,
+              timeline_time_us:
+                placed.find(
+                  (item) =>
+                    item.sourceId === marker.sourceId &&
+                    item.timeUs === marker.timeUs &&
+                    item.note === marker.note,
+                )?.timelineUs ?? null,
+              note: marker.note,
+            })),
+          }
+        : {}),
     };
   }
 

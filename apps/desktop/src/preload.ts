@@ -104,6 +104,7 @@ import {
   assertRecordingFolderView,
   assertRecordingView,
 } from "../../../packages/domain/src/recording-view.ts";
+import { assertRecordingMarkRequest } from "../../../packages/domain/src/recording-markers.ts";
 import {
   assertExportProjectRequest,
   assertExportStartRequest,
@@ -551,6 +552,10 @@ const bridge: DesktopBridge = {
   startRecording: (request) => {
     assertRecordingStartRequest(request);
     return invoke(channels.recordingStart, request, assertRecordingView);
+  },
+  markRecording: (request) => {
+    assertRecordingMarkRequest(request);
+    return invoke(channels.recordingMark, request, assertRecordingView);
   },
   pauseRecording: () =>
     invoke(channels.recordingPause, undefined, assertRecordingView),

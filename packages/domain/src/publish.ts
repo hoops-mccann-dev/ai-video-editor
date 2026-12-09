@@ -235,6 +235,18 @@ export interface TranscriptSection {
   startUs: number;
   /** The words spoken in the section (the start of it), for titles. */
   text: string;
+  /** The creator's note of the marker that began this section, if it has one. */
+  note?: string;
+}
+
+/**
+ * A marker dropped while recording, at its time in the finished video
+ * (output time). Chapters stay at sentence starts, but a marker pulls the
+ * nearest sentence start in as a chapter start.
+ */
+export interface ChapterMarker {
+  timeUs: number;
+  note: string | null;
 }
 
 /**
@@ -244,6 +256,7 @@ export interface TranscriptSection {
 export function transcriptSections(
   words: readonly CaptionWord[],
   durationUs: number,
+  markers: readonly ChapterMarker[] = [],
 ): TranscriptSection[] {
   if (words.length === 0 || durationUs < 3 * publishLimits.chapterGapUs)
     return [];
@@ -258,15 +271,60 @@ export function transcriptSections(
   }
   const target = Math.min(12, Math.max(3, Math.round(durationUs / 90_000_000)));
   const spacing = Math.max(publishLimits.chapterGapUs, durationUs / target);
+  // Each marker pulls its nearest sentence start in (the earlier one on a
+  // tie). A marker that would leave less than ten seconds from the start,
+  // the end or the chapter before it cannot be a chapter (YouTube refuses
+  // them), and its note is dropped with it.
+  const timeOf = (index: number) => words[index]!.startUs;
+  const gap = publishLimits.chapterGapUs;
+  const wanted = new Map<number, string | null>();
+  let lastWanted = 0;
+  for (const marker of [...markers].sort((a, b) => a.timeUs - b.timeUs)) {
+    if (!(marker.timeUs > 0 && marker.timeUs < durationUs)) continue;
+    let nearest: number | null = null;
+    for (const index of sentenceStarts.slice(1))
+      if (
+        nearest === null ||
+        Math.abs(timeOf(index) - marker.timeUs) <
+          Math.abs(timeOf(nearest) - marker.timeUs)
+      )
+        nearest = index;
+    if (nearest === null) continue;
+    const at = timeOf(nearest);
+    if (at - lastWanted < gap || durationUs - at < gap) continue;
+    if (wanted.has(nearest)) continue;
+    // A talk has about a dozen chapters; more would not fit a title list.
+    if (wanted.size >= 12) break;
+    wanted.set(nearest, marker.note);
+    lastWanted = at;
+  }
+  const wantedTimes = [...wanted.keys()].map(timeOf);
   const starts: number[] = [0];
   for (const index of sentenceStarts.slice(1)) {
-    const at = words[index]!.startUs;
-    if (at - words[starts.at(-1)!]!.startUs >= spacing) starts.push(index);
+    const at = timeOf(index);
+    if (wanted.has(index)) {
+      // A chapter the spacing rule added just before it gives way.
+      while (
+        starts.length > 1 &&
+        !wanted.has(starts.at(-1)!) &&
+        at - timeOf(starts.at(-1)!) < gap
+      )
+        starts.pop();
+      starts.push(index);
+      continue;
+    }
+    if (at - timeOf(starts.at(-1)!) < spacing) continue;
+    // Not so close before a marker's chapter that YouTube would refuse both.
+    const next = wantedTimes.find((time) => time > at);
+    if (next !== undefined && next - at < gap) continue;
+    starts.push(index);
   }
   return starts.map((start, position) => {
     const end = starts[position + 1] ?? words.length;
+    const note = position === 0 ? null : (wanted.get(start) ?? null);
     return {
       startUs: position === 0 ? 0 : words[start]!.startUs,
+      ...(note ? { note } : {}),
       text: words
         .slice(start, Math.min(end, start + 60))
         .map((word) => word.text)
@@ -321,6 +379,8 @@ export interface KitInput {
   tone: PublishTone;
   words: readonly CaptionWord[];
   now: string;
+  /** Markers from recording, at output time; they pull chapter starts in. */
+  markers?: readonly ChapterMarker[];
 }
 
 function clip(text: string, limit: number): string {
@@ -379,12 +439,13 @@ function postsFor(
 export function draftKit(input: KitInput): PublishKit {
   const sections =
     input.kind === "video"
-      ? transcriptSections(input.words, input.durationUs)
+      ? transcriptSections(input.words, input.durationUs, input.markers)
       : [];
   const chapters = normalizeChapters(
     sections.map((section, position) => ({
       startUs: section.startUs,
-      title: fallbackChapterTitle(section.text, position),
+      // The creator's own words for a marked moment beat the opening words.
+      title: section.note ?? fallbackChapterTitle(section.text, position),
     })),
     input.durationUs,
   );
@@ -481,7 +542,8 @@ export function applyWrittenText(
       ? normalizeChapters(
           sections.map((section, position) => ({
             startUs: section.startUs,
-            title: written.chapterTitles[position]!,
+            // A marker's note is the creator's own title for the moment.
+            title: section.note ?? written.chapterTitles[position]!,
           })),
           base.subject.durationUs,
         )

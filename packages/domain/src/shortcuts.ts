@@ -40,6 +40,12 @@ export const shortcutActions = [
     default: "CommandOrControl+Shift+F11",
   },
   {
+    id: "record.mark",
+    label: "Drop a marker while recording",
+    scope: "global",
+    default: "CommandOrControl+Shift+F8",
+  },
+  {
     id: "play.toggle",
     label: "Play or pause",
     scope: "app",

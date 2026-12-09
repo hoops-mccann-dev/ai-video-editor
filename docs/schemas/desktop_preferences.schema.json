@@ -133,6 +133,17 @@
             }
           ]
         },
+        "record.mark": {
+          "oneOf": [
+            {
+              "type": "null"
+            },
+            {
+              "type": "string",
+              "pattern": "^(CommandOrControl\\+)?(Alt\\+)?(Shift\\+)?([A-Z0-9,.=-]|F([1-9]|1[0-9]|2[0-4])|Space|Left|Right|Up|Down|Home|End|PageUp|PageDown|Backspace|Delete)$"
+            }
+          ]
+        },
         "play.toggle": {
           "oneOf": [
             {

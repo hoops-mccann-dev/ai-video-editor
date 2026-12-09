@@ -1,5 +1,10 @@
 import { DesktopCodex } from "./codex.ts";
 import { ShortcutService } from "./shortcuts.ts";
+import { RecordingExtras } from "./recording-extras.ts";
+import {
+  assertRecordingMarkRequest,
+  markersOnTimeline,
+} from "../../../packages/domain/src/recording-markers.ts";
 import { organizedFolder, Publisher, type ProjectFolder } from "./publish.ts";
 import { SecretVault, YoutubeAuth } from "./youtube-oauth.ts";
 import { YoutubeLedger } from "./youtube-upload.ts";
@@ -755,6 +760,9 @@ async function start(): Promise<void> {
   let committedScale = 1;
   // The global (recording) shortcuts; the window handles the others itself.
   shortcutService = new ShortcutService(globalShortcut, (id) => {
+    // A marker is dropped by main itself, so it lands even when the window
+    // is busy or hidden behind the game being recorded.
+    if (id === "record.mark") void recorder?.mark(null).catch(() => undefined);
     if (!window || window.isDestroyed()) return;
     // Starting from another program brings the window forward first.
     if (id === "record.start") {
@@ -790,6 +798,10 @@ async function start(): Promise<void> {
   });
   const userData = app.getPath("userData");
   const cameraLinks = new CameraLinks(path.join(userData, "camera-links"));
+  // A recording's markers and separate sound files, by its library id.
+  const recordingExtras = new RecordingExtras(
+    path.join(userData, "recording-extras"),
+  );
   const library = new MediaLibrary(
     path.join(userData, "media-library"),
     mediaExecutables,
@@ -803,7 +815,12 @@ async function start(): Promise<void> {
       ...(signal ? { signal } : {}),
     }),
   );
-  const projectRuntime = new DesktopProjectRuntime(drafts, library);
+  const markersForTool = (ids: string[]) => recordingExtras.markersFor(ids);
+  const projectRuntime = new DesktopProjectRuntime(
+    drafts,
+    library,
+    markersForTool,
+  );
   const captionSettings = new CaptionSettingsStore(
     path.join(userData, "caption-settings"),
   );
@@ -1281,6 +1298,7 @@ async function start(): Promise<void> {
       library.importFile(file, undefined, adopt ? { adopt } : {}),
     onCamera: (screenMediaId, cameraMediaId) =>
       cameraLinks.rememberPending(screenMediaId, cameraMediaId),
+    onCapture: (mediaId, capture) => recordingExtras.keep(mediaId, capture),
     displays: () =>
       screen.getAllDisplays().map((display, index) => {
         // Capture uses physical pixels; Windows maps per-monitor DPI itself.
@@ -1454,6 +1472,10 @@ async function start(): Promise<void> {
       restoreAfterRecording();
       throw error;
     }
+  });
+  register(channels.recordingMark, async (request) => {
+    assertRecordingMarkRequest(request);
+    return recording(() => recorder!.mark(request.note ?? null));
   });
   register(channels.recordingPause, async (request) => {
     assertEmptyRequest(request);
@@ -1835,6 +1857,7 @@ async function start(): Promise<void> {
           undefined,
           undefined,
           appActionsFor("codex"),
+          markersForTool,
         ).invoke(name, input),
       drafts,
       notify: publishDraftNotice,
@@ -2414,6 +2437,7 @@ async function start(): Promise<void> {
           cameraCatalog,
           layoutPlanner,
           appActionsFor("claude"),
+          markersForTool,
         ).invoke(name, input),
       drafts,
       notify: publishDraftNotice,
@@ -2533,6 +2557,7 @@ async function start(): Promise<void> {
             undefined,
             undefined,
             appActionsFor(provider),
+            markersForTool,
           ).invoke(name, input),
         drafts,
         notify: publishDraftNotice,
@@ -3046,6 +3071,11 @@ async function start(): Promise<void> {
           name: project.name,
           durationUs: project.timeline.durationUs,
           words,
+          // Markers from recording that are still in the edit.
+          markers: markersOnTimeline(
+            project.clips ?? [],
+            project.markers ?? [],
+          ).map((marker) => ({ timeUs: marker.timelineUs, note: marker.note })),
         };
       const clips = await shortClips!.view(request.project_id);
       const clip = clips.candidates.find((c) => c.id === request.subject_id);

@@ -143,6 +143,12 @@ export interface SegmentRequest {
   /** A camera recorded alongside the screen, into `cameraOutputPath`. */
   camera?: VideoInput | null;
   cameraOutputPath?: string;
+  /**
+   * With both a microphone and computer sound: each is also written, as it
+   * arrives, to its own PCM file by the same FFmpeg process that writes the
+   * mixed track (no extra capture). Ignored with fewer than two sounds.
+   */
+  stemOutputPaths?: StemPaths;
   frameRate: 30 | 60;
   outputPath: string;
   /** Lossless FFV1 when absent. */
@@ -152,6 +158,19 @@ export interface SegmentRequest {
 }
 
 export const captureSampleRate = 48_000;
+
+/** The files of the separate sounds of one segment. */
+export interface StemPaths {
+  microphone: string;
+  computerSound: string;
+}
+
+/** Whether a request records the microphone and the computer sound apart as well. */
+export function recordsStems(
+  request: Pick<SegmentRequest, "microphone" | "desktopAudio">,
+): boolean {
+  return audioSources(request).length === 2;
+}
 
 /** The audio inputs of a capture, in FFmpeg input order after the screen. */
 export function audioSources(
@@ -643,7 +662,39 @@ export function segmentArguments(request: SegmentRequest): string[] {
           request.cameraOutputPath!,
         ]
       : []),
+    // The microphone and the computer sound, each as its own 16-bit PCM
+    // file: the same decoded samples the mix is made from, written by this
+    // process (one capture, three audio outputs).
+    ...(request.stemOutputPaths && recordsStems(request)
+      ? stemOutputArguments(request.stemOutputPaths)
+      : []),
   ];
+}
+
+/** The two extra audio outputs (input 1 is the microphone, 2 the computer sound). */
+function stemOutputArguments(stems: StemPaths): string[] {
+  const output = (input: number, path: string): string[] => [
+    "-map",
+    `${input}:a:0`,
+    "-vn",
+    "-c:a",
+    "pcm_s16le",
+    "-ar",
+    String(captureSampleRate),
+    // Small clusters, written out at once, so a crash costs at most the
+    // last half second of a separate sound (Matroska keeps a cluster in
+    // memory until it is full, and the file buffer holds 256 KiB more).
+    "-cluster_time_limit",
+    "500",
+    "-cluster_size_limit",
+    "65536",
+    "-flush_packets",
+    "1",
+    "-f",
+    "matroska",
+    path,
+  ];
+  return [...output(1, stems.microphone), ...output(2, stems.computerSound)];
 }
 
 export interface CaptureCounters {

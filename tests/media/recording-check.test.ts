@@ -96,6 +96,40 @@ test("a minute of a take is the screen, the camera and 16-bit sound", () => {
   );
 });
 
+test("separate sound files are planned as two more 48 kHz stereo files", () => {
+  const without = estimateTakeBytesPerMinute(base);
+  const withStems = estimateTakeBytesPerMinute({ ...base, stemFiles: 2 });
+  assert.equal(without.stems, 0);
+  // Two files of two 16-bit channels at 48 kHz for a minute, with overhead.
+  assert.equal(
+    withStems.stems,
+    Math.ceil(2 * 2 * 2 * 48_000 * 60 * containerOverhead),
+  );
+  assert.equal(withStems.screen, without.screen);
+  assert.equal(withStems.audio, without.audio);
+  assert.equal(withStems.total, without.total + withStems.stems);
+  // They are aligned and joined like the mixed sound, so the busiest moment
+  // needs room for them twice.
+  assert.equal(
+    withStems.peak,
+    without.peak + withStems.stems * finishingFactor,
+  );
+  assert.throws(() => estimateTakeBytesPerMinute({ ...base, stemFiles: -1 }));
+  // Only a take with both the microphone and the computer sound keeps them.
+  const both = checkRecording(
+    facts({ microphone: "present", computerSound: "present" }),
+  );
+  const mic = checkRecording(
+    facts({ microphone: "present", computerSound: "off" }),
+  );
+  const none = checkRecording(
+    facts({ microphone: "none", computerSound: "present" }),
+  );
+  assert.ok(both.bytes_per_minute > mic.bytes_per_minute);
+  assert.equal(both.bytes_per_minute - mic.bytes_per_minute, withStems.stems);
+  assert.equal(none.bytes_per_minute, mic.bytes_per_minute);
+});
+
 test("minutes that fit keep a reserve and room for the finishing copy", () => {
   // The figure is the peak: what the disk holds at the busiest moment.
   const perMinute = 1_000_000_000 * finishingFactor;

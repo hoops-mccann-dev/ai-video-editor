@@ -3,6 +3,7 @@ import { mkdir, readFile, rename, writeFile } from "node:fs/promises";
 import path from "node:path";
 import type { CaptionWord } from "../../../packages/domain/src/captions.ts";
 import {
+  type ChapterMarker,
   applyWrittenText,
   assertPublishKit,
   chapterLines,
@@ -60,6 +61,11 @@ export interface PublishContext {
   durationUs: number;
   /** Spoken words timed from 0 at the start of the video or clip. */
   words: CaptionWord[];
+  /**
+   * Markers dropped while recording, at their time in the video; they pull
+   * the nearest sentence start in as a chapter start. Videos only.
+   */
+  markers?: ChapterMarker[];
 }
 
 export interface PublisherOptions {
@@ -98,7 +104,7 @@ export function writerPrompt(
   const sectionLines = sections
     .map(
       (section, index) =>
-        `${index + 1}. [${Math.floor(section.startUs / 1_000_000)}s] ${section.text.slice(0, 260)}`,
+        `${index + 1}. [${Math.floor(section.startUs / 1_000_000)}s]${section.note ? ` (the creator marked this moment: "${section.note}"; keep that wording)` : ""} ${section.text.slice(0, 260)}`,
     )
     .join("\n");
   return [
@@ -267,10 +273,13 @@ export class Publisher {
       tone,
       words: context.words,
       now: this.options.now(),
+      ...(request.kind === "video" && context.markers
+        ? { markers: context.markers }
+        : {}),
     });
     const sections =
       request.kind === "video"
-        ? transcriptSections(context.words, context.durationUs)
+        ? transcriptSections(context.words, context.durationUs, context.markers)
         : [];
     let kit = base;
     let message =
