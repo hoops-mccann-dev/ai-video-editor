@@ -34,6 +34,8 @@ function recorder(
   const library = new MediaLibrary(join(root, "library"));
   return new DesktopRecorder({
     root: join(root, "recordings"),
+    // Takes here must not depend on the host's free space.
+    freeBytes: async () => 1e12,
     platform,
     env,
     importFile: (file, adopt) =>
@@ -343,6 +345,7 @@ test(
       const linked: Array<[string, string]> = [];
       const service = new DesktopRecorder({
         root: join(root, "recordings"),
+        freeBytes: async () => 1e12,
         platform: "linux",
         env: { AI_VIDEO_EDITOR_TEST_CAPTURE: "1" },
         importFile: (file) => library.importFile(file),

@@ -364,6 +364,7 @@ test(
       const library = new MediaLibrary(join(root, "library"));
       const extras = new RecordingExtras(join(root, "extras"));
       const service = new DesktopRecorder({
+        freeBytes: async () => 1e12,
         root: join(root, "recordings"),
         platform: "linux",
         env: { AI_VIDEO_EDITOR_TEST_CAPTURE: "1" },
@@ -448,6 +449,7 @@ test("a failing extras store is reported without losing the recording", async ()
   try {
     const library = new MediaLibrary(join(root, "library"));
     const service = new DesktopRecorder({
+      freeBytes: async () => 1e12,
       root: join(root, "recordings"),
       platform: "linux",
       env: { AI_VIDEO_EDITOR_TEST_CAPTURE: "1" },
