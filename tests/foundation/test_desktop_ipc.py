@@ -379,6 +379,48 @@ class DesktopIpcContractTests(unittest.TestCase):
             self.invalid({'channel': 'preferences:get', 'response': {'ok': True, 'value': wrong}})
             self.invalid({'channel': 'preferences:set', 'payload': valid, 'response': {'ok': True, 'value': wrong}})
 
+    def test_creator_profile_channels_hold_only_the_profile_and_no_path(self):
+        profile = json.loads((ROOT / 'docs/examples/creator_profile.example.json').read_text(encoding='utf8'))
+        Draft202012Validator(
+            json.loads((ROOT / 'docs/schemas/creator_profile.schema.json').read_text(encoding='utf8'))
+        ).validate(profile)
+        for channel in ['creator-profile:get']:
+            self.valid({'channel': channel, 'response': {'ok': True, 'value': profile}})
+            self.valid({'channel': channel, 'response': {'ok': False, 'message': 'The creator profile could not be loaded.'}})
+            self.invalid({'channel': channel, 'payload': {}, 'response': {'ok': True, 'value': profile}})
+        self.valid({'channel': 'creator-profile:save', 'payload': profile, 'response': {'ok': True, 'value': dict(profile, revision=4)}})
+        self.valid({'channel': 'creator-profile:save', 'payload': profile,
+                    'response': {'ok': False, 'message': 'The creator profile changed since this page loaded it.'}})
+        # Export and import take no payload: the page never sends a path.
+        self.valid({'channel': 'creator-profile:export', 'response': {'ok': True, 'value': {'exported': True}}})
+        self.valid({'channel': 'creator-profile:export', 'response': {'ok': True, 'value': {'exported': False}}})
+        self.invalid({'channel': 'creator-profile:export', 'payload': {'path': 'C:\\x.json'}, 'response': {'ok': True, 'value': {'exported': True}}})
+        self.invalid({'channel': 'creator-profile:export', 'response': {'ok': True, 'value': {'exported': True, 'path': 'C:\\x.json'}}})
+        self.valid({'channel': 'creator-profile:import', 'response': {'ok': True, 'value': profile}})
+        self.valid({'channel': 'creator-profile:import', 'response': {'ok': True, 'value': None}})
+        self.invalid({'channel': 'creator-profile:import', 'payload': {'path': 'C:\\x.json'}, 'response': {'ok': True, 'value': profile}})
+        # Drift and limits.
+        def changed(patch):
+            value = json.loads(json.dumps(profile))
+            patch(value)
+            return value
+        for wrong in [
+            changed(lambda v: v.update(extra=1)),
+            changed(lambda v: v['pacing'].update(roughCutPreset='extreme')),
+            changed(lambda v: v.update(notes='n' * 2001)),
+            changed(lambda v: v.update(notes='bad\u0000note')),
+            changed(lambda v: v.update(lessons=[dict(v['lessons'][0], id='l%d' % i) for i in range(51)])),
+            changed(lambda v: v['lessons'][0].update(text='t' * 301)),
+            changed(lambda v: v['voice'].update(loudnessLufs=-18)),
+            changed(lambda v: v['type'].update(accentColor='blue')),
+            changed(lambda v: v['sound'].update(musicUnderSpeechDb=3)),
+            changed(lambda v: v.update(revision=-1)),
+        ]:
+            self.invalid({'channel': 'creator-profile:save', 'payload': wrong, 'response': {'ok': True, 'value': profile}})
+            self.invalid({'channel': 'creator-profile:get', 'response': {'ok': True, 'value': wrong}})
+            self.invalid({'channel': 'creator-profile:import', 'response': {'ok': True, 'value': wrong}})
+        self.invalid({'channel': 'creator-profile:save', 'response': {'ok': True, 'value': profile}})
+
     def test_shortcut_preferences_and_status(self):
         base = {'interfaceScale': 1}
         for shortcuts in [{}, {'edit.split': 'X'}, {'record.start': 'CommandOrControl+Alt+R', 'edit.zoom': None},

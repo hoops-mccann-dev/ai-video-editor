@@ -64,6 +64,7 @@ import {
 } from "../../../packages/domain/src/codex-device-login.ts";
 import type { DraftEditIntent } from "../../../packages/domain/src/draft-transaction.ts";
 import { PreferencesStore } from "./preferences.ts";
+import { CreatorProfileStore } from "./creator-profile.ts";
 import { DesktopTranscriptionManager } from "./transcription.ts";
 import { ProjectStore } from "../../../packages/project-store/src/store.ts";
 import {
@@ -119,6 +120,11 @@ import {
   type ProjectView,
 } from "../../../packages/domain/src/project-view.ts";
 import { assertPreferences } from "../../../packages/domain/src/preferences.ts";
+import {
+  assertCreatorProfile,
+  renderCreatorProfile,
+  resolveRoughCutPreset,
+} from "../../../packages/domain/src/creator-profile.ts";
 import {
   assertTranscriptionJobRequest,
   assertTranscriptionProjectRequest,
@@ -778,6 +784,10 @@ async function start(): Promise<void> {
   const preferences = new PreferencesStore(
     path.join(app.getPath("userData"), "preferences"),
   );
+  // The creator profile (D1): private standards, in main's user data only.
+  const creatorProfiles = new CreatorProfileStore(
+    path.join(app.getPath("userData"), "creator-profile"),
+  );
   let committedScale = 1;
   // The global (recording) shortcuts; the window handles the others itself.
   shortcutService = new ShortcutService(globalShortcut, (id) => {
@@ -812,6 +822,53 @@ async function start(): Promise<void> {
     window?.webContents.setZoomFactor(value.interfaceScale);
     shortcutService?.apply(value.shortcuts);
     return value;
+  });
+  // The store's messages are fixed plain sentences (no profile content), so
+  // the person sees them as they are.
+  const profileWork = async <T>(work: () => Promise<T>): Promise<T> => {
+    try {
+      return await work();
+    } catch (error) {
+      throw new UserFacingError(
+        error instanceof Error && error.message
+          ? error.message.slice(0, 200)
+          : "The creator profile could not be used.",
+      );
+    }
+  };
+  register(channels.creatorProfileGet, async (request) => {
+    assertEmptyRequest(request);
+    return profileWork(() => creatorProfiles.read());
+  });
+  register(channels.creatorProfileSave, async (request) => {
+    assertCreatorProfile(request);
+    return profileWork(() => creatorProfiles.save(request));
+  });
+  register(channels.creatorProfileExport, async (request) => {
+    assertEmptyRequest(request);
+    if (!window) throw new UserFacingError("The window is not available.");
+    const chosen = await dialog.showSaveDialog(window, {
+      title: "Export creator profile",
+      defaultPath: "creator-profile.json",
+      filters: [{ name: "Creator profile", extensions: ["json"] }],
+      properties: ["createDirectory", "showOverwriteConfirmation"],
+    });
+    if (chosen.canceled || !chosen.filePath) return { exported: false };
+    const file = chosen.filePath;
+    await profileWork(() => creatorProfiles.exportTo(file));
+    return { exported: true };
+  });
+  register(channels.creatorProfileImport, async (request) => {
+    assertEmptyRequest(request);
+    if (!window) throw new UserFacingError("The window is not available.");
+    const chosen = await dialog.showOpenDialog(window, {
+      title: "Import creator profile",
+      filters: [{ name: "Creator profile", extensions: ["json"] }],
+      properties: ["openFile"],
+    });
+    if (chosen.canceled || !chosen.filePaths[0]) return null;
+    const file = chosen.filePaths[0];
+    return profileWork(() => creatorProfiles.importFrom(file));
   });
   register(channels.shortcutStatus, async (request) => {
     assertEmptyRequest(request);
@@ -2078,6 +2135,9 @@ async function start(): Promise<void> {
       },
       currentStep: stepOf,
       navigate: navigateForChat,
+      // "Edit my video" has no preset in its run: the creator profile's.
+      defaultPreset: async () =>
+        resolveRoughCutPreset(null, await creatorProfiles.readIfAny()),
       ...(provider === "claude"
         ? {
             startFullEdit: async (
@@ -2438,6 +2498,10 @@ async function start(): Promise<void> {
         ]),
       ),
       guides: claudeGuides,
+      // Null removes the file: no profile, or one equal to the defaults.
+      creatorProfile: await creatorProfiles
+        .readIfAny()
+        .then((profile) => (profile ? renderCreatorProfile(profile) : null)),
     });
   };
   const refreshClaudeWorkspace = (
@@ -2630,6 +2694,11 @@ async function start(): Promise<void> {
         drafts,
         notify: publishDraftNotice,
       });
+    },
+    // The creator profile's text, only when it differs from the defaults.
+    async () => {
+      const profile = await creatorProfiles.readIfAny();
+      return profile ? renderCreatorProfile(profile) : null;
     },
   );
   apiStory.current = { providers: apiProviders, threads: apiThreads };

@@ -9,6 +9,7 @@ import type {
   ApiProviderRequest,
   ApiProvidersView,
 } from "../../../packages/domain/src/api-providers.ts";
+import type { CreatorProfile } from "../../../packages/domain/src/creator-profile.ts";
 import type { Preferences } from "../../../packages/domain/src/preferences.ts";
 import type {
   PublishRequest,
@@ -429,6 +430,14 @@ export interface DesktopBridge {
   disconnectYoutube(request: PublishRequest): Promise<Reply<YoutubeUploadView>>;
   getPreferences(): Promise<Reply<Preferences>>;
   setPreferences(value: Preferences): Promise<Reply<Preferences>>;
+  /** The creator profile (D1): local standards Magic Edit and the assistant read. */
+  getCreatorProfile(): Promise<Reply<CreatorProfile>>;
+  /** Saves an edited profile; it must name the revision it was loaded at. */
+  saveCreatorProfile(value: CreatorProfile): Promise<Reply<CreatorProfile>>;
+  /** Writes the profile to a file chosen in a native dialog; false when cancelled. */
+  exportCreatorProfile(): Promise<Reply<{ exported: boolean }>>;
+  /** Replaces the profile with a validated file chosen in a native dialog; null when cancelled. */
+  importCreatorProfile(): Promise<Reply<CreatorProfile | null>>;
   listMedia(): Promise<Reply<MediaSummary[]>>;
   importVideo(): Promise<Reply<MediaSummary | null>>;
   readFrame(request: FrameRequest): Promise<Reply<MediaFrame>>;
@@ -572,6 +581,10 @@ export const channels = Object.freeze({
   shortcutFired: "shortcuts:fired",
   preferencesGet: "preferences:get",
   preferencesSet: "preferences:set",
+  creatorProfileGet: "creator-profile:get",
+  creatorProfileSave: "creator-profile:save",
+  creatorProfileExport: "creator-profile:export",
+  creatorProfileImport: "creator-profile:import",
   list: "library:list",
   import: "library:import",
   frame: "library:frame",

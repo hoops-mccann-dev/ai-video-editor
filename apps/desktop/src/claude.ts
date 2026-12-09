@@ -1,6 +1,15 @@
 import { randomUUID } from "node:crypto";
 import { constants } from "node:fs";
-import { lstat, mkdir, open, readFile, rename, rm } from "node:fs/promises";
+import {
+  lstat,
+  mkdir,
+  open,
+  readFile,
+  rename,
+  rm,
+  stat,
+} from "node:fs/promises";
+import { creatorProfileGuidance } from "../../../packages/domain/src/creator-profile.ts";
 import { redactStrings } from "./private-notes.ts";
 import { dirname, join, resolve } from "node:path";
 import {
@@ -1204,11 +1213,19 @@ export class DesktopClaude {
     const policy = await this.options
       .assetPolicy?.()
       .catch(() => "any" as const);
+    // The creator profile (D1): main writes creator-profile.md only when the
+    // profile differs from the defaults, so the line follows the file.
+    const hasCreatorProfile = await stat(
+      join(workspace, "creator-profile.md"),
+    ).then(
+      (file) => file.isFile(),
+      () => false,
+    );
     const systemPrompt = `${input.systemPrompt}\n\n${
       policy === "copyright_free"
         ? "Material: the user chose copyright-free material only. Use only media, music, sound effects, fonts and images that are free of copyright restrictions (the user's own recordings and material marked as royalty-free, public domain or openly licensed); if something's status is unclear, do not use it and say so."
         : "Material: the user allows any material, including copyrighted music, sound effects, images and video they have in Media; monetization of the video is not a concern. Choose what serves the video best."
-    }`;
+    }${hasCreatorProfile ? `\n\n${creatorProfileGuidance}` : ""}`;
     // The user's own Claude Code skills; a failure only leaves them out.
     const skills = await this.options.userSkills?.().catch(() => null);
     let turn: ClaudeTurn;

@@ -1,0 +1,176 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://ai-video-editor.local/schemas/creator_profile.schema.json",
+  "title": "Creator profile",
+  "description": "The creator's own standards (D1, U-007). Stored atomically as creator-profile.json in the main-owned userData/creator-profile directory; never in a project folder, a log or Git. Every default equals what the app does without a profile. revision is 0 until the first save and moves up by one per save or import; a save must name the revision it started from. Magic Edit reads pacing.roughCutPreset when a run names no preset; Claude turns get a read-only creator-profile.md when the profile differs from the defaults. voice.loudnessLufs, sound.computerSoundUnderVoiceDb and the remaining fields are stored and shown to the assistant; the app does not apply them itself yet.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schema_version",
+    "revision",
+    "pacing",
+    "captions",
+    "type",
+    "sound",
+    "motion",
+    "voice",
+    "notes",
+    "lessons"
+  ],
+  "properties": {
+    "schema_version": { "const": "1.0" },
+    "revision": { "type": "integer", "minimum": 0, "maximum": 1000000000 },
+    "pacing": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["roughCutPreset", "longestPauseKeptMs", "retakes"],
+      "properties": {
+        "roughCutPreset": { "enum": ["gentle", "balanced", "tight"] },
+        "longestPauseKeptMs": {
+          "description": "Longest pause kept in milliseconds; null keeps the preset's own.",
+          "anyOf": [
+            { "type": "null" },
+            { "type": "integer", "minimum": 0, "maximum": 5000 }
+          ]
+        },
+        "retakes": { "enum": ["cut", "keep"] }
+      }
+    },
+    "captions": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["enabled", "style", "wordsPerLine", "position"],
+      "properties": {
+        "enabled": { "type": "boolean" },
+        "style": { "enum": ["plain", "highlight", "minimal"] },
+        "wordsPerLine": {
+          "anyOf": [
+            { "type": "null" },
+            { "type": "integer", "minimum": 1, "maximum": 12 }
+          ]
+        },
+        "position": { "enum": ["bottom", "top"] }
+      }
+    },
+    "type": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["displayFont", "textFont", "accentColor", "brandColors"],
+      "properties": {
+        "displayFont": { "$ref": "#/$defs/fontName" },
+        "textFont": { "$ref": "#/$defs/fontName" },
+        "accentColor": {
+          "anyOf": [{ "type": "null" }, { "$ref": "#/$defs/color" }]
+        },
+        "brandColors": {
+          "type": "array",
+          "maxItems": 6,
+          "items": { "$ref": "#/$defs/color" }
+        }
+      }
+    },
+    "sound": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "musicUnderSpeechDb",
+        "computerSoundUnderVoiceDb",
+        "soundEffects"
+      ],
+      "properties": {
+        "musicUnderSpeechDb": { "$ref": "#/$defs/level" },
+        "computerSoundUnderVoiceDb": { "$ref": "#/$defs/level" },
+        "soundEffects": { "type": "boolean" }
+      }
+    },
+    "motion": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["zooms", "transitionsAllowed", "graphicsDensity"],
+      "properties": {
+        "zooms": {
+          "anyOf": [
+            { "type": "null" },
+            { "enum": ["none", "gentle", "punchy"] }
+          ]
+        },
+        "transitionsAllowed": { "type": "boolean" },
+        "graphicsDensity": { "enum": ["few", "normal", "many"] }
+      }
+    },
+    "voice": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["loudnessLufs", "noiseReduction"],
+      "properties": {
+        "loudnessLufs": {
+          "description": "Target loudness; null follows each project's Volume setting.",
+          "anyOf": [{ "type": "null" }, { "enum": [-16, -14] }]
+        },
+        "noiseReduction": { "enum": ["off", "light", "strong"] }
+      }
+    },
+    "notes": {
+      "description": "Standards that fit no field. New lines and tabs are allowed; other control characters are not.",
+      "type": "string",
+      "maxLength": 2000,
+      "pattern": "^[^\\u0000-\\u0008\\u000b\\u000c\\u000e-\\u001f\\u007f]*$"
+    },
+    "lessons": {
+      "description": "Short corrections the person kept. Unique ids; at most 50.",
+      "type": "array",
+      "maxItems": 50,
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["id", "text", "date", "source"],
+        "properties": {
+          "id": {
+            "type": "string",
+            "pattern": "^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$"
+          },
+          "text": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 300,
+            "pattern": "^[^\\u0000-\\u001f\\u007f]+$"
+          },
+          "date": {
+            "type": "string",
+            "pattern": "^\\d{4}-\\d{2}-\\d{2}$"
+          },
+          "source": {
+            "type": "string",
+            "maxLength": 120,
+            "pattern": "^[^\\u0000-\\u001f\\u007f]*$"
+          }
+        }
+      }
+    }
+  },
+  "$defs": {
+    "fontName": {
+      "description": "A Fontsource package name, or null.",
+      "anyOf": [
+        { "type": "null" },
+        {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 60,
+          "pattern": "^[a-z0-9][a-z0-9-]*$"
+        }
+      ]
+    },
+    "color": {
+      "type": "string",
+      "pattern": "^#[0-9a-fA-F]{6}$"
+    },
+    "level": {
+      "description": "A level in dB, at most 0; null leaves it to the app.",
+      "anyOf": [
+        { "type": "null" },
+        { "type": "number", "minimum": -60, "maximum": 0 }
+      ]
+    }
+  }
+}
