@@ -1,17 +1,19 @@
 # Urushi coordinator RESUME
 
-## Status (2026-12-09 16:36)
+## Status (2026-12-09 16:53)
 
-- **Branch / build:** `main` at `aadf2f8` plus docs (8 commits ahead of `origin`). Guest packaged build of 2026-11-13 20:34 matches the last app commit; no fresh guest build tonight (C: under 30 GB, Docker disk only grows).
-- **Gate A reached:** audit, roadmap, decisions, test matrix and readiness written (`docs/urushi/`). `npm run check` on the host: 760 of 773 pass; two stale tests fixed (3/3), one load flake passes alone. Native smoke in the guest: 9 of 10 pass (desktop, app-identity, step-screens, recording, recording-recovery, camera-recording, export, magic-edit, captions). `playback` fails: a frame of a removed part or a black frame can show when playback crosses a cut (assigned to the gate C worker).
-- **Running:** B1 recording check backend (meter, clipping, disk estimate; worker in the main checkout); gate C editing and export path (relink, YouTube presets, render queue, real-footage regression; worktree worker); gate E publishing API research and YouTube upload against a mock server (worktree worker).
-- **Open:** B1 dialog UI (needs previews), B2 markers, B3 separate audio tracks, B4 window capture and 60 fps, B5 Windows installer and checkpoint B.
+- **Branch / build:** `main` at the merge of gate E (not pushed). Guest packaged build of 2026-11-13 still the newest; no guest rebuild while C: is under 30 GB.
+- **Gate A reached 16:36** (host check 760/773 with fixes, 9/10 native smoke in the guest; `playback` cut-flash defect open, assigned to the gate C worker).
+- **Merged today:** B1 recording check backend (`recording:check`, `recording:levels`; 21 focused tests pass, recorder timing tests 15/15 on a quieter run); gate E YouTube upload against a mock Google server plus Reddit hand-post packages and research (`docs/research/PUBLISHING_APIS.md`, U-008; 38 focused tests pass). Native runs of both are pending a guest run.
+- **Running:** B0 Windows capture backend (ddagrab, window capture, 60 fps, hardware H.264 "High quality, smaller" option on the AMD GPU); gate C worker (relink, YouTube presets, render queue, playback cut-flash fix) in its own worktree.
+- **Measured sizes (2026-12-09, his footage, app settings):** lossless 1440p30 screen 0.8 GB/min (UI) to 3.9 GB/min (busy game); lossless 720p camera 0.2 to 1.2 GB/min; AMD H.264 QP16 1440p60 0.31 GB/min; AMD HEVC QP18 0.16 GB/min.
 
 ## Needs the owner (one list)
 
-1. **Image tool sign-in has lapsed** (401 on refresh). Every visible UI change needs generated previews first, so the recording check dialog waits for this sign-in.
-2. **Claude in the app:** the account signed in to the guest's Claude Code is in an organization that has turned off Claude Code for subscriptions (`oauth_org_not_allowed`, since 2026-11-06). Real-footage AI edits need either a personal Claude account signed in to that CLI (he types the code himself) or an API provider of his choice.
-3. **Recording drive:** lossless FFV1 takes are large. C: has about 40 GB free. Which drive should tutorial recordings go to?
+1. **Recording space:** lossless needs a drive with at least 250 GB for an hour, or he uses the new high-quality option on C: (about 20 GB per hour; free about 40 GB). Asked through the main coordinator.
+2. **Claude sign-in:** he is signing in to his Claude Code CLI (`%USERPROFILE%\.localin\claude.exe`); the main coordinator says when it works. No API key meanwhile.
+3. **Image tool:** my session's gptimage server holds a rotated refresh token (401 invalid_refresh_token while status says authenticated). The main coordinator was asked to run the recording-dialog preview request (`local-data/urushi-coordinator/preview-request-record-check.md`). The dialog UI waits for that preview.
+4. **Checkpoint E (later):** his own Google Cloud project and Desktop OAuth client (`docs/guide/youtube-upload.md`), then one private test upload.
 
 ## Decisions taken tonight
 
