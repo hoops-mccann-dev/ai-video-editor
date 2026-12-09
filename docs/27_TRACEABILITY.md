@@ -137,3 +137,4 @@ P1 acceptance is recorded in `docs/workflow/results/P1.json` against verified pu
 | Audio cleanup for exports | 15, 44; desktop IPC `audio:*`, export result `audioCleaned` | P8-06 (partial) | `tests/media/export-render.test.ts` (loudness within 1.5 LU of -16 LUFS, wider speech-to-noise gap, exact sample count, master still verified) and the packaged captions test exporting with volume evening on |
 
 Release status and the list of what is not verified: `docs/52_RELEASE_READINESS.md`.
+| Media relink with folder search (C4) | 07, urushi/ROADMAP C4; typed `projects:relink` IPC (optional `search: folder`, result `relinked`/`cancelled`/`not_found`); media-engine, native-electron, security-privacy | Urushi C4 | Main-owned dialogs only, SHA-256 equality before the managed copy is restored, bounded folder search, edits and Undo untouched; `tests/media/relink.test.ts`, `test_desktop_ipc`. Native Home flow still pending a guest run |

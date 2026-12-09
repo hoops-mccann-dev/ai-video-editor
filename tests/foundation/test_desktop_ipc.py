@@ -883,9 +883,13 @@ class DesktopIpcContractTests(unittest.TestCase):
                     {**issue, 'sources': [{**issue['sources'][0], 'name': '/private/part-1.mp4'}]},
                     {**issue, 'sources': [{**issue['sources'][0], 'path': '/private/part-1.mp4'}]}]:
             self.invalid({'channel': 'projects:source-issues', 'response': {'ok': True, 'value': [bad]}})
-        for result in ['relinked', 'cancelled']:
+        for result in ['relinked', 'cancelled', 'not_found']:
             self.valid({'channel': 'projects:relink', 'payload': {'id': project_id, 'sourceId': source_id},
                         'response': {'ok': True, 'value': result}})
+        self.valid({'channel': 'projects:relink', 'payload': {'id': project_id, 'sourceId': source_id, 'search': 'folder'},
+                    'response': {'ok': True, 'value': 'not_found'}})
+        self.invalid({'channel': 'projects:relink', 'payload': {'id': project_id, 'sourceId': source_id, 'search': '/private'},
+                      'response': {'ok': True, 'value': 'not_found'}})
         self.valid({'channel': 'projects:relink', 'payload': {'id': project_id, 'sourceId': source_id},
                     'response': {'ok': False, 'message': 'That file is not the video this project was made from.'}})
         for payload in [{'id': project_id}, {'id': project_id, 'sourceId': '/private/part-1.mp4'},

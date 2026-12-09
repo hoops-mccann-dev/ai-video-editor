@@ -3073,10 +3073,31 @@ async function start(): Promise<void> {
       if (!missing) throw new UserFacingError("This video is already found.");
       // The place it came from, or the same folder under another name, is
       // tried first; a file counts only when its content matches.
-      let candidate = await library.findRelinkCandidate(
-        request.sourceId,
-        controller.signal,
-      );
+      let candidate: string | null;
+      if (request.search === "folder") {
+        // The person names a folder in main's own dialog; only a file whose
+        // content hash matches is ever used.
+        const chosen = await dialog.showOpenDialog(window, {
+          title: `Search a folder for ${missing.name}`,
+          properties: ["openDirectory"],
+        });
+        if (
+          chosen.canceled ||
+          !chosen.filePaths[0] ||
+          controller.signal.aborted
+        )
+          return "cancelled";
+        candidate = await library.searchFolderForSource(
+          request.sourceId,
+          chosen.filePaths[0],
+          { signal: controller.signal },
+        );
+        if (!candidate) return "not_found";
+      } else
+        candidate = await library.findRelinkCandidate(
+          request.sourceId,
+          controller.signal,
+        );
       if (!candidate) {
         const selected = await dialog.showOpenDialog(window, {
           title: `Find ${missing.name}`,

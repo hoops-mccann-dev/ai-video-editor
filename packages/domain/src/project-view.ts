@@ -85,9 +85,15 @@ export interface ProjectSourceIssue {
 /** Asks main to find (and, if needed, ask for) the file of one source. */
 export interface ProjectRelinkRequest extends ProjectRequest {
   sourceId: string;
+  /**
+   * "folder": main asks for a folder in its own dialog and searches it (and
+   * its subfolders, bounded) for a file whose hash matches. Absent: the
+   * original place, then a file dialog.
+   */
+  search?: "folder";
 }
 /** What a relink attempt did; the file is chosen in a main-owned dialog. */
-export type ProjectRelinkResult = "relinked" | "cancelled";
+export type ProjectRelinkResult = "relinked" | "cancelled" | "not_found";
 export interface ProjectFrameRequest {
   projectId: string;
   draftId: string;
@@ -460,14 +466,18 @@ export function assertTwoSourceProjectRequest(
 export function assertProjectRelinkRequest(
   value: unknown,
 ): asserts value is ProjectRelinkRequest {
-  exact(value, ["id", "sourceId"]);
+  if (value && typeof value === "object" && Object.hasOwn(value, "search")) {
+    exact(value, ["id", "sourceId", "search"]);
+    if (value.search !== "folder") invalid();
+  } else exact(value, ["id", "sourceId"]);
   id(value.id);
   id(value.sourceId);
 }
 export function assertProjectRelinkResult(
   value: unknown,
 ): asserts value is ProjectRelinkResult {
-  if (value !== "relinked" && value !== "cancelled") invalid();
+  if (value !== "relinked" && value !== "cancelled" && value !== "not_found")
+    invalid();
 }
 export function assertProjectSourceIssues(
   value: unknown,

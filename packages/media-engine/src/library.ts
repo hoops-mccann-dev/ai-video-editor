@@ -1,6 +1,6 @@
 import { createHash, randomUUID } from "node:crypto";
 import { constants } from "node:fs";
-import type { Stats } from "node:fs";
+import type { Dirent, Stats } from "node:fs";
 import {
   lstat,
   mkdir,
@@ -503,6 +503,65 @@ export class MediaLibrary {
     for (const name of names) {
       assertNotCancelled(signal);
       if (await matches(join(folder, name))) return join(folder, name);
+    }
+    return null;
+  }
+  /**
+   * Searches a folder the person chose (and its subfolders) for the video.
+   * Only files with exactly the recorded size are read; one counts only when
+   * its bytes hash to the recorded value. Bounded in entries looked at, folder
+   * depth and time, and it never follows links or changes anything. Null when
+   * nothing matches within the bounds.
+   */
+  async searchFolderForSource(
+    id: string,
+    folder: string,
+    options: {
+      signal?: AbortSignal;
+      maxEntries?: number;
+      maxDepth?: number;
+      maxMs?: number;
+    } = {},
+  ): Promise<string | null> {
+    await this.initialize();
+    const entry = await this.entryRecord(id);
+    if (!isAbsolute(folder)) invalid();
+    const wanted = entry.source;
+    const limit = options.maxEntries ?? 20_000;
+    const depthLimit = options.maxDepth ?? 6;
+    const deadline = Date.now() + (options.maxMs ?? 120_000);
+    const managed = join(this.root, "assets", entry.source.file);
+    let seen = 0;
+    const queue: { path: string; depth: number }[] = [
+      { path: resolve(folder), depth: 0 },
+    ];
+    while (queue.length) {
+      const here = queue.shift()!;
+      let names: Dirent[];
+      try {
+        names = await readdir(here.path, { withFileTypes: true });
+      } catch {
+        continue;
+      }
+      names.sort((a, b) => a.name.localeCompare(b.name));
+      for (const item of names) {
+        assertNotCancelled(options.signal);
+        if (++seen > limit || Date.now() > deadline) return null;
+        const path = join(here.path, item.name);
+        if (item.isSymbolicLink()) continue;
+        if (item.isDirectory()) {
+          if (here.depth < depthLimit)
+            queue.push({ path, depth: here.depth + 1 });
+          continue;
+        }
+        if (!item.isFile() || path === managed) continue;
+        try {
+          if ((await lstat(path)).size !== wanted.size) continue;
+          if ((await hash(path, options.signal)) === wanted.sha256) return path;
+        } catch (error) {
+          if (options.signal?.aborted) throw error;
+        }
+      }
     }
     return null;
   }

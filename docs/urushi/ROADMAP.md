@@ -33,7 +33,7 @@ Goal: a real sample is imported, edited automatically and by hand, captioned, mi
 | C1 | Restore a working AI route for real-footage tests (the guest's Claude account is blocked by its organization; owner decision). Until then the deterministic Magic Edit tightening and manual tools are tested without a model. |
 | C2 | Real-footage regression: the owner's two recordings as one project in the guest, Magic Edit, manual corrections, captions, sound, export to the lossless master and an MP4, frames and loudness checked. |
 | C3 | Audio for screen tutorials: use B3's separate tracks (game sound ducked under voice), per-part gain, waveform in the timeline lane. Built so far (2026-12-09): the export and short clips mix the separate files (voice on top, computer sound 11 dB under speech, one Computer sound slider in the Audio card shown only for such recordings, also `audio.configure`); media tests pass. Preview (2026-12-10): a preview-only mixed audio copy follows the level and the ducking (media tests pass). Not built: per-part gain, waveform lane; no native window or real device run. |
-| C4 | Media relink for moved or renamed sources (hash-checked). |
+| C4 | Media relink for moved or renamed sources (hash-checked). Backend built (2026-12-10): Home lists waiting projects, relink by hash from the original place or a main-owned file dialog, plus a bounded folder search (`search: "folder"`); media tests pass, no Home control for the folder search and no native run yet. |
 | C5 | Export presets for YouTube (1080p, 1440p, 4K H.264 high bitrate) and a render queue (main video plus shorts in one go). |
 | C6 | **Checkpoint C**: the owner edits a real sample with Magic Edit and by hand, and judges it against his standards. |
 

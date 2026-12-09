@@ -2726,7 +2726,7 @@
                   "const": true
                 },
                 "value": {
-                  "enum": ["relinked", "cancelled"]
+                  "enum": ["relinked", "cancelled", "not_found"]
                 }
               }
             }
@@ -5999,9 +5999,12 @@
         "sourceId": {
           "type": "string",
           "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$"
+        },
+        "search": {
+          "const": "folder"
         }
       },
-      "description": "A project ID and one of its media source IDs. Paths are never accepted."
+      "description": "A project ID and one of its media source IDs; search folder makes main ask for a folder in its own dialog and search it. Paths are never accepted."
     },
     "projectSourceIssue": {
       "type": "object",

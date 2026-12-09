@@ -265,3 +265,70 @@ test("a project with a missing video is listed as waiting and keeps its edits an
   assert.equal(undone.draft.timeline.clips.length, 1);
   assert.equal(undone.draft.timeline_sha256, created.revision.timeline_sha256);
 });
+
+test("a chosen folder is searched by size and hash, within bounds, without touching files", async () => {
+  const { root, source, library, media, managed } = await fixture();
+  const bytes = await readFile(source);
+  await rename(managed, join(root, "elsewhere.bin"));
+  const search = join(root, "search");
+  const deep = join(search, "a", "b");
+  await mkdir(deep, { recursive: true });
+  // A same-size decoy and a smaller file are never offered.
+  const decoy = Buffer.from(bytes);
+  decoy[0] = decoy[0]! ^ 0xff;
+  await writeFile(join(search, "decoy.mkv"), decoy);
+  await writeFile(join(search, "small.mkv"), bytes.subarray(0, 10));
+  assert.equal(await library.searchFolderForSource(media.id, search), null);
+
+  // The right bytes under another name in a subfolder are found.
+  const found = join(deep, "renamed take.mkv");
+  await copyFile(source, found);
+  const before = await tree(search);
+  assert.equal(await library.searchFolderForSource(media.id, search), found);
+  // Bounds: too shallow, too few entries, no time.
+  assert.equal(
+    await library.searchFolderForSource(media.id, search, { maxDepth: 1 }),
+    null,
+  );
+  assert.equal(
+    await library.searchFolderForSource(media.id, search, { maxEntries: 2 }),
+    null,
+  );
+  assert.equal(
+    await library.searchFolderForSource(media.id, search, { maxMs: -1 }),
+    null,
+  );
+  // A relative folder is refused; a missing one finds nothing.
+  await assert.rejects(library.searchFolderForSource(media.id, "search"));
+  assert.equal(
+    await library.searchFolderForSource(media.id, join(root, "nowhere")),
+    null,
+  );
+  // A cancelled search stops.
+  const controller = new AbortController();
+  controller.abort();
+  await assert.rejects(
+    library.searchFolderForSource(media.id, search, {
+      signal: controller.signal,
+    }),
+  );
+  // Searching changed nothing; relinking the found file restores the source.
+  assert.deepEqual(await tree(search), before);
+  await library.relinkSource(media.id, found);
+  assert.equal((await library.sourceHealth(media.id)).state, "ok");
+  assert.equal(sha(await readFile(found)), sha(bytes));
+  assert.equal(sha(await readFile(source)), sha(bytes));
+  await rm(root, { recursive: true, force: true });
+});
+
+test("the relink request accepts only the folder search switch", () => {
+  const id = "11111111-1111-4111-8111-111111111111";
+  const other = "22222222-2222-4222-8222-222222222222";
+  assertProjectRelinkRequest({ id, sourceId: other, search: "folder" });
+  assert.throws(() =>
+    assertProjectRelinkRequest({ id, sourceId: other, search: "/tmp" }),
+  );
+  assert.throws(() =>
+    assertProjectRelinkRequest({ id, sourceId: other, path: "/tmp" }),
+  );
+});
