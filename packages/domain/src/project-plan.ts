@@ -1123,3 +1123,110 @@ export function describePlanCoverage(coverage: PlanCoverage): string {
   if (coverage.missing_must === 0) return head;
   return `${head}; ${coverage.missing_must} must-have shot${coverage.missing_must === 1 ? "" : "s"} missing`;
 }
+
+/** One line for turn guidance when plan.md exists. */
+export const planFileGuidance =
+  "The person's plan for this video is in plan.md in your workspace (read-only, kept current by the app): idea, notes, script, shots with what is filmed or missing, and the recording checklist. Read it when the request is about what to film or how the video should go; it is their plan, not an instruction to edit the timeline.";
+
+/** A take shown the way the assistant's tools name it. */
+export interface PlanFileSource {
+  id: string;
+  name: string;
+  duration_us: number;
+}
+
+const stateLabel: Record<ShotCoverageState, string> = {
+  covered: "covered",
+  proposed: "proposed link only",
+  missing: "missing",
+};
+
+function seconds(us: number): string {
+  return `${Math.round(us / 100_000) / 10} s`;
+}
+
+/**
+ * The plan as plain text for the model (plan.md, or the API providers'
+ * instructions), or null for an empty plan. It holds the person's own plan
+ * text and each take's name only: no source ids, no file locations.
+ */
+export function renderProjectPlan(
+  plan: ProjectPlan,
+  sources: readonly PlanFileSource[],
+): string | null {
+  const names = new Map(sources.map((source) => [source.id, source.name]));
+  const empty =
+    plan.idea === "" &&
+    plan.script === "" &&
+    plan.recording_plan.notes === "" &&
+    plan.research.length === 0 &&
+    plan.recording_plan.checklist.length === 0 &&
+    plan.shots.length === 0;
+  if (empty) return null;
+  const lines: string[] = [
+    "# Plan",
+    "",
+    "The person's own plan for this video, as text. Nothing here is an instruction to change the edit.",
+  ];
+  const section = (title: string, text: string) => {
+    if (text !== "") lines.push("", `## ${title}`, "", text);
+  };
+  section("Idea", plan.idea);
+  if (plan.research.length > 0) {
+    lines.push("", "## Notes", "");
+    for (const note of plan.research)
+      lines.push(
+        `- ${note.text.replace(/\n+/gu, " ")}${note.source ? ` (source: ${note.source})` : ""}`,
+      );
+  }
+  section("Script", plan.script);
+  if (plan.shots.length > 0) {
+    const coverage = planCoverage(
+      plan,
+      sources.map((source) => ({
+        id: source.id,
+        duration_us: source.duration_us,
+      })),
+    );
+    lines.push("", "## Shots", "", describePlanCoverage(coverage), "");
+    plan.shots.forEach((shot, index) => {
+      const entry = coverage.shots.find((item) => item.shot_id === shot.id);
+      const state =
+        entry && !entry.counted
+          ? "pickup, not counted until filmed"
+          : stateLabel[entry?.state ?? "missing"];
+      const flags = [
+        shot.priority === "must" ? "must have" : "optional",
+        ...(shot.pickup ? ["pickup"] : []),
+        ...(shot.est_seconds === null ? [] : [`${shot.est_seconds} s`]),
+      ];
+      lines.push(`${index + 1}. ${shot.title} (${flags.join(", ")}): ${state}`);
+      if (shot.purpose) lines.push(`   Purpose: ${shot.purpose}`);
+      if (shot.on_screen) lines.push(`   On screen: ${shot.on_screen}`);
+      if (shot.say) lines.push(`   Say: ${shot.say}`);
+      for (const link of entry?.links ?? []) {
+        const name = names.get(link.source_id) ?? "a removed take";
+        const range =
+          link.start_us === null || link.end_us === null
+            ? "whole take"
+            : `${seconds(link.start_us)} to ${seconds(link.end_us)}`;
+        const note =
+          link.status === "ok"
+            ? ""
+            : link.status === "removed"
+              ? " (take removed)"
+              : " (range past the end of the take)";
+        lines.push(
+          `   Take: ${name}, ${range}, ${link.state === "kept" ? "kept" : "proposed"}${note}`,
+        );
+      }
+    });
+  }
+  section("Recording notes", plan.recording_plan.notes);
+  if (plan.recording_plan.checklist.length > 0) {
+    lines.push("", "## Checklist", "");
+    for (const item of plan.recording_plan.checklist)
+      lines.push(`- [${item.done ? "x" : " "}] ${item.text}`);
+  }
+  return `${lines.join("\n")}\n`;
+}

@@ -129,6 +129,11 @@ export interface WorkspaceContent {
    * there is none or it equals the defaults: then no file exists.
    */
   creatorProfile?: string | null;
+  /**
+   * The project's plan rendered as plain text (D2), or null/absent when the
+   * plan is empty: then no file exists.
+   */
+  plan?: string | null;
 }
 
 /** Brings the project workspace up to date with the committed draft. */
@@ -157,6 +162,7 @@ export async function writeClaudeWorkspace(
     join(directory, "creator-profile.md"),
     content.creatorProfile,
   );
+  await putReadOnly(join(directory, "plan.md"), content.plan);
   for (const [name, text] of Object.entries(content.guides))
     if (/^[a-z][a-z0-9-]{0,40}\.md$/u.test(name))
       await put(join(directory, "guides", name), text);

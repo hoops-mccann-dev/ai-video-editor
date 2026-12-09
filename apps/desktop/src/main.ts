@@ -131,6 +131,7 @@ import {
 import {
   assertPlanGetRequest,
   assertPlanUpdateRequest,
+  renderProjectPlan,
 } from "../../../packages/domain/src/project-plan.ts";
 import {
   assertTranscriptionJobRequest,
@@ -235,6 +236,7 @@ import { probeSoundFile } from "../../../packages/media-engine/src/sound-probe.t
 import { sweepPartialExports, sweepTemporaryFolders } from "./private-notes.ts";
 import { roughCutTools } from "./rough-cut-playbook.ts";
 import { shortsPickTools } from "./shorts-pick-playbook.ts";
+import { planRunTools } from "./plan-playbook.ts";
 import {
   writeClaudeWorkspace,
   type WorkspaceTimeline,
@@ -2570,6 +2572,19 @@ async function start(): Promise<void> {
       creatorProfile: await creatorProfiles
         .readIfAny()
         .then((profile) => (profile ? renderCreatorProfile(profile) : null)),
+      // Null removes the file: no plan yet, an empty one or an unreadable one.
+      plan: await planAssistant.view(projectId).then(
+        ({ plan, takes }) =>
+          renderProjectPlan(
+            plan,
+            takes.map((take) => ({
+              id: take.source_id,
+              name: take.name,
+              duration_us: take.duration_us,
+            })),
+          ),
+        () => null,
+      ),
     });
   };
   const refreshClaudeWorkspace = (
@@ -2600,6 +2615,12 @@ async function start(): Promise<void> {
       throw new CodexVideoEditToolError("tool_not_available");
     // A full edit runs on the timeline alone; the plan is not its business.
     if (run && typeof name === "string" && planToolNames.has(name))
+      throw new CodexVideoEditToolError("tool_not_available");
+    // A Plan run reads, looks and works on the plan; it never edits.
+    if (
+      claude?.runKind(projectId) === "plan" &&
+      !planRunTools.has(name as string)
+    )
       throw new CodexVideoEditToolError("tool_not_available");
     // Choosing clips only reads, looks and proposes; it never edits.
     if (
@@ -2775,6 +2796,18 @@ async function start(): Promise<void> {
       const profile = await creatorProfiles.readIfAny();
       return profile ? renderCreatorProfile(profile) : null;
     },
+    // The project's plan as text, read-only for the API providers.
+    (projectId) =>
+      planAssistant.view(projectId).then(({ plan, takes }) =>
+        renderProjectPlan(
+          plan,
+          takes.map((take) => ({
+            id: take.source_id,
+            name: take.name,
+            duration_us: take.duration_us,
+          })),
+        ),
+      ),
   );
   apiStory.current = { providers: apiProviders, threads: apiThreads };
   register(channels.apiProvidersGet, async (request) => {

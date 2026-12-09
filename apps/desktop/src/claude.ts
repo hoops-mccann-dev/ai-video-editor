@@ -10,6 +10,12 @@ import {
   stat,
 } from "node:fs/promises";
 import { creatorProfileGuidance } from "../../../packages/domain/src/creator-profile.ts";
+import { planFileGuidance } from "../../../packages/domain/src/project-plan.ts";
+import {
+  planPlaybook,
+  planRunMaxTurns,
+  planRunRequestLimit,
+} from "./plan-playbook.ts";
 import { redactStrings } from "./private-notes.ts";
 import { dirname, join, resolve } from "node:path";
 import {
@@ -195,7 +201,8 @@ const fullEditMaxTurns = 150;
 const roughCutMaxTurns = 150;
 const shortsPickMaxTurns = 60;
 
-export type ClaudeRunKind = "chat" | "full_edit" | "rough_cut" | "shorts_pick";
+export type ClaudeRunKind =
+  "chat" | "full_edit" | "rough_cut" | "shorts_pick" | "plan";
 const transactionIdPattern = /^[A-Za-z0-9][A-Za-z0-9._-]{1,127}$/u;
 
 export interface DesktopClaudeOptions {
@@ -980,6 +987,32 @@ export class DesktopClaude {
     });
   }
 
+  /**
+   * Starts a Plan run (D2): the person's request about their plan, with the
+   * plan playbook. Main restricts the run to reading, looking and the plan
+   * tools. Nothing starts until the person asks.
+   */
+  async startPlanRun(
+    projectId: string,
+    request: string,
+  ): Promise<ClaudeThreadView> {
+    const text = request.trim();
+    if (text === "" || text.length > planRunRequestLimit)
+      throw new ClaudeUserError(
+        `Enter a request of up to ${planRunRequestLimit.toLocaleString("en-US")} characters.`,
+      );
+    if (!this.sessions.has(projectId)) await this.openThread(projectId);
+    const session = this.readySession(projectId);
+    return this.startTurn(session, {
+      shown: text,
+      text,
+      systemPrompt: `${claudeEditorInstructions(projectId)}\n\n${planPlaybook}`,
+      maxTurns: planRunMaxTurns,
+      fullEdit: false,
+      kind: "plan",
+    });
+  }
+
   /** The running turn's kind, or null when nothing is running. */
   runKind(projectId: string): ClaudeRunKind | null {
     const session = this.sessions.get(projectId);
@@ -1221,11 +1254,16 @@ export class DesktopClaude {
       (file) => file.isFile(),
       () => false,
     );
+    // The plan (D2): main writes plan.md only when the plan has content.
+    const hasPlan = await stat(join(workspace, "plan.md")).then(
+      (file) => file.isFile(),
+      () => false,
+    );
     const systemPrompt = `${input.systemPrompt}\n\n${
       policy === "copyright_free"
         ? "Material: the user chose copyright-free material only. Use only media, music, sound effects, fonts and images that are free of copyright restrictions (the user's own recordings and material marked as royalty-free, public domain or openly licensed); if something's status is unclear, do not use it and say so."
         : "Material: the user allows any material, including copyrighted music, sound effects, images and video they have in Media; monetization of the video is not a concern. Choose what serves the video best."
-    }${hasCreatorProfile ? `\n\n${creatorProfileGuidance}` : ""}`;
+    }${hasCreatorProfile ? `\n\n${creatorProfileGuidance}` : ""}${hasPlan ? `\n\n${planFileGuidance}` : ""}`;
     // The user's own Claude Code skills; a failure only leaves them out.
     const skills = await this.options.userSkills?.().catch(() => null);
     let turn: ClaudeTurn;

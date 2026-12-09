@@ -1144,3 +1144,62 @@ test("a turn tells Claude to follow creator-profile.md only when main wrote one"
     });
   }
 });
+
+test("a Plan run reports its kind and points to plan.md only when main wrote one", async () => {
+  const root = await mkdtemp(join(tmpdir(), "claude-plan-run-"));
+  const config = join(root, "claude", "claude-code");
+  const project = "project-plan-run-1";
+  const marker = "plan.md in your workspace";
+  const prompts = async () =>
+    (await readFile(join(config, "fake-log.jsonl"), "utf8"))
+      .trim()
+      .split("\n")
+      .map((line) => JSON.parse(line) as { args: string[] })
+      .filter((entry) => entry.args.includes("--system-prompt"))
+      .map((entry) => entry.args[entry.args.indexOf("--system-prompt") + 1]!);
+  try {
+    const claude = await harness(root);
+    await claude.check();
+    await claude.signIn();
+    await waitFor(
+      () => claude.get(),
+      (value) => value.status === "signed_in",
+      "sign-in",
+    );
+    await claude.openThread(project);
+    await writeFile(
+      join(config, "fake-scenario.json"),
+      JSON.stringify({ kind: "slow_reply" }),
+    );
+    await assert.rejects(() => claude.startPlanRun(project, "   "));
+    await claude.startPlanRun(project, "What am I missing?");
+    assert.equal(claude.runKind(project), "plan");
+    await waitFor(
+      async () => claude.getThread(project),
+      (value) => value.status === "ready",
+      "plan run",
+    );
+    assert.equal(claude.runKind(project), null);
+    const first = (await prompts()).at(-1)!;
+    assert.match(first, /# Helping with the plan/u);
+    assert.ok(!first.includes(marker));
+    // Main wrote plan.md: one guidance line follows the file.
+    const workspace = claude.workspaceFor(project);
+    await mkdir(workspace, { recursive: true });
+    await writeFile(join(workspace, "plan.md"), "# Plan\n");
+    await claude.startPlanRun(project, "Turn my notes into shots");
+    await waitFor(
+      async () => claude.getThread(project),
+      (value) => value.status === "ready",
+      "second plan run",
+    );
+    assert.ok((await prompts()).at(-1)!.includes(marker));
+  } finally {
+    await rm(root, {
+      recursive: true,
+      force: true,
+      maxRetries: 20,
+      retryDelay: 100,
+    });
+  }
+});
