@@ -615,13 +615,20 @@ try {
       { timeout: 15_000 },
     )
     .toBe(true);
-  const revealed = await electron.evaluate(
-    () => (globalThis as unknown as { __revealed: string[] }).__revealed,
-  );
-  assert.ok(
-    revealed.some((path) => path === publishFolder),
-    "Show in folder reveals the Publish folder",
-  );
+  // The earlier tag edits auto-save the text file, so the wait above can pass
+  // before the folder request answers; wait for the reveal itself.
+  await expect
+    .poll(
+      async () =>
+        (
+          await electron.evaluate(
+            () =>
+              (globalThis as unknown as { __revealed: string[] }).__revealed,
+          )
+        ).includes(publishFolder),
+      { message: "Show in folder reveals the Publish folder", timeout: 15_000 },
+    )
+    .toBe(true);
   await page.screenshot({ path: join(evidence, "publish-short.png") });
   await page.locator("#publish-close").click();
   await expect(dialog).toBeHidden();
