@@ -162,11 +162,7 @@ try {
   // The one big action leads; the Rough cut card stays visible beside it
   // (f6aeae3), and the other tools are under More options.
   await expect(page.locator("#auto-edit-more #magic-start")).toBeVisible();
-  for (const id of [
-    "#audio-card",
-    "#captions-card",
-    "#sound-card",
-  ])
+  for (const id of ["#audio-card", "#captions-card", "#sound-card"])
     await expect(page.locator(id)).toBeHidden();
   await page.screenshot({ path: join(evidence, "auto-edit-ready.png") });
 
