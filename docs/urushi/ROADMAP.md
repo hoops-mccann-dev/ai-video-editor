@@ -42,8 +42,8 @@ Goal: a real sample is imported, edited automatically and by hand, captioned, mi
 | Step | Work |
 | --- | --- |
 | D1 | **Creator profile** (U-007): editable local standards for pacing, type, captions, music, motion and voice, plus learned corrections. Magic Edit and the assistant read it. **Status: backend done, Settings section pending its UI preview.** Done: the profile type, validation and schema, a main-owned `creator-profile.json` store, the four `creator-profile:*` IPC channels, the rough-cut preset for "Edit my video", a read-only `creator-profile.md` for Claude turns, and the same text for API providers. Not done: the Settings section, learned lessons (propose and Keep), Codex instructions, and any use of the loudness, computer-sound and most other fields (stored and shown to the assistant only). |
-| D2 | **Plan step before recording**: idea, research notes, script or talking points, shot list and a recording plan, made with the assistant and kept in the project; each shot links to the take that covers it. |
-| D3 | **Zero-to-Hero recording template**: shot list for installation through Agentic Setup, the broad-prompt mod creation, previews, gameplay validation and results; pickups list. Real footage only. |
+| D2 | **Plan step before recording**: idea, research notes, script or talking points, shot list and a recording plan, made with the assistant and kept in the project; each shot links to the take that covers it. Spec: [D2-PLAN-STEP.md](D2-PLAN-STEP.md); nothing built. |
+| D3 | **Zero-to-Hero recording template**: shot list for installation through Agentic Setup, the broad-prompt mod creation, previews, gameplay validation and results; pickups list. Real footage only. Spec: [D3-ZERO-TO-HERO.md](D3-ZERO-TO-HERO.md); nothing built. |
 | D4 | Publishing package written by Claude too (a guarded text run), thumbnail concepts from real frames, 3 titles, description, chapters, tags, pinned comment, SRT, posts. |
 | D5 | Project view showing tasks, takes, versions and deliverables. |
 | D6 | Shorts with camera and face-aware framing; checkpoint D on a representative video. |
