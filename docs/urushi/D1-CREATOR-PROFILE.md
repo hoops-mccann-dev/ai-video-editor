@@ -1,0 +1,42 @@
+# D1: Creator profile (U-007)
+
+## What it is
+
+One editable local profile of the creator's standards. Magic Edit and the assistant read it on every run. It lives in the app's user data (`creator-profile.json`), never in a project folder and never in Git. Projects record only which profile revision a run used.
+
+## Contents
+
+Short fields, each optional, each with a plain default that equals today's behaviour:
+
+| Area | Fields |
+| --- | --- |
+| Pacing | rough-cut preset (Natural, Balanced, Tight); longest pause kept; keep or cut retakes |
+| Captions | on or off by default; style name; words per line; position |
+| Type | display font and text font (Fontsource names); accent colour; brand colours |
+| Music and sound | music under speech level; computer sound under voice level (B3 stems); sound effects on or off |
+| Motion | zooms (none, gentle, punchy); transitions allowed; graphics density (few, normal, many) |
+| Voice | target loudness (-14 or -16 LUFS); noise reduction strength |
+| Notes | free text, up to 2,000 characters: standards that fit no field |
+| Lessons | a list of short corrections, each with the date and where it came from (for example "Undo of a Claude zoom at 0:42"); the person keeps, edits or deletes each one |
+
+## How it is used
+
+- Magic Edit starts from the profile's preset and audio levels instead of the built-in defaults. A choice made in the run still wins for that run.
+- Claude turns get the profile as a read-only `creator-profile.md` in the turn workspace and one line in the system guidance: follow it unless the person's request says otherwise. Codex and API providers get the same text in their instructions.
+- Lessons are proposed, never added silently. When the person undoes an AI change or rewrites AI text, the app may offer one sentence to keep as a lesson; it is stored only on Keep.
+
+## Where it is edited
+
+Settings, a "Creator profile" section: the fields above as plain controls, the notes box and the lessons list. Export and import as a JSON file for moving to another PC. A UI preview comes first (project rule) before the section is built.
+
+## Privacy
+
+The profile is the owner's private preference data. It is never committed, never quoted in public docs, and leaves the PC only inside a model turn the person started (the same rule as project text).
+
+## Tests
+
+- Domain: schema validation, defaults equal today's behaviour, size limits.
+- Magic Edit: a profile preset changes the rough-cut plan; a run choice overrides it.
+- Claude turn: the workspace holds `creator-profile.md`; no profile means no file and unchanged guidance.
+- Lessons: an undo offers a lesson; nothing is stored without Keep.
+- Native: Settings section edits persist across a restart.
