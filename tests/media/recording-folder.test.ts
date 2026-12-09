@@ -346,7 +346,13 @@ test("the recording format preference defaults to the small preset and lossless 
     interfaceScale: 1,
     recordingFormat: { ...lossless, quality: "high_quality", codec: "hevc" },
   });
+  assertPreferences({
+    interfaceScale: 1,
+    recordingFormat: { ...lossless, plannedMinutes: 120 },
+  });
   for (const wrong of [
+    { ...lossless, plannedMinutes: 45 },
+    { ...lossless, plannedMinutes: "60" },
     { ...lossless, quality: "small" },
     { ...lossless, codec: "av1" },
     { ...lossless, frameRate: 24 },

@@ -10,6 +10,7 @@ import type {
   RecordingCheckView,
   RecordingLevel,
 } from "../../../packages/domain/src/recording-check.ts";
+import { isPlannedMinutes } from "../../../packages/domain/src/recording-view.ts";
 import {
   effectiveRecordingFormat,
   type RecordingFormatPreference,
@@ -23,6 +24,7 @@ import {
   meterPeakHoldMs,
   meterReadout,
   roomLine,
+  sizeLines,
   worstProblem,
   type QualityChoice,
 } from "./record-format.ts";
@@ -166,6 +168,9 @@ export function setupRecordPanel(options: {
   const qualityHigh = element<HTMLButtonElement>("record-quality-high");
   const qualityLossless = element<HTMLButtonElement>("record-quality-lossless");
   const qualityNote = element("record-quality-note");
+  const sizeHigh = element("record-size-high");
+  const sizeLossless = element("record-size-lossless");
+  const planned = element<HTMLSelectElement>("record-planned");
   const fps30 = element<HTMLButtonElement>("record-fps-30");
   const fps60 = element<HTMLButtonElement>("record-fps-60");
   const levelNote = element("record-level-note");
@@ -232,6 +237,7 @@ export function setupRecordPanel(options: {
       quality: choice.quality,
       ...(choice.quality === "high_quality" ? { codec: choice.codec } : {}),
       frame_rate: choice.frameRate,
+      planned_minutes: choice.plannedMinutes,
     };
   }
 
@@ -248,6 +254,16 @@ export function setupRecordPanel(options: {
     noticeText.textContent = problem?.message ?? "";
     if (problem) start.setAttribute("aria-describedby", "record-notice-text");
     else start.removeAttribute("aria-describedby");
+    // A failed check keeps the sizes already shown.
+    if (view) {
+      const sizes = sizeLines(view);
+      sizeHigh.textContent = sizes.high_quality
+        ? `High quality: ${sizes.high_quality}`
+        : "";
+      sizeLossless.textContent = sizes.lossless
+        ? `Lossless: ${sizes.lossless}`
+        : "";
+    }
     room.textContent = view ? roomLine(view) : "";
     room.title = view?.folder.path ?? "";
     folderDefault.hidden = !view || view.folder.is_default;
@@ -329,6 +345,8 @@ export function setupRecordPanel(options: {
     const high = choice.quality === "high_quality";
     qualityHigh.hidden = choice.losslessOnly;
     qualityNote.hidden = !choice.losslessOnly;
+    sizeHigh.hidden = choice.losslessOnly;
+    planned.value = String(choice.plannedMinutes);
     qualityHigh.setAttribute("aria-checked", String(high));
     qualityLossless.setAttribute("aria-checked", String(!high));
     qualityHigh.tabIndex = high ? 0 : -1;
@@ -351,6 +369,7 @@ export function setupRecordPanel(options: {
       quality: choice.losslessOnly ? stored.quality : choice.quality,
       codec: stored.codec,
       frameRate: choice.frameRate,
+      plannedMinutes: choice.plannedMinutes,
     };
     try {
       const current = await window.desktop.getPreferences();
@@ -373,7 +392,11 @@ export function setupRecordPanel(options: {
   function pickQuality(update: Partial<QualityChoice>): void {
     if (!choice || busy) return;
     const next = { ...choice, ...update };
-    if (next.quality === choice.quality && next.frameRate === choice.frameRate)
+    if (
+      next.quality === choice.quality &&
+      next.frameRate === choice.frameRate &&
+      next.plannedMinutes === choice.plannedMinutes
+    )
       return;
     choice = next;
     renderQuality();
@@ -414,6 +437,10 @@ export function setupRecordPanel(options: {
   segmented([fps30, fps60], (button) =>
     pickQuality({ frameRate: button === fps60 ? 60 : 30 }),
   );
+  planned.addEventListener("change", () => {
+    const minutes = Number(planned.value);
+    if (isPlannedMinutes(minutes)) pickQuality({ plannedMinutes: minutes });
+  });
 
   // --- Level meters. ---------------------------------------------------------
 

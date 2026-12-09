@@ -13,6 +13,8 @@ While recording, you can **Pause** and **Resume**. **Stop** saves the take, name
 
 ## How long you can record, and where
 
+Beside the quality choice the dialog shows about how big an hour of each format is, for example "about 18 GB per hour" for High quality and "about 190 GB per hour" for Lossless; the figures follow your screen size, frame rate, camera and sound choices. **Planned length** (15 min to 3 h, 1 h by default and remembered) is how long you expect to record: if the drive cannot hold that much, the dialog says how long it can hold and suggests a smaller format or another folder.
+
 The line at the bottom says how much recording fits, for example "Room for about 1 h 50 min on C:". **Change** chooses another folder for recordings; **Use default** goes back to the app's own folder. If something would stop the recording (too little space, a missing drive or device), the dialog names it above that line, and **Start recording** stays off until it is fixed. A warning in amber still lets you record.
 
 ## Quality

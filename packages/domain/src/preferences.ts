@@ -1,8 +1,10 @@
 import { assertShortcutChoices, type ShortcutChoices } from "./shortcuts.ts";
 import { assertThemeChoice, type ThemeChoice } from "./theme.ts";
 import {
+  isPlannedMinutes,
   recordingCodecs,
   recordingQualities,
+  type PlannedMinutes,
   type RecordingCodec,
   type RecordingQuality,
 } from "./recording-view.ts";
@@ -32,6 +34,8 @@ export interface RecordingFormatPreference {
   quality: RecordingQuality;
   codec: RecordingCodec;
   frameRate: 30 | 60;
+  /** The length planned in the recording dialog; one hour when absent. */
+  plannedMinutes?: PlannedMinutes;
 }
 
 /** The recording format in effect: the small preset unless chosen otherwise. */
@@ -55,10 +59,11 @@ function assertRecordingFormatPreference(
     typeof value !== "object" ||
     Array.isArray(value) ||
     Object.getPrototypeOf(value) !== Object.prototype ||
-    Object.keys(value).length !== 3 ||
+    Object.keys(value).length !== ("plannedMinutes" in value ? 4 : 3) ||
     !("quality" in value) ||
     !("codec" in value) ||
     !("frameRate" in value) ||
+    ("plannedMinutes" in value && !isPlannedMinutes(value.plannedMinutes)) ||
     !recordingQualities.includes(value.quality as RecordingQuality) ||
     !recordingCodecs.includes(value.codec as RecordingCodec) ||
     (value.frameRate !== 30 && value.frameRate !== 60)

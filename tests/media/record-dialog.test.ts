@@ -11,6 +11,7 @@ import {
   meterLevel,
   meterReadout,
   roomLine,
+  sizeLines,
   worstProblem,
 } from "../../apps/desktop/renderer/record-format.ts";
 import type { RecordingCheckView } from "../../packages/domain/src/recording-check.ts";
@@ -25,6 +26,7 @@ const check = (
   format: { quality: "high_quality", codec: "h264" },
   folder: { path, is_default: isDefault },
   bytes_per_minute: 1,
+  per_hour_bytes: { lossless: 60, high_quality: 60 },
   minutes,
   problems: [],
 });
@@ -87,6 +89,7 @@ test("the quality choice follows the preference and what the computer can encode
     quality: "high_quality",
     codec: "h264",
     frameRate: 30,
+    plannedMinutes: 60,
     losslessOnly: false,
   });
   // No hardware encoder: only lossless is offered.
@@ -94,6 +97,7 @@ test("the quality choice follows the preference and what the computer can encode
     quality: "lossless",
     codec: "h264",
     frameRate: 60,
+    plannedMinutes: 60,
     losslessOnly: true,
   });
   // HEVC stays when the preference asks and the computer has it…
@@ -110,6 +114,23 @@ test("the quality choice follows the preference and what the computer can encode
     initialQuality({ ...preference, quality: "lossless" }, ["h264"]).quality,
     "lossless",
   );
+  // The planned length is remembered, one hour when never chosen.
+  assert.equal(
+    initialQuality({ ...preference, plannedMinutes: 180 }, ["h264"])
+      .plannedMinutes,
+    180,
+  );
+});
+
+test("the size lines come from the check and are empty without one", () => {
+  assert.deepEqual(sizeLines(null), { high_quality: "", lossless: "" });
+  const view = (high: number | null) =>
+    ({ per_hour_bytes: { lossless: 190e9, high_quality: high } }) as never;
+  assert.deepEqual(sizeLines(view(18.2e9)), {
+    high_quality: "about 18 GB per hour",
+    lossless: "about 190 GB per hour",
+  });
+  assert.equal(sizeLines(view(null)).high_quality, "");
 });
 
 test("meters map -60 to 0 dBFS, jump up and fall back smoothly", () => {

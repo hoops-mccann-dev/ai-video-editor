@@ -283,6 +283,16 @@
             30,
             60
           ]
+        },
+        "plannedMinutes": {
+          "description": "The length planned in the recording dialog; one hour when absent.",
+          "enum": [
+            15,
+            30,
+            60,
+            120,
+            180
+          ]
         }
       }
     }

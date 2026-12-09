@@ -454,19 +454,27 @@ class DesktopIpcContractTests(unittest.TestCase):
         request = {'schema_version': '1.0', 'display_id': 'display-1', 'microphone_id': 'pulse-1'}
         fmt = {'quality': 'high_quality', 'codec': 'h264'}
         folder = {'path': 'D:\\Recordings', 'is_default': False}
-        ok = {'status': 'ok', 'free_bytes': 500000000000, 'format': fmt, 'folder': folder, 'bytes_per_minute': 1900000000, 'minutes': 120, 'problems': []}
-        warn = {'status': 'warn', 'free_bytes': 90000000000, 'format': fmt, 'folder': folder, 'bytes_per_minute': 1900000000, 'minutes': 22,
+        hour = {'lossless': 684000000000, 'high_quality': 18000000000}
+        ok = {'status': 'ok', 'free_bytes': 500000000000, 'format': fmt, 'folder': folder, 'bytes_per_minute': 1900000000, 'per_hour_bytes': hour, 'minutes': 120, 'problems': []}
+        warn = {'status': 'warn', 'free_bytes': 90000000000, 'format': fmt, 'folder': folder, 'bytes_per_minute': 1900000000, 'per_hour_bytes': hour, 'minutes': 22,
                 'problems': [{'severity': 'warn', 'source': 'disk', 'message': 'About 22 minutes of recording fit on this drive. Free some space for a longer recording.'}]}
-        unknown = {'status': 'warn', 'free_bytes': None, 'format': {'quality': 'lossless', 'codec': None}, 'folder': dict(folder, is_default=True), 'bytes_per_minute': 1900000000, 'minutes': None,
+        unknown = {'status': 'warn', 'free_bytes': None, 'format': {'quality': 'lossless', 'codec': None}, 'folder': dict(folder, is_default=True), 'bytes_per_minute': 1900000000, 'per_hour_bytes': hour, 'minutes': None,
                    'problems': [{'severity': 'warn', 'source': 'disk', 'message': 'The free space on this drive could not be checked.'}]}
         for value in [ok, warn, unknown]:
             self.valid({'channel': 'recording:check', 'payload': request, 'response': {'ok': True, 'value': value}})
         self.valid({'channel': 'recording:check', 'payload': dict(request, camera_id='dshow-video-1', desktop_audio=True), 'response': {'ok': False, 'message': 'x'}})
-        for wrong in [dict(request, display_id='../x'), dict(request, extra=1), {'schema_version': '1.0'}]:
+        for minutes in [15, 30, 60, 120, 180]:
+            self.valid({'channel': 'recording:check', 'payload': dict(request, planned_minutes=minutes), 'response': {'ok': True, 'value': ok}})
+        self.valid({'channel': 'recording:check', 'payload': request, 'response': {'ok': True, 'value': dict(ok, per_hour_bytes={'lossless': 684000000000, 'high_quality': None})}})
+        for wrong in [dict(request, display_id='../x'), dict(request, extra=1), {'schema_version': '1.0'},
+                      dict(request, planned_minutes=45), dict(request, planned_minutes='60')]:
             self.invalid({'channel': 'recording:check', 'payload': wrong, 'response': {'ok': True, 'value': ok}})
         for source in ['window', 'format', 'folder']:
             self.valid({'channel': 'recording:check', 'payload': request, 'response': {'ok': True, 'value': dict(warn, problems=[dict(warn['problems'][0], source=source)])}})
-        for wrong in [dict(ok, status='fine'), dict(ok, minutes=-1), dict(ok, path='C:/x'),
+        for wrong in [dict(ok, status='fine'), dict(ok, minutes=-1),
+                      dict(ok, per_hour_bytes={'lossless': 1}),
+                      dict(ok, per_hour_bytes=dict(hour, high_quality=-1)),
+                      {key: value for key, value in ok.items() if key != 'per_hour_bytes'}, dict(ok, path='C:/x'),
                       {key: value for key, value in ok.items() if key != 'format'},
                       {key: value for key, value in ok.items() if key != 'folder'},
                       dict(ok, format={'quality': 'small', 'codec': 'h264'}),

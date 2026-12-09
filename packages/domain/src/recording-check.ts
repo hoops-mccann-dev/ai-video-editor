@@ -1,6 +1,8 @@
 import {
+  defaultPlannedMinutes,
   recordingCodecs,
   recordingIssues,
+  type PlannedMinutes,
   type RecordingCodec,
   type RecordingQuality,
 } from "./recording-view.ts";
@@ -12,6 +14,13 @@ import {
  * recordings drive) and this module estimates the size of a take and words
  * the verdict.
  */
+
+export {
+  defaultPlannedMinutes,
+  isPlannedMinutes,
+  plannedMinuteChoices,
+  type PlannedMinutes,
+} from "./recording-view.ts";
 
 /** Bits per pixel of one frame from a size in GiB for one minute. */
 function bitsPerPixel(
@@ -93,14 +102,46 @@ export const losslessCameraFinishingFactor = 3;
 /** Room kept free for the display copy and project files made after a take. */
 export const recordingReserveBytes = 4 * 1024 ** 3;
 
-/** Under this many safe minutes the check warns. */
-export const warnBelowMinutes = 60;
-
 /** Under this many safe minutes the check blocks Record. */
 export const blockBelowMinutes = 5;
 
 /** Largest figure reported; a bigger drive is "plenty". */
 export const maxReportedMinutes = 99_999;
+
+/** "45 min", "1 h 50 min", "2 h"; very large drives read "more than 99 h". */
+export function durationWords(minutes: number): string {
+  const whole = Math.max(0, Math.floor(minutes));
+  if (whole >= 100 * 60) return "more than 99 h";
+  const hours = Math.floor(whole / 60);
+  const rest = whole % 60;
+  if (hours === 0) return `${rest} min`;
+  return rest === 0 ? `${hours} h` : `${hours} h ${rest} min`;
+}
+
+/**
+ * A drive in a few words for a sentence: "C:" or a network share; "This
+ * drive" for a system without drive letters.
+ */
+export function driveName(path: string): string {
+  return (
+    /^[A-Za-z]:/u.exec(path)?.[0].toUpperCase() ??
+    /^\\\\[^\\]+\\[^\\]+/u.exec(path)?.[0] ??
+    "This drive"
+  );
+}
+
+/**
+ * Size of an hour of recording, as the dialog words it beside a quality
+ * choice: one decimal under 10 GB, whole GB above (GB of 10^9 bytes, which is
+ * how drives are sold).
+ */
+export function perHourWords(bytesPerHour: number): string {
+  const gb = positive(bytesPerHour, "size") / 1e9;
+  const tenths = Math.max(0.1, Math.round(gb * 10) / 10);
+  return tenths < 10
+    ? `about ${tenths.toFixed(1)} GB per hour`
+    : `about ${Math.round(gb)} GB per hour`;
+}
 
 export interface TakeSettings {
   /** Captured picture size in pixels (already even, as capture records it). */
@@ -269,6 +310,16 @@ export interface RecordingCheckView {
   folder: { path: string; is_default: boolean };
   /** The estimate for the chosen screen, camera and sound. */
   bytes_per_minute: number;
+  /**
+   * Bytes an hour of each format needs at the chosen screen, frame rate,
+   * camera and sound; null when this computer cannot record that format
+   * (the small one without a hardware encoder). No new measurement: the same
+   * estimate as `bytes_per_minute`, for both formats.
+   */
+  per_hour_bytes: {
+    lossless: number | null;
+    high_quality: number | null;
+  };
   /** Minutes of recording that fit safely; null when free space is unknown. */
   minutes: number | null;
   problems: RecordingCheckProblem[];
@@ -292,8 +343,8 @@ export const recordingCheckMessages = Object.freeze({
     "There is not enough free space on this drive to record. Free some space first.",
   diskBlock: (minutes: number) =>
     `Only about ${minutes} minute${minutes === 1 ? "" : "s"} of recording fit${minutes === 1 ? "s" : ""} on this drive. Free some space before you record.`,
-  diskWarn: (minutes: number) =>
-    `About ${minutes} minutes of recording fit on this drive. Free some space for a longer recording.`,
+  diskWarn: (drive: string, minutes: number, planned: number) =>
+    `${drive} holds about ${durationWords(minutes)} of this format; you planned ${durationWords(planned)}. Choose a smaller format or another folder.`,
 } as const);
 
 export type RecordingFormatProblem =
@@ -353,6 +404,14 @@ export interface RecordingCheckFacts {
     | { state: "present"; width: number; height: number };
   /** Free bytes on the recordings drive; null when it could not be read. */
   freeBytes: number | null;
+  /** The length the person planned; one hour when omitted. */
+  plannedMinutes?: PlannedMinutes;
+  /**
+   * The codec the small preset would use here, null when the computer has no
+   * hardware encoder; when omitted, the format's own codec (H.264 if the
+   * format is lossless).
+   */
+  highQualityCodec?: RecordingCodec | null;
 }
 
 /** The worst of two severities. */
@@ -403,25 +462,36 @@ export function checkRecording(facts: RecordingCheckFacts): RecordingCheckView {
 
   // The size of a take, from what will actually be recorded.
   const size = facts.screen ?? { width: 0, height: 0 };
-  const estimate = estimateTakeBytesPerMinute({
-    width: size.width,
-    height: size.height,
-    frameRate: facts.frameRate,
-    format: facts.format,
-    camera:
-      facts.camera.state === "present"
-        ? { width: facts.camera.width, height: facts.camera.height }
-        : null,
-    audioChannels: hasSound ? 2 : 0,
-    sampleRate: 48_000,
-    // Both sounds recorded: each also kept as its own file.
-    stemFiles:
-      facts.microphone === "present" && facts.computerSound === "present"
-        ? 2
-        : 0,
-  });
+  const take = (format: RecordingFormat) =>
+    estimateTakeBytesPerMinute({
+      width: size.width,
+      height: size.height,
+      frameRate: facts.frameRate,
+      format,
+      camera:
+        facts.camera.state === "present"
+          ? { width: facts.camera.width, height: facts.camera.height }
+          : null,
+      audioChannels: hasSound ? 2 : 0,
+      sampleRate: 48_000,
+      // Both sounds recorded: each also kept as its own file.
+      stemFiles:
+        facts.microphone === "present" && facts.computerSound === "present"
+          ? 2
+          : 0,
+    });
+  const estimate = take(facts.format);
   const perMinute = Math.max(1, estimate.total);
   const peak = Math.max(1, estimate.peak);
+  const highCodec =
+    facts.highQualityCodec === undefined
+      ? facts.format.quality === "high_quality"
+        ? facts.format.codec
+        : "h264"
+      : facts.highQualityCodec;
+  const perHour = (format: RecordingFormat) =>
+    Math.max(1, take(format).total * 60);
+  const planned = facts.plannedMinutes ?? defaultPlannedMinutes;
 
   let minutes: number | null = null;
   if (facts.freeBytes === null)
@@ -436,8 +506,16 @@ export function checkRecording(facts: RecordingCheckFacts): RecordingCheckView {
           ? recordingCheckMessages.diskNone
           : recordingCheckMessages.diskBlock(minutes),
       );
-    else if (minutes < warnBelowMinutes)
-      add("warn", "disk", recordingCheckMessages.diskWarn(minutes));
+    else if (minutes < planned)
+      add(
+        "warn",
+        "disk",
+        recordingCheckMessages.diskWarn(
+          driveName(facts.folder.path),
+          minutes,
+          planned,
+        ),
+      );
   }
   const status = problems.reduce<RecordingCheckStatus>(
     (all, problem) => worst(all, problem.severity),
@@ -453,6 +531,13 @@ export function checkRecording(facts: RecordingCheckFacts): RecordingCheckView {
     },
     folder: { path: facts.folder.path, is_default: facts.folder.isDefault },
     bytes_per_minute: perMinute,
+    per_hour_bytes: {
+      lossless: perHour({ quality: "lossless" }),
+      high_quality:
+        highCodec === null
+          ? null
+          : perHour({ quality: "high_quality", codec: highCodec }),
+    },
     minutes,
     problems,
   };
@@ -509,6 +594,7 @@ export function assertRecordingCheckView(
     "format",
     "folder",
     "bytes_per_minute",
+    "per_hour_bytes",
     "minutes",
     "problems",
   ]);
@@ -534,6 +620,9 @@ export function assertRecordingCheckView(
   if (!["ok", "warn", "block"].includes(view.status as string)) invalid();
   if (view.free_bytes !== null) whole(view.free_bytes, Number.MAX_SAFE_INTEGER);
   whole(view.bytes_per_minute, Number.MAX_SAFE_INTEGER);
+  const perHour = exact(view.per_hour_bytes, ["lossless", "high_quality"]);
+  for (const key of ["lossless", "high_quality"] as const)
+    if (perHour[key] !== null) whole(perHour[key], Number.MAX_SAFE_INTEGER);
   if (view.minutes !== null) whole(view.minutes, maxReportedMinutes);
   if (!Array.isArray(view.problems) || view.problems.length > 16) invalid();
   let level: RecordingCheckStatus = "ok";

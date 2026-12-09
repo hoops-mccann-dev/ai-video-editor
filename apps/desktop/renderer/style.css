@@ -5585,6 +5585,22 @@ button.short-preview:hover:not(:disabled) {
   align-items: center;
   gap: var(--space-2);
 }
+/* The size an hour takes, beside each quality choice: muted, one line kept
+   even when empty so the form below does not move. */
+.record-sizes {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0 var(--space-4);
+  min-height: 1.5em;
+  margin: var(--space-1) 0 0;
+  font-size: var(--text-small);
+}
+.record-sizes span:empty {
+  display: none;
+}
+.record-planned {
+  max-width: 10rem;
+}
 .area-choice.compact button {
   padding: 0 12px;
 }

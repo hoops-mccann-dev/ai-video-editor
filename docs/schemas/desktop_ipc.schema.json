@@ -4476,6 +4476,10 @@
           "description": "Frames per second of the screen and camera files; 30 when omitted.",
           "enum": [30, 60]
         },
+        "planned_minutes": {
+          "description": "The length the person plans to record, for the recording check only (owner decision U-010): the check warns when the drive holds less. One hour when omitted; Start ignores it.",
+          "enum": [15, 30, 60, 120, 180]
+        },
         "capture_method": {
           "description": "Windows: how the screen is read. auto (the default) uses Desktop Duplication (ddagrab) where the display is certainly one of its outputs and GDI (gdigrab) otherwise; gdigrab forces GDI.",
           "enum": ["auto", "ddagrab", "gdigrab"]
@@ -5685,6 +5689,10 @@
             },
             "frameRate": {
               "enum": [30, 60]
+            },
+            "plannedMinutes": {
+              "description": "The length planned in the recording dialog; one hour when absent.",
+              "enum": [15, 30, 60, 120, 180]
             }
           }
         }
@@ -9543,6 +9551,7 @@
         "format",
         "folder",
         "bytes_per_minute",
+        "per_hour_bytes",
         "minutes",
         "problems"
       ],
@@ -9579,6 +9588,26 @@
                 {
                   "enum": ["h264", "hevc"]
                 }
+              ]
+            }
+          }
+        },
+        "per_hour_bytes": {
+          "description": "Bytes an hour of each format needs at the chosen screen, frame rate, camera and sound, from the same estimate as bytes_per_minute; null when this computer cannot record that format (the small one without a hardware encoder).",
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["lossless", "high_quality"],
+          "properties": {
+            "lossless": {
+              "anyOf": [
+                { "type": "null" },
+                { "type": "integer", "minimum": 0, "maximum": 9007199254740991 }
+              ]
+            },
+            "high_quality": {
+              "anyOf": [
+                { "type": "null" },
+                { "type": "integer", "minimum": 0, "maximum": 9007199254740991 }
               ]
             }
           }

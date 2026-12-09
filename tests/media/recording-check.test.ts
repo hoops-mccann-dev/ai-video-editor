@@ -28,10 +28,16 @@ import {
   recordingReserveBytes,
   resolveRecordingFormat,
   screenBitsPerPixel,
-  warnBelowMinutes,
+  defaultPlannedMinutes,
+  driveName,
+  durationWords,
+  perHourWords,
   type RecordingCheckFacts,
 } from "../../packages/domain/src/recording-check.ts";
-import { recordingIssues } from "../../packages/domain/src/recording-view.ts";
+import {
+  assertRecordingStartRequest,
+  recordingIssues,
+} from "../../packages/domain/src/recording-view.ts";
 
 const GiB = 1024 ** 3;
 
@@ -176,9 +182,10 @@ test("the verdict is ok above an hour, warns under it and blocks under five minu
   const ok = checkRecording(facts());
   assert.equal(ok.status, "ok");
   assert.deepEqual(ok.problems, []);
-  assert.ok(ok.minutes! >= warnBelowMinutes);
+  assert.ok(ok.minutes! >= defaultPlannedMinutes);
   assertRecordingCheckView(ok);
 
+  const warnFolder = join(tmpdir(), "urushi-folder");
   const perMinute = ok.bytes_per_minute;
   // Free space that fits exactly N safe minutes.
   const forMinutes = (n: number) =>
@@ -186,16 +193,20 @@ test("the verdict is ok above an hour, warns under it and blocks under five minu
 
   const edge = (n: number) =>
     checkRecording(facts({ freeBytes: forMinutes(n) }));
-  assert.equal(edge(warnBelowMinutes).status, "ok");
-  assert.equal(edge(warnBelowMinutes).minutes, warnBelowMinutes);
-  const warn = edge(warnBelowMinutes - 1);
+  assert.equal(edge(defaultPlannedMinutes).status, "ok");
+  assert.equal(edge(defaultPlannedMinutes).minutes, defaultPlannedMinutes);
+  const warn = edge(defaultPlannedMinutes - 1);
   assert.equal(warn.status, "warn");
-  assert.equal(warn.minutes, warnBelowMinutes - 1);
+  assert.equal(warn.minutes, defaultPlannedMinutes - 1);
   assert.deepEqual(warn.problems, [
     {
       severity: "warn",
       source: "disk",
-      message: recordingCheckMessages.diskWarn(warnBelowMinutes - 1),
+      message: recordingCheckMessages.diskWarn(
+        driveName(warnFolder),
+        defaultPlannedMinutes - 1,
+        defaultPlannedMinutes,
+      ),
     },
   ]);
   assert.equal(edge(blockBelowMinutes).status, "warn");
@@ -635,4 +646,118 @@ test("the recorder resolves the format and says when it has to fall back", async
     (await none.check({ ...request, quality: "lossless" })).problems,
     [],
   );
+});
+
+test("the verdict warns when the drive holds less than the planned length", () => {
+  const perMinute = checkRecording(facts()).bytes_per_minute;
+  const freeFor = (minutes: number) =>
+    Math.ceil(recordingReserveBytes + minutes * perMinute * finishingFactor);
+  const folder = {
+    path: String.raw`C:\Recordings`,
+    isDefault: true,
+    missing: false,
+  };
+  const check = (minutes: number, plannedMinutes: 15 | 30 | 60 | 120 | 180) =>
+    checkRecording(
+      facts({ folder, freeBytes: freeFor(minutes), plannedMinutes }),
+    );
+
+  // Room for 40 minutes: fine for 30, a named warning for an hour.
+  assert.equal(check(40, 30).status, "ok");
+  const warn = check(40, 60);
+  assert.equal(warn.status, "warn");
+  assert.equal(
+    warn.problems[0]!.message,
+    "C: holds about 40 min of this format; you planned 1 h. Choose a smaller format or another folder.",
+  );
+  assert.match(check(100, 180).problems[0]!.message, /you planned 3 h\./u);
+  // The planned length itself is enough; a minute less is not.
+  assert.equal(check(120, 120).status, "ok");
+  assert.equal(check(119, 120).status, "warn");
+  // Longer plans no longer warn on a short plan's account.
+  assert.equal(check(20, 15).status, "ok");
+  // Under five minutes still blocks, whatever was planned.
+  assert.equal(check(4, 15).status, "block");
+  assert.match(check(4, 15).problems[0]!.message, /^Only about 4 minutes/u);
+  // Omitted means one hour.
+  assert.equal(
+    checkRecording(facts({ folder, freeBytes: freeFor(59) })).status,
+    "warn",
+  );
+  assertRecordingCheckView(warn);
+  // A drive without a letter is still named in the sentence.
+  assert.equal(driveName("/home/someone/recordings"), "This drive");
+  assert.equal(driveName(String.raw`d:\Takes`), "D:");
+  assert.equal(
+    driveName(String.raw`\\nas\share\Takes`),
+    String.raw`\\nas\share`,
+  );
+  assert.equal(durationWords(40), "40 min");
+});
+
+test("the check reports an hour of each format, null where it cannot be recorded", () => {
+  const lossless = checkRecording(facts());
+  const small = checkRecording(
+    facts({ format: { quality: "high_quality", codec: "h264" } }),
+  );
+  // The same pair whichever format is chosen; the chosen one is the minute's size.
+  assert.deepEqual(lossless.per_hour_bytes, small.per_hour_bytes);
+  assert.equal(
+    lossless.per_hour_bytes.lossless,
+    lossless.bytes_per_minute * 60,
+  );
+  assert.equal(small.per_hour_bytes.high_quality, small.bytes_per_minute * 60);
+  assert.ok(
+    lossless.per_hour_bytes.high_quality! < lossless.per_hour_bytes.lossless!,
+  );
+  // No hardware encoder: the small format is not offered.
+  const none = checkRecording(facts({ highQualityCodec: null }));
+  assert.equal(none.per_hour_bytes.high_quality, null);
+  assert.ok(none.per_hour_bytes.lossless! > 0);
+  assertRecordingCheckView(none);
+  // Frame rate, camera and sound change the lossless figure.
+  const sixty = checkRecording(facts({ frameRate: 60 }));
+  assert.ok(sixty.per_hour_bytes.lossless! > lossless.per_hour_bytes.lossless!);
+  const withCamera = checkRecording(
+    facts({ camera: { state: "present", width: 1280, height: 720 } }),
+  );
+  assert.ok(
+    withCamera.per_hour_bytes.high_quality! >
+      lossless.per_hour_bytes.high_quality!,
+  );
+  assert.throws(() =>
+    assertRecordingCheckView({ ...lossless, per_hour_bytes: { lossless: 1 } }),
+  );
+  assert.throws(() =>
+    assertRecordingCheckView({
+      ...lossless,
+      per_hour_bytes: { lossless: -1, high_quality: null },
+    }),
+  );
+});
+
+test("sizes read in whole gigabytes, one decimal under ten", () => {
+  assert.equal(perHourWords(18.4e9), "about 18 GB per hour");
+  assert.equal(perHourWords(190.5e9), "about 191 GB per hour");
+  assert.equal(perHourWords(9.94e9), "about 9.9 GB per hour");
+  assert.equal(perHourWords(9.96e9), "about 10 GB per hour");
+  assert.equal(perHourWords(10e9), "about 10 GB per hour");
+  assert.equal(perHourWords(0.3e9), "about 0.3 GB per hour");
+  assert.equal(perHourWords(1), "about 0.1 GB per hour");
+  assert.throws(() => perHourWords(-1));
+});
+
+test("a check request names its planned length from the offered choices only", () => {
+  const request = {
+    schema_version: "1.0",
+    display_id: "display-1",
+    microphone_id: null,
+  };
+  assertRecordingStartRequest(request);
+  for (const minutes of [15, 30, 60, 120, 180])
+    assertRecordingStartRequest({ ...request, planned_minutes: minutes });
+  for (const wrong of [0, 45, 240, "60", null, 60.5])
+    assert.throws(() =>
+      assertRecordingStartRequest({ ...request, planned_minutes: wrong }),
+    );
 });

@@ -2,6 +2,12 @@ import type {
   RecordingCheckProblem,
   RecordingCheckView,
 } from "../../../packages/domain/src/recording-check.ts";
+import {
+  defaultPlannedMinutes,
+  durationWords,
+  perHourWords,
+  type PlannedMinutes,
+} from "../../../packages/domain/src/recording-check.ts";
 import type { RecordingFormatPreference } from "../../../packages/domain/src/preferences.ts";
 import type {
   RecordingCodec,
@@ -62,6 +68,8 @@ export interface QualityChoice {
   quality: RecordingQuality;
   codec: RecordingCodec;
   frameRate: 30 | 60;
+  /** The length planned for the take, for the room check. */
+  plannedMinutes: PlannedMinutes;
   /** True when this computer has no hardware encoder for the small format. */
   losslessOnly: boolean;
 }
@@ -84,18 +92,28 @@ export function initialQuality(
     quality: losslessOnly ? "lossless" : preference.quality,
     codec,
     frameRate: preference.frameRate,
+    plannedMinutes: preference.plannedMinutes ?? defaultPlannedMinutes,
     losslessOnly,
   };
 }
 
-/** "45 min", "1 h 50 min", "2 h"; very large drives read "more than 99 h". */
-export function durationWords(minutes: number): string {
-  const whole = Math.max(0, Math.floor(minutes));
-  if (whole >= 100 * 60) return "more than 99 h";
-  const hours = Math.floor(whole / 60);
-  const rest = whole % 60;
-  if (hours === 0) return `${rest} min`;
-  return rest === 0 ? `${hours} h` : `${hours} h ${rest} min`;
+export { durationWords };
+
+/**
+ * The muted size lines beside the quality choices, from the check: "about 18
+ * GB per hour" for each format the computer can record. An empty text means
+ * the size is not known yet.
+ */
+export function sizeLines(check: RecordingCheckView | null): {
+  high_quality: string;
+  lossless: string;
+} {
+  const line = (bytes: number | null | undefined) =>
+    bytes === null || bytes === undefined ? "" : perHourWords(bytes);
+  return {
+    high_quality: line(check?.per_hour_bytes.high_quality),
+    lossless: line(check?.per_hour_bytes.lossless),
+  };
 }
 
 /**

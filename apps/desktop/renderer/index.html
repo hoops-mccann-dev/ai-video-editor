@@ -1979,9 +1979,23 @@
                 </button>
               </div>
             </div>
+            <p id="record-sizes" class="muted record-sizes">
+              <span id="record-size-high"></span
+              ><span id="record-size-lossless"></span>
+            </p>
             <p id="record-quality-note" class="muted" hidden>
               This computer has no video encoder for the smaller format.
             </p>
+            <label for="record-planned" class="field-label"
+              >Planned length</label
+            >
+            <select id="record-planned" class="record-planned">
+              <option value="15">15 min</option>
+              <option value="30">30 min</option>
+              <option value="60" selected>1 h</option>
+              <option value="120">2 h</option>
+              <option value="180">3 h</option>
+            </select>
             <label for="record-microphone" class="field-label"
               >Microphone</label
             >

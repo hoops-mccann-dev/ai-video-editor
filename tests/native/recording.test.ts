@@ -77,7 +77,12 @@ try {
       const stored = await page.evaluate(() => window.desktop.getPreferences());
       return stored.ok ? stored.value.recordingFormat : null;
     })
-    .toEqual({ quality: "high_quality", codec: "h264", frameRate: 60 });
+    .toEqual({
+      quality: "high_quality",
+      codec: "h264",
+      frameRate: 60,
+      plannedMinutes: 60,
+    });
   await page.locator("#record-fps-60").press("ArrowLeft");
   await expect(page.locator("#record-fps-30")).toHaveAttribute(
     "aria-checked",
@@ -90,6 +95,44 @@ try {
       return stored.ok ? stored.value.recordingFormat?.frameRate : null;
     })
     .toBe(30);
+
+  step = "size and planned length";
+  // The size an hour takes is shown beside the choices, from the check; the
+  // synthetic capture has no small format, so only the lossless line shows.
+  await expect(page.locator("#record-size-lossless")).toHaveText(
+    /^Lossless: about \d+(\.\d)? GB per hour$/u,
+    { timeout: 10_000 },
+  );
+  await expect(page.locator("#record-size-high")).toBeHidden();
+  // A higher frame rate makes the lossless hour larger, without a layout shift.
+  const sizeBefore = await page.locator("#record-size-lossless").textContent();
+  const planBox = await page.locator("#record-planned").boundingBox();
+  await page.locator("#record-fps-60").click();
+  await expect
+    .poll(() => page.locator("#record-size-lossless").textContent())
+    .not.toBe(sizeBefore);
+  assert.deepEqual(
+    await page.locator("#record-planned").boundingBox(),
+    planBox,
+    "the form moved when the size line changed",
+  );
+  await page.locator("#record-fps-30").click();
+  // The planned length defaults to one hour, is remembered and is checked.
+  await expect(page.locator("#record-planned")).toHaveValue("60");
+  await page.locator("#record-planned").selectOption("180");
+  await expect
+    .poll(async () => {
+      const stored = await page.evaluate(() => window.desktop.getPreferences());
+      return stored.ok ? stored.value.recordingFormat?.plannedMinutes : null;
+    })
+    .toBe(180);
+  await page.locator("#record-planned").selectOption("60");
+  await expect
+    .poll(async () => {
+      const stored = await page.evaluate(() => window.desktop.getPreferences());
+      return stored.ok ? stored.value.recordingFormat?.plannedMinutes : null;
+    })
+    .toBe(60);
 
   step = "meters";
   // The test tone is about -18 dBFS: the microphone meter shows it live.

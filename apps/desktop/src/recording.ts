@@ -78,6 +78,7 @@ import {
   assertRecordingCheckView,
   assertRecordingLevelsView,
   checkRecording,
+  defaultPlannedMinutes,
   recordingCheckMessages,
   resolveRecordingFormat,
   type RecordingCheckFacts,
@@ -981,6 +982,12 @@ export class DesktopRecorder {
       available,
     );
     const frameRate = request.frame_rate ?? 30;
+    // The small preset's codec for the size line: the requested one when this
+    // computer has it, else the first it has; none without a hardware encoder.
+    const highQualityCodec =
+      request.codec && available.includes(request.codec)
+        ? request.codec
+        : (available[0] ?? null);
     const whole = this.displays.get(request.display_id);
     const region = request.region;
     const windowId = request.window_id ?? null;
@@ -1026,6 +1033,8 @@ export class DesktopRecorder {
       frameRate,
       format: resolved.format,
       formatProblem: resolved.problem,
+      highQualityCodec,
+      plannedMinutes: request.planned_minutes ?? defaultPlannedMinutes,
       folder: {
         path: folder.root,
         isDefault: folder.isDefault,

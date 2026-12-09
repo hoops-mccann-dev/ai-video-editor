@@ -80,6 +80,20 @@ export interface RecordingRegion {
   height: number;
 }
 
+/**
+ * The lengths a person can plan a recording for (owner decision U-010). The
+ * check warns when the drive holds fewer safe minutes than the planned one.
+ */
+export const plannedMinuteChoices = [15, 30, 60, 120, 180] as const;
+export type PlannedMinutes = (typeof plannedMinuteChoices)[number];
+
+/** The planned length when none is chosen. */
+export const defaultPlannedMinutes: PlannedMinutes = 60;
+
+export function isPlannedMinutes(value: unknown): value is PlannedMinutes {
+  return plannedMinuteChoices.includes(value as PlannedMinutes);
+}
+
 export interface RecordingStartRequest {
   schema_version: "1.0";
   display_id: string;
@@ -108,6 +122,11 @@ export interface RecordingStartRequest {
    * region.
    */
   window_id?: string | null;
+  /**
+   * The length the person plans to record, for the recording check only: it
+   * warns when the drive holds less. One hour when omitted; Start ignores it.
+   */
+  planned_minutes?: PlannedMinutes;
 }
 
 /** Ask main to let the user drag out an area of a display. */
@@ -277,6 +296,7 @@ const optionalStartKeys = [
   "frame_rate",
   "capture_method",
   "window_id",
+  "planned_minutes",
 ] as const;
 
 export function assertRecordingStartRequest(
@@ -324,6 +344,11 @@ export function assertRecordingStartRequest(
     !recordingCaptureMethods.includes(
       request.capture_method as RecordingCaptureMethod,
     )
+  )
+    invalid();
+  if (
+    present.includes("planned_minutes") &&
+    !isPlannedMinutes(request.planned_minutes)
   )
     invalid();
   if (present.includes("window_id") && request.window_id !== null)
