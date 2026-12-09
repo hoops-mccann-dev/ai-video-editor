@@ -367,6 +367,16 @@ try {
         await page.keyboard.press("Escape");
         if (await page.locator("#record-new").isVisible()) {
           await page.locator("#record-new").click();
+          // Audit the settled form: quality row, live meters and the room
+          // line from the check (the synthetic capture shows Lossless only
+          // with its note).
+          // Where recording is unavailable there is no check to wait for.
+          await expect(page.locator("#record-room"))
+            .not.toBeEmpty({ timeout: 10_000 })
+            .catch(() => undefined);
+          await expect(page.locator("#record-microphone-meter"))
+            .not.toHaveAttribute("data-state", "starting", { timeout: 10_000 })
+            .catch(() => undefined);
           await audit(`${tag} / New recording dialog`);
           await page.keyboard.press("Escape");
         }

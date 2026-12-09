@@ -1901,8 +1901,13 @@
               role="radiogroup"
               aria-labelledby="record-display-label"
             ></div>
+            <select id="record-window" aria-label="Window" hidden></select>
+            <p id="record-window-note" class="muted" hidden>
+              Games in full screen may record black; record the screen instead.
+            </p>
             <p class="field-label" id="record-area-label">Area</p>
             <div
+              id="record-area"
               class="area-choice"
               role="radiogroup"
               aria-labelledby="record-area-label"
@@ -1925,18 +1930,103 @@
               </button>
             </div>
             <p id="record-area-size" class="muted" hidden></p>
+            <p class="field-label" id="record-quality-label">Quality</p>
+            <div class="record-quality-row">
+              <div
+                id="record-quality"
+                class="area-choice"
+                role="radiogroup"
+                aria-labelledby="record-quality-label"
+              >
+                <button
+                  type="button"
+                  role="radio"
+                  id="record-quality-high"
+                  aria-checked="true"
+                >
+                  High quality, smaller</button
+                ><button
+                  type="button"
+                  role="radio"
+                  id="record-quality-lossless"
+                  aria-checked="false"
+                  tabindex="-1"
+                >
+                  Lossless
+                </button>
+              </div>
+              <div
+                id="record-fps"
+                class="area-choice compact"
+                role="radiogroup"
+                aria-label="Frame rate"
+              >
+                <button
+                  type="button"
+                  role="radio"
+                  id="record-fps-30"
+                  aria-checked="true"
+                >
+                  30 fps</button
+                ><button
+                  type="button"
+                  role="radio"
+                  id="record-fps-60"
+                  aria-checked="false"
+                  tabindex="-1"
+                >
+                  60 fps
+                </button>
+              </div>
+            </div>
+            <p id="record-quality-note" class="muted" hidden>
+              This computer has no video encoder for the smaller format.
+            </p>
             <label for="record-microphone" class="field-label"
               >Microphone</label
             >
             <select id="record-microphone"></select>
+            <div
+              id="record-microphone-meter"
+              class="level-meter"
+              role="meter"
+              aria-label="Microphone level"
+              aria-valuemin="-60"
+              aria-valuemax="0"
+              aria-valuenow="-60"
+              aria-valuetext="Silent"
+              data-state="off"
+            >
+              <span class="level-track"
+                ><span class="level-cover"></span
+                ><span class="level-peak"></span></span
+              ><span class="level-value" aria-hidden="true">—</span>
+            </div>
             <label class="switch" for="record-desktop-audio"
               ><input id="record-desktop-audio" type="checkbox" checked />Record
               computer sound</label
             >
+            <div
+              id="record-desktop-audio-meter"
+              class="level-meter"
+              role="meter"
+              aria-label="Computer sound level"
+              aria-valuemin="-60"
+              aria-valuemax="0"
+              aria-valuenow="-60"
+              aria-valuetext="Silent"
+              data-state="off"
+            >
+              <span class="level-track"
+                ><span class="level-cover"></span
+                ><span class="level-peak"></span></span
+              ><span class="level-value" aria-hidden="true">—</span>
+            </div>
             <p id="record-desktop-audio-note" class="muted" hidden>
               Not available on this computer, so only the microphone is
               recorded.
             </p>
+            <p id="record-level-note" class="muted" hidden></p>
             <label for="record-camera" class="field-label">Camera</label>
             <select id="record-camera"></select>
           </div>
@@ -1959,8 +2049,24 @@
             </p>
           </div>
         </div>
+        <p id="record-notice" class="record-notice" hidden>
+          <span id="record-notice-icon" data-icon="info"></span
+          ><span id="record-notice-text"></span>
+        </p>
         <div class="dialog-actions record-actions">
-          <p id="record-note" class="muted">Saved losslessly on this device.</p>
+          <p id="record-note" class="muted record-room">
+            <span id="record-room"></span
+            ><button type="button" id="record-folder" class="link-button">
+              Change</button
+            ><button
+              type="button"
+              id="record-folder-default"
+              class="link-button"
+              hidden
+            >
+              Use default
+            </button>
+          </p>
           <button type="button" id="record-cancel">Cancel</button
           ><button
             type="button"

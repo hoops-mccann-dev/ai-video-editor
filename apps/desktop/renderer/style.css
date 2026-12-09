@@ -22,6 +22,8 @@
   --danger-soft: rgb(217 45 58 / 10%);
   --record: #cf2233;
   --success: #14835a;
+  --warning: #e0a100;
+  --warning-text: #8a5a00;
   --shadow: 0 1px 2px rgb(20 22 28 / 6%), 0 10px 28px rgb(20 22 28 / 7%);
   --shadow-lg: 0 24px 70px rgb(20 22 28 / 22%);
   --scrim: rgb(20 22 28 / 40%);
@@ -69,6 +71,8 @@
   --danger-soft: rgb(255 109 109 / 12%);
   --record: #cf2233;
   --success: #45d39a;
+  --warning: #f4b740;
+  --warning-text: #f4c36a;
   --shadow: 0 1px 2px rgb(0 0 0 / 30%), 0 10px 28px rgb(0 0 0 / 28%);
   --shadow-lg: 0 24px 80px rgb(0 0 0 / 55%);
   --scrim: rgb(4 5 9 / 72%);
@@ -100,6 +104,8 @@
   --danger-soft: rgb(192 57 43 / 10%);
   --record: #cf2233;
   --success: #2e7d4f;
+  --warning: #d49a1c;
+  --warning-text: #875400;
   --shadow: 0 1px 2px rgb(42 33 24 / 8%), 0 10px 28px rgb(42 33 24 / 8%);
   --shadow-lg: 0 24px 70px rgb(42 33 24 / 28%);
   --scrim: rgb(42 33 24 / 40%);
@@ -131,6 +137,8 @@
   --danger-soft: rgb(255 109 109 / 12%);
   --record: #cf2233;
   --success: #45d39a;
+  --warning: #f4b740;
+  --warning-text: #f4c36a;
   --shadow: 0 1px 2px rgb(0 0 0 / 40%), 0 12px 36px rgb(0 0 0 / 45%);
   --shadow-lg: 0 24px 80px rgb(0 0 0 / 65%);
   --scrim: rgb(4 5 9 / 76%);
@@ -161,6 +169,8 @@
   --clip-second: color-mix(in srgb, var(--c-accent) 55%, var(--c-text));
   --clip-text: var(--on-accent);
   --focus: var(--c-accent);
+  --warning: #e0a100;
+  --warning-text: color-mix(in srgb, #c58a00 70%, var(--c-text));
 }
 * {
   box-sizing: border-box;
@@ -5567,6 +5577,100 @@ button.short-preview:hover:not(:disabled) {
 }
 .record-actions #record-note {
   margin: 0 auto 0 0;
+}
+/* Quality and frame rate share a row; the frame rate is the smaller pill. */
+.record-quality-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+}
+.area-choice.compact button {
+  padding: 0 12px;
+}
+/* A slim live level under each sound source. Fixed sizes: only the bar's
+   cover and the peak mark move (transforms), so nothing around them shifts. */
+.level-meter {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 6ch;
+  align-items: center;
+  gap: var(--space-2);
+  height: 14px;
+}
+.level-track {
+  position: relative;
+  height: 6px;
+  overflow: hidden;
+  border-radius: 999px;
+  /* -60 to 0 dBFS: green to -12, yellow to -3, red at the end. */
+  background: linear-gradient(
+    to right,
+    var(--success) 0 78%,
+    var(--warning) 82% 93%,
+    var(--danger) 96% 100%
+  );
+}
+.level-cover,
+.level-peak {
+  position: absolute;
+  inset: 0;
+  will-change: transform;
+}
+.level-cover {
+  background: var(--surface-3);
+  transform: translateX(0);
+}
+.level-peak {
+  border-right: 2px solid var(--text-2);
+  transform: translateX(-100%);
+}
+.level-value {
+  color: var(--text-3);
+  font-size: var(--text-small);
+  font-variant-numeric: tabular-nums;
+  text-align: right;
+  white-space: nowrap;
+}
+.level-meter[data-state="off"],
+.level-meter[data-state="failed"] {
+  opacity: 0.45;
+}
+.level-meter[data-clipping="true"] .level-value {
+  color: var(--danger-text);
+  font-weight: 600;
+}
+/* The one problem worth naming before Record, above the footer. */
+.record-notice {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--space-2);
+  margin-top: var(--space-4);
+  font-size: var(--text-small);
+}
+.record-notice[data-severity="warn"] {
+  color: var(--warning-text);
+}
+.record-notice[data-severity="block"] {
+  color: var(--danger-text);
+}
+.record-notice .icon {
+  margin-top: 1px;
+}
+/* Footer: the room left and where it goes, with Change beside it. */
+.record-actions .record-room {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 2px;
+  min-width: 0;
+}
+.record-room .link-button {
+  min-height: 24px;
+  padding: 0 6px;
+  font-size: var(--text-small);
+}
+.record-room #record-room {
+  margin-right: 4px;
 }
 @media (max-width: 760px) {
   .record-columns {
