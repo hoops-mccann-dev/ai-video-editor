@@ -1,0 +1,24 @@
+{
+  "schema_version": "1.0",
+  "revision": 3,
+  "pacing": { "roughCutPreset": "tight", "longestPauseKeptMs": 250, "retakes": "cut" },
+  "captions": { "enabled": true, "style": "highlight", "wordsPerLine": 4, "position": "bottom" },
+  "type": {
+    "displayFont": "inter",
+    "textFont": "inter",
+    "accentColor": "#2f6fed",
+    "brandColors": ["#2f6fed", "#101828"]
+  },
+  "sound": { "musicUnderSpeechDb": -22, "computerSoundUnderVoiceDb": null, "soundEffects": true },
+  "motion": { "zooms": "gentle", "transitionsAllowed": true, "graphicsDensity": "few" },
+  "voice": { "loudnessLufs": -14, "noiseReduction": "light" },
+  "notes": "Example only: keep the first sentence of every video uncut.",
+  "lessons": [
+    {
+      "id": "lesson-1",
+      "text": "Example lesson: no zoom on a still screen.",
+      "date": "2026-01-02",
+      "source": "Example source"
+    }
+  ]
+}

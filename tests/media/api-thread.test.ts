@@ -861,3 +861,62 @@ test(
     }
   },
 );
+
+test("an API turn carries the creator profile text only when one applies", async () => {
+  const systems: string[] = [];
+  let profile: string | null = null;
+  const root = await mkdtemp(join(tmpdir(), "api-threads-"));
+  const threads = new ApiProviderThreads(
+    root,
+    { selected: async () => ({ key, model: "deepseek-chat" }) },
+    {
+      complete: async (_provider, _key, request) => {
+        systems.push(String(request.messages[0]?.content));
+        return stop("Done.");
+      },
+    },
+    async () => ({}),
+    async () => profile,
+  );
+  try {
+    await threads.open(project, provider);
+    await threads.send(project, provider, "First request");
+    profile = "# Creator profile\n\n- Rough cut: Tight.\n";
+    await threads.send(project, provider, "Second request");
+    // A profile that cannot be read never stops the turn.
+    const failing = new ApiProviderThreads(
+      root,
+      { selected: async () => ({ key, model: "deepseek-chat" }) },
+      {
+        complete: async (_provider, _key, request) => {
+          systems.push(String(request.messages[0]?.content));
+          return stop("Done.");
+        },
+      },
+      async () => ({}),
+      async () => {
+        throw new Error("unreadable");
+      },
+    );
+    await failing.open(project, provider);
+    await failing.send(project, provider, "Third request");
+    assert.equal(systems.length, 3);
+    assert.ok(!systems[0]!.includes("Creator profile"));
+    assert.ok(
+      systems[1]!.includes(
+        "Follow it unless the request says otherwise.\n\n# Creator profile",
+      ),
+    );
+    assert.ok(systems[1]!.includes("Rough cut: Tight."));
+    assert.ok(!systems[2]!.includes("Creator profile"));
+    // The profile text is not stored in the conversation history.
+    const files = await readdir(join(root, "api-provider-threads"));
+    const disk = await readFile(
+      join(root, "api-provider-threads", files[0]!),
+      "utf8",
+    );
+    assert.ok(!disk.includes("Rough cut: Tight."));
+  } finally {
+    await rm(root, { recursive: true, force: true });
+  }
+});

@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto";
-import { mkdir, readFile, rename, writeFile } from "node:fs/promises";
+import { mkdir, readFile, rename, rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import type { LocalTranscript } from "../../../packages/domain/src/transcription.ts";
 
@@ -94,12 +94,41 @@ async function put(path: string, content: string): Promise<void> {
   await rename(temporary, path);
 }
 
+/**
+ * The creator profile as a read-only file: replaced when it changes and
+ * removed when there is none, so a stale copy never outlives the profile.
+ */
+async function putReadOnly(
+  path: string,
+  content: string | null | undefined,
+): Promise<void> {
+  if (content) {
+    try {
+      if ((await readFile(path, "utf8")) === content) return;
+    } catch {
+      // Missing: write it.
+    }
+  }
+  // A read-only file cannot be renamed over on every platform.
+  await rm(path, { force: true });
+  if (!content) return;
+  const temporary = `${path}.tmp`;
+  await rm(temporary, { force: true });
+  await writeFile(temporary, content, { mode: 0o444 });
+  await rename(temporary, path);
+}
+
 export interface WorkspaceContent {
   timeline: WorkspaceTimeline;
   project: unknown;
   transcripts: readonly LocalTranscript[];
   sourceNames: ReadonlyMap<string, string>;
   guides: Readonly<Record<string, string>>;
+  /**
+   * The creator profile rendered as plain text (D1), or null/absent when
+   * there is none or it equals the defaults: then no file exists.
+   */
+  creatorProfile?: string | null;
 }
 
 /** Brings the project workspace up to date with the committed draft. */
@@ -123,6 +152,10 @@ export async function writeClaudeWorkspace(
   await put(
     join(directory, "project.json"),
     `${JSON.stringify(content.project, null, 1)}\n`,
+  );
+  await putReadOnly(
+    join(directory, "creator-profile.md"),
+    content.creatorProfile,
   );
   for (const [name, text] of Object.entries(content.guides))
     if (/^[a-z][a-z0-9-]{0,40}\.md$/u.test(name))

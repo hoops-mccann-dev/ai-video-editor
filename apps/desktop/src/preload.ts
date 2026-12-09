@@ -33,6 +33,11 @@ import {
   assertEditSummaryUndoRequest,
   assertEditSummaryView,
 } from "../../../packages/domain/src/edit-summary.ts";
+import {
+  assertCreatorProfile,
+  assertCreatorProfileExport,
+  assertCreatorProfileImport,
+} from "../../../packages/domain/src/creator-profile.ts";
 import { assertPreferences } from "../../../packages/domain/src/preferences.ts";
 import {
   assertPublishRequest,
@@ -821,6 +826,24 @@ const bridge: DesktopBridge = {
     assertPreferences(value);
     return invoke(channels.preferencesSet, value, assertPreferences);
   },
+  getCreatorProfile: () =>
+    invoke(channels.creatorProfileGet, undefined, assertCreatorProfile),
+  saveCreatorProfile: (value) => {
+    assertCreatorProfile(value);
+    return invoke(channels.creatorProfileSave, value, assertCreatorProfile);
+  },
+  exportCreatorProfile: () =>
+    invoke(
+      channels.creatorProfileExport,
+      undefined,
+      assertCreatorProfileExport,
+    ),
+  importCreatorProfile: () =>
+    invoke(
+      channels.creatorProfileImport,
+      undefined,
+      assertCreatorProfileImport,
+    ),
   listMedia: () => invoke(channels.list, undefined, assertMediaList),
   importVideo: () =>
     invoke(channels.import, undefined, (value) => {

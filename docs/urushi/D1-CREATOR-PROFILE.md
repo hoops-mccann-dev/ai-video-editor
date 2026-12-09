@@ -33,6 +33,15 @@ Settings, a "Creator profile" section: the fields above as plain controls, the n
 
 The profile is the owner's private preference data. It is never committed, never quoted in public docs, and leaves the PC only inside a model turn the person started (the same rule as project text).
 
+## Built so far (backend)
+
+- `packages/domain/src/creator-profile.ts`, `docs/schemas/creator_profile.schema.json`: the profile, strict validation, size limits, a revision.
+- `apps/desktop/src/creator-profile.ts`: the store (`userData/creator-profile/creator-profile.json`, atomic write, stale-revision saves refused, export and import through native dialogs).
+- IPC `creator-profile:get`, `:save`, `:export`, `:import`.
+- Used now: the rough-cut preset when a run names none ("Edit my video"; a preset named in a run, button or tool call wins), a read-only `creator-profile.md` plus one guidance line for Claude turns, the same text in the API providers' system message.
+- Stored but not applied by the app: loudness target (Magic Edit has no loudness target; only a per-project on/off and a per-export choice), computer sound under voice (B3 stems), pause length, retakes, captions, type, music level, zooms, transitions, graphics density, noise reduction. Claude and the API providers see them as text.
+- Pending: the Settings section (needs its UI preview), the renderer's rough-cut select starting from the profile, learned lessons (propose and Keep), Codex instructions (its thread instructions are fixed when a conversation opens).
+
 ## Tests
 
 - Domain: schema validation, defaults equal today's behaviour, size limits.

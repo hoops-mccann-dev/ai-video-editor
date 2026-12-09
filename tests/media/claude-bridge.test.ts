@@ -1,6 +1,7 @@
 import { claudeAccountText } from "../../apps/desktop/renderer/claude-settings.ts";
 import assert from "node:assert/strict";
 import {
+  mkdir,
   mkdtemp,
   readFile,
   readdir,
@@ -1073,4 +1074,66 @@ test("fresh model choices: Sonnet produces and Haiku cuts when offered", () => {
     freshSelection({ plan: null, models: [model("sonnetina", "Sonnetina")] }),
     { model: "sonnetina", effort: null },
   );
+});
+
+test("a turn tells Claude to follow creator-profile.md only when main wrote one", async () => {
+  const root = await mkdtemp(join(tmpdir(), "claude-profile-"));
+  const config = join(root, "claude", "claude-code");
+  const project = "project-profile-1";
+  const marker = "creator-profile.md in your workspace";
+  const prompts = async () =>
+    (await readFile(join(config, "fake-log.jsonl"), "utf8"))
+      .trim()
+      .split("\n")
+      .map((line) => JSON.parse(line) as { args: string[] })
+      .filter((entry) => entry.args.includes("--system-prompt"))
+      .map((entry) => entry.args[entry.args.indexOf("--system-prompt") + 1]!);
+  const turn = async (claude: DesktopClaude, text: string) => {
+    await writeFile(
+      join(config, "fake-scenario.json"),
+      JSON.stringify({ kind: "reply" }),
+    );
+    await claude.sendThread(project, text);
+    await waitFor(
+      async () => claude.getThread(project),
+      (value) => value.status === "ready",
+      text,
+    );
+  };
+  try {
+    const claude = await harness(root);
+    await claude.check();
+    await claude.signIn();
+    await waitFor(
+      () => claude.get(),
+      (value) => value.status === "signed_in",
+      "sign-in",
+    );
+    await claude.openThread(project);
+    // No profile file: the guidance is not added.
+    await turn(claude, "First");
+    assert.doesNotMatch((await prompts()).at(-1)!, /creator-profile/u);
+    // Main wrote the file for a non-default profile: one line follows it.
+    const workspace = claude.workspaceFor(project);
+    await mkdir(workspace, { recursive: true });
+    await writeFile(
+      join(workspace, "creator-profile.md"),
+      "# Creator profile\n",
+    );
+    await turn(claude, "Second");
+    const withProfile = (await prompts()).at(-1)!;
+    assert.ok(withProfile.includes(marker));
+    assert.match(withProfile, /follow it unless the request says otherwise/u);
+    // The file goes away (profile removed or back to defaults): so does the line.
+    await rm(join(workspace, "creator-profile.md"));
+    await turn(claude, "Third");
+    assert.ok(!(await prompts()).at(-1)!.includes(marker));
+  } finally {
+    await rm(root, {
+      recursive: true,
+      force: true,
+      maxRetries: 20,
+      retryDelay: 100,
+    });
+  }
 });

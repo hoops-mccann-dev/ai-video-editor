@@ -424,6 +424,11 @@ export interface AppActionDeps {
   currentStep(projectId: string): Promise<ProjectStage>;
   /** Moves the app to a step, as the step bar does. Throws a plain message. */
   navigate(projectId: string, step: AppActionStep): Promise<void>;
+  /**
+   * The rough-cut preset for a run that does not name one (Edit my video):
+   * the creator profile's, else "balanced".
+   */
+  defaultPreset?(): Promise<MagicWandPreset>;
   /** Claude only: starts the full production edit; throws a plain message. */
   startFullEdit?(projectId: string, level: AppActionLevel): Promise<void>;
   /** Claude only: stops a running full edit; true when one was stopped. */
@@ -533,7 +538,11 @@ export function createAppActions(deps: AppActionDeps): AppActions {
         async (cancelled) => {
           await readyStep(projectId);
           // Step 1: the rough cut; step 2 only if it finished.
-          magic.start(projectId, "balanced", provider);
+          // No preset is named in this run: the creator profile's applies.
+          const preset = await deps
+            .defaultPreset?.()
+            .catch(() => "balanced" as const);
+          magic.start(projectId, preset ?? "balanced", provider);
           const view = await waitForMagic(projectId, cancelled);
           if (cancelled() || view.status !== "completed") return;
           await startFullEdit(projectId, level);
