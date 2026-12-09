@@ -1,14 +1,13 @@
 # Urushi coordinator RESUME
 
-## Status (2026-12-09 21:29)
+## Status (2026-12-09 23:15)
 
-- **Branch / build:** `main` at `cbd529c` (not pushed). Last full `npm run check` green on `813ac8f` (854/864, 0 fail); focused tests green on every later merge. Guest build `desktop-build-QroGxT` of `b474fd1`.
-- **Gate A reached 16:36.**
-- **On main since:** B0 Windows capture (AMD H.264/HEVC small preset default per U-009, lossless by choice, ddagrab/gdigrab, window capture, 60 fps, recordings folder, start refuses when the take cannot fit, stop peak 2x); B1 recording check and meters; B2 markers (Ctrl+Shift+F8, travel to timeline data, Publish chapters, assistant summary); B3 separate microphone and computer-sound files; recording dialog UI (quality, fps, window tile, meters, room line, folder, planned length, size per hour per U-010); gate C (relink, YouTube presets, -14/-16 LUFS, render queue, playback cut-flash fix); gate E (YouTube upload against a mock, Reddit hand-post packages, research).
-- **Guest evidence 21:04:** 7 of 9 native tests pass on `b474fd1`; **`playback` passes** (fix confirmed). `recording` failed on its own text pattern (fixed); `short-clips` failed at "Show in folder reveals the Publish folder" (to diagnose).
-- **Claude in the guest:** signed in by the owner (21:30); a one-turn check answered "ok" (21:33).
-- **Waiting for the memory hold to end (ZIN "applied" or 22:30):** staged guest script `urushi-c.sh`: Linux build of current main, rerun `recording`, `short-clips`, `playback`, signed-in `claude-connection` and `one-click-edit`, then Windows installer 0.0.7 with the engine (SHA-256 28830e61...38d74) and Wine smoke.
-- **Not built yet:** Mark button and timeline drawing of markers, using the separate sound files in the mix (game sound under voice), "Test 5 seconds" take, gate D (creator profile, plan step), layout audit of the taller dialog.
+- **Branch:** `main` at the latest commit (not pushed). Merged tonight: Test 5 seconds take (`7ccba38`), separate microphone and computer sound in the edit and export with ducking and a level slider (`407080a`), D1 spec (`d166201`). Focused host tests and type check green after each merge; full `npm run check` last green on `813ac8f`.
+- **Guest evidence 2026-12-09 (Claude Code 2.1.302, signed in):** recording, short-clips, playback pass; signed-in `claude-connection` passes (real edit, shared Undo, Stop, restart); `one-click-edit` passes (4 real Claude changes, 89 s).
+- **Windows installer:** built with the engine (0.0.1, 261 MB, SHA-256 70b4f8ba...cd3031); Wine smoke stopped for the game hold.
+- **Running:** D1 creator profile worker (no UI). The container is stopped; game hold until the night window ends.
+- **Next, guest (when free and nobody waits):** Wine smoke; native recording (Test 5 seconds step) and `stem-audio`; screenshot of the dialog against `record-check.png`.
+- **Not built yet:** Mark button and timeline markers (preview requested, last in line), D1 Settings section (needs a preview), D2 plan step, D3 template, preview playback of the stem mix.
 
 ## Machine priority (owner, 2026-12-09 22:46)
 
