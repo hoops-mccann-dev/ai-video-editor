@@ -1,18 +1,19 @@
 # Urushi coordinator RESUME
 
-## Status (2026-12-09 17:59)
+## Status (2026-12-09 21:29)
 
-- **Branch / build:** `main` at `813ac8f` plus docs (not pushed). `npm run check` on merged main passes: 864 tests, 854 pass, 0 fail, 10 skipped, foundation 73 OK, contracts OK. Rust engine for Windows built on the host (`urushi-engine.exe`, SHA-256 28830e61...38d74, copy in local-data). Docker/WSL are down for the owner's disk compaction; the guest stays stopped.
+- **Branch / build:** `main` at `cbd529c` (not pushed). Last full `npm run check` green on `813ac8f` (854/864, 0 fail); focused tests green on every later merge. Guest build `desktop-build-QroGxT` of `b474fd1`.
 - **Gate A reached 16:36.**
-- **Merged since:** B1 recording check backend; B0 Windows capture backend (AMD hardware H.264/HEVC "High quality, smaller" as default per U-009, lossless by choice, ddagrab with gdigrab fallback, window capture, 60 fps, recordings folder setting, start refuses when the take cannot fit, stop now peaks at about 2x instead of 3x); gate C slice (media relink, YouTube 1080p/1440p/4K presets, -14/-16 LUFS choice, render queue for video plus clips, playback cut-flash fix); gate E slice (YouTube upload against a mock Google server, Reddit hand-post packages, `docs/research/PUBLISHING_APIS.md`).
-- **Running:** recording dialog UI (meters, quality, 30/60 fps, window tile, room line, folder) in a worktree.
-- **Pending guest run (when Docker is back):** fresh guest build; native `playback`, `recording`, relink, export queue, YouTube upload with the mock; real-footage regression; Windows installer 0.0.7 with the engine; screenshot review of the new dialog.
-- **Measured sizes:** lossless 1440p30 screen 0.8 to 3.9 GB/min; AMD H.264 QP16 1440p60 0.31 GB/min; AMD HEVC QP18 0.16 GB/min.
+- **On main since:** B0 Windows capture (AMD H.264/HEVC small preset default per U-009, lossless by choice, ddagrab/gdigrab, window capture, 60 fps, recordings folder, start refuses when the take cannot fit, stop peak 2x); B1 recording check and meters; B2 markers (Ctrl+Shift+F8, travel to timeline data, Publish chapters, assistant summary); B3 separate microphone and computer-sound files; recording dialog UI (quality, fps, window tile, meters, room line, folder, planned length, size per hour per U-010); gate C (relink, YouTube presets, -14/-16 LUFS, render queue, playback cut-flash fix); gate E (YouTube upload against a mock, Reddit hand-post packages, research).
+- **Guest evidence 21:04:** 7 of 9 native tests pass on `b474fd1`; **`playback` passes** (fix confirmed). `recording` failed on its own text pattern (fixed); `short-clips` failed at "Show in folder reveals the Publish folder" (to diagnose).
+- **Claude in the guest:** signed in by the owner (21:30); a one-turn check answered "ok" (21:33).
+- **Waiting for the memory hold to end (ZIN "applied" or 22:30):** staged guest script `urushi-c.sh`: Linux build of current main, rerun `recording`, `short-clips`, `playback`, signed-in `claude-connection` and `one-click-edit`, then Windows installer 0.0.7 with the engine (SHA-256 28830e61...38d74) and Wine smoke.
+- **Not built yet:** Mark button and timeline drawing of markers, using the separate sound files in the mix (game sound under voice), "Test 5 seconds" take, gate D (creator profile, plan step), layout audit of the taller dialog.
 
 ## Needs the owner (one list)
 
-1. **Recording space:** lossless needs a drive with at least 250 GB for an hour, or he uses the new high-quality option on C: (about 20 GB per hour; free about 40 GB). Asked through the main coordinator.
-2. **Claude sign-in in the test guest:** his host CLI is signed in to a new account (17:18). The guest's app profile needs its own sign-in that he completes himself in the waiting, unmodified CLI (about 2 minutes, steps prepared when the guest is back). A token file offered through the main coordinator was declined: the project never handles Claude credentials, and the app drops inherited credential variables anyway. No API key.
+1. **Recording drive and format for the real filming:** his choice on the filming day (U-010); tests use the small preset.
+2. ~~Claude sign-in in the test guest~~ done by the owner 21:30 (a token-file shortcut was declined: the project never handles Claude credentials).
 3. **Image tool sign-in is gone for every session** (401 invalid_refresh_token, confirmed from the main coordinator's session too); he has the command to sign in again. Meanwhile UI is built from the existing design language and judged by a fresh reviewer on a real guest screenshot; the generated preview (`local-data/urushi-coordinator/preview-request-record-check.md`) is a later optional step. Do not retry until the main coordinator says it is back.
 4. **Checkpoint E (later):** his own Google Cloud project and Desktop OAuth client (`docs/guide/youtube-upload.md`), then one private test upload.
 
