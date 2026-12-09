@@ -1,0 +1,438 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://ai-video-editor.local/schemas/project_plan.schema.json",
+  "title": "Project plan",
+  "description": "The plan worked out before filming (D2): idea, research notes, script, recording plan and shot list. Stored atomically as plan.json in the project's own folder (project-store/<project id>/), written only by main, and never part of the draft, so timeline Undo and revision commits do not touch it. revision is 0 (and updated_at null) until the first save, then rises by one per save; every update names the revision it started from and a stale one is refused. The last 20 replaced revisions are kept in plan-history/ for restoring. Text fields are stored trimmed; a plan never holds a path. Covered or missing is never stored: it is derived against the project's sources.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schema_version",
+    "project_id",
+    "revision",
+    "updated_at",
+    "template",
+    "idea",
+    "research",
+    "script",
+    "recording_plan",
+    "shots"
+  ],
+  "properties": {
+    "schema_version": { "const": "1.0" },
+    "project_id": { "$ref": "#/$defs/uuid" },
+    "revision": { "type": "integer", "minimum": 0, "maximum": 1000000000 },
+    "updated_at": {
+      "anyOf": [
+        { "type": "null" },
+        {
+          "type": "string",
+          "pattern": "^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}(\\.\\d{1,3})?Z$"
+        }
+      ]
+    },
+    "template": {
+      "description": "Which template filled the plan, if any (D3).",
+      "anyOf": [
+        { "type": "null" },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["id", "version"],
+          "properties": {
+            "id": { "type": "string", "pattern": "^[a-z0-9][a-z0-9-]{0,59}$" },
+            "version": { "type": "integer", "minimum": 1, "maximum": 1000000 }
+          }
+        }
+      ]
+    },
+    "idea": { "$ref": "#/$defs/idea" },
+    "research": {
+      "type": "array",
+      "maxItems": 100,
+      "items": { "$ref": "#/$defs/researchNote" }
+    },
+    "script": { "$ref": "#/$defs/script" },
+    "recording_plan": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["notes", "checklist"],
+      "properties": {
+        "notes": { "$ref": "#/$defs/recordingNotes" },
+        "checklist": {
+          "type": "array",
+          "maxItems": 50,
+          "items": { "$ref": "#/$defs/checklistItem" }
+        }
+      }
+    },
+    "shots": {
+      "description": "Planned order. Ids are stable (s01, s02, then random suffixes); a reorder never changes an id.",
+      "type": "array",
+      "maxItems": 200,
+      "items": { "$ref": "#/$defs/shot" }
+    }
+  },
+  "$defs": {
+    "uuid": {
+      "type": "string",
+      "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$"
+    },
+    "id": { "type": "string", "pattern": "^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$" },
+    "idea": { "type": "string", "maxLength": 1000 },
+    "script": { "type": "string", "maxLength": 30000 },
+    "recordingNotes": { "type": "string", "maxLength": 4000 },
+    "researchText": { "type": "string", "maxLength": 4000 },
+    "lineText": {
+      "description": "One line of person-written text: no control characters.",
+      "type": "string",
+      "maxLength": 500
+    },
+    "researchNote": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id", "text", "source"],
+      "properties": {
+        "id": { "$ref": "#/$defs/id" },
+        "text": { "$ref": "#/$defs/researchText" },
+        "source": {
+          "description": "Pasted text, a file name or a URL the person typed; never fetched.",
+          "$ref": "#/$defs/lineText"
+        }
+      }
+    },
+    "checklistItem": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id", "text", "done"],
+      "properties": {
+        "id": { "$ref": "#/$defs/id" },
+        "text": { "type": "string", "minLength": 1, "maxLength": 500 },
+        "done": { "type": "boolean" }
+      }
+    },
+    "shotFields": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "title",
+        "purpose",
+        "on_screen",
+        "say",
+        "est_seconds",
+        "priority",
+        "pickup",
+        "pickup_of"
+      ],
+      "properties": {
+        "title": { "type": "string", "minLength": 1, "maxLength": 500 },
+        "purpose": { "$ref": "#/$defs/lineText" },
+        "on_screen": { "$ref": "#/$defs/lineText" },
+        "say": { "$ref": "#/$defs/lineText" },
+        "est_seconds": {
+          "anyOf": [
+            { "type": "null" },
+            { "type": "integer", "minimum": 1, "maximum": 36000 }
+          ]
+        },
+        "priority": { "enum": ["must", "optional"] },
+        "pickup": {
+          "description": "True for a shot added after filming to fix a gap.",
+          "type": "boolean"
+        },
+        "pickup_of": {
+          "description": "The shot this pickup repairs; only with pickup true; another shot of this plan.",
+          "anyOf": [{ "type": "null" }, { "$ref": "#/$defs/id" }]
+        }
+      }
+    },
+    "shot": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "id",
+        "title",
+        "purpose",
+        "on_screen",
+        "say",
+        "est_seconds",
+        "priority",
+        "pickup",
+        "pickup_of",
+        "takes"
+      ],
+      "properties": {
+        "id": { "$ref": "#/$defs/id" },
+        "title": { "type": "string", "minLength": 1, "maxLength": 500 },
+        "purpose": { "$ref": "#/$defs/lineText" },
+        "on_screen": { "$ref": "#/$defs/lineText" },
+        "say": { "$ref": "#/$defs/lineText" },
+        "est_seconds": {
+          "anyOf": [
+            { "type": "null" },
+            { "type": "integer", "minimum": 1, "maximum": 36000 }
+          ]
+        },
+        "priority": { "enum": ["must", "optional"] },
+        "pickup": { "type": "boolean" },
+        "pickup_of": {
+          "anyOf": [{ "type": "null" }, { "$ref": "#/$defs/id" }]
+        },
+        "takes": {
+          "description": "Links to library sources (recordings of the project). At most one is chosen, and only a kept link can be chosen. A link is not deleted with its take.",
+          "type": "array",
+          "maxItems": 8,
+          "items": { "$ref": "#/$defs/take" }
+        }
+      }
+    },
+    "take": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["source_id", "start_us", "end_us", "chosen", "state"],
+      "properties": {
+        "source_id": { "$ref": "#/$defs/uuid" },
+        "start_us": {
+          "description": "Media time of the source; both null means the whole take.",
+          "anyOf": [
+            { "type": "null" },
+            { "type": "integer", "minimum": 0, "maximum": 1000000000000000 }
+          ]
+        },
+        "end_us": {
+          "anyOf": [
+            { "type": "null" },
+            { "type": "integer", "minimum": 1, "maximum": 1000000000000000 }
+          ]
+        },
+        "chosen": { "type": "boolean" },
+        "state": { "enum": ["kept", "proposed"] }
+      }
+    },
+    "linkTarget": {
+      "type": "object",
+      "required": ["shot_id", "source_id", "start_us", "end_us"],
+      "properties": {
+        "shot_id": { "$ref": "#/$defs/id" },
+        "source_id": { "$ref": "#/$defs/uuid" },
+        "start_us": {
+          "anyOf": [
+            { "type": "null" },
+            { "type": "integer", "minimum": 0, "maximum": 1000000000000000 }
+          ]
+        },
+        "end_us": {
+          "anyOf": [
+            { "type": "null" },
+            { "type": "integer", "minimum": 1, "maximum": 1000000000000000 }
+          ]
+        }
+      }
+    },
+    "getRequest": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["schema_version", "project_id"],
+      "properties": {
+        "schema_version": { "const": "1.0" },
+        "project_id": { "$ref": "#/$defs/uuid" }
+      }
+    },
+    "updateRequest": {
+      "description": "One change to the plan. base_revision is the revision the caller last read; a stale one is refused with a plain message. Text is trimmed by main before it is stored. Paths are never accepted.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["schema_version", "project_id", "base_revision", "change"],
+      "properties": {
+        "schema_version": { "const": "1.0" },
+        "project_id": { "$ref": "#/$defs/uuid" },
+        "base_revision": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 1000000000
+        },
+        "change": { "$ref": "#/$defs/change" }
+      }
+    },
+    "change": {
+      "oneOf": [
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["kind", "field", "text"],
+          "properties": {
+            "kind": { "const": "set_text" },
+            "field": { "enum": ["idea", "script", "recording_notes"] },
+            "text": { "type": "string", "maxLength": 30000 }
+          }
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["kind", "note"],
+          "properties": {
+            "kind": { "const": "note_set" },
+            "note": {
+              "description": "id null adds a note; an id edits that note.",
+              "type": "object",
+              "additionalProperties": false,
+              "required": ["id", "text", "source"],
+              "properties": {
+                "id": {
+                  "anyOf": [{ "type": "null" }, { "$ref": "#/$defs/id" }]
+                },
+                "text": { "$ref": "#/$defs/researchText" },
+                "source": { "$ref": "#/$defs/lineText" }
+              }
+            }
+          }
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["kind", "note_id"],
+          "properties": {
+            "kind": { "const": "note_remove" },
+            "note_id": { "$ref": "#/$defs/id" }
+          }
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["kind", "item"],
+          "properties": {
+            "kind": { "const": "check_set" },
+            "item": {
+              "description": "id null adds an item; an id edits that item.",
+              "type": "object",
+              "additionalProperties": false,
+              "required": ["id", "text", "done"],
+              "properties": {
+                "id": {
+                  "anyOf": [{ "type": "null" }, { "$ref": "#/$defs/id" }]
+                },
+                "text": { "type": "string", "minLength": 1, "maxLength": 500 },
+                "done": { "type": "boolean" }
+              }
+            }
+          }
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["kind", "item_id"],
+          "properties": {
+            "kind": { "const": "check_remove" },
+            "item_id": { "$ref": "#/$defs/id" }
+          }
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["kind", "shot", "position"],
+          "properties": {
+            "kind": { "const": "shot_add" },
+            "shot": { "$ref": "#/$defs/shotFields" },
+            "position": {
+              "description": "Index to insert at; null adds at the end. Main assigns the id.",
+              "anyOf": [
+                { "type": "null" },
+                { "type": "integer", "minimum": 0, "maximum": 200 }
+              ]
+            }
+          }
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["kind", "shot_id", "fields"],
+          "properties": {
+            "kind": { "const": "shot_update" },
+            "shot_id": { "$ref": "#/$defs/id" },
+            "fields": {
+              "type": "object",
+              "additionalProperties": false,
+              "minProperties": 1,
+              "properties": {
+                "title": { "type": "string", "minLength": 1, "maxLength": 500 },
+                "purpose": { "$ref": "#/$defs/lineText" },
+                "on_screen": { "$ref": "#/$defs/lineText" },
+                "say": { "$ref": "#/$defs/lineText" },
+                "est_seconds": {
+                  "anyOf": [
+                    { "type": "null" },
+                    { "type": "integer", "minimum": 1, "maximum": 36000 }
+                  ]
+                },
+                "priority": { "enum": ["must", "optional"] },
+                "pickup": { "type": "boolean" },
+                "pickup_of": {
+                  "anyOf": [{ "type": "null" }, { "$ref": "#/$defs/id" }]
+                }
+              }
+            }
+          }
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["kind", "shot_id", "unlink"],
+          "properties": {
+            "kind": { "const": "shot_remove" },
+            "shot_id": { "$ref": "#/$defs/id" },
+            "unlink": {
+              "description": "Must be true to remove a shot that has linked takes.",
+              "type": "boolean"
+            }
+          }
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["kind", "shot_id", "to_index"],
+          "properties": {
+            "kind": { "const": "shot_move" },
+            "shot_id": { "$ref": "#/$defs/id" },
+            "to_index": { "type": "integer", "minimum": 0, "maximum": 199 }
+          }
+        },
+        {
+          "allOf": [{ "$ref": "#/$defs/linkTarget" }],
+          "type": "object",
+          "unevaluatedProperties": false,
+          "required": ["kind", "state", "chosen"],
+          "properties": {
+            "kind": { "const": "take_link" },
+            "state": {
+              "description": "The assistant links as proposed; a person's link is kept. Only a kept link can be chosen.",
+              "enum": ["kept", "proposed"]
+            },
+            "chosen": { "type": "boolean" }
+          }
+        },
+        {
+          "allOf": [{ "$ref": "#/$defs/linkTarget" }],
+          "type": "object",
+          "unevaluatedProperties": false,
+          "required": ["kind"],
+          "properties": {
+            "kind": { "enum": ["take_unlink", "take_keep", "take_choose"] }
+          }
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["kind", "revision"],
+          "properties": {
+            "kind": { "const": "restore_version" },
+            "revision": {
+              "description": "An earlier revision still in the history; it comes back as a new revision.",
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 1000000000
+            }
+          }
+        }
+      ]
+    }
+  }
+}

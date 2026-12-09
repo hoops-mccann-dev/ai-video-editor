@@ -1,0 +1,76 @@
+{
+  "schema_version": "1.0",
+  "project_id": "5c1e0a54-3d7b-4e8a-9b21-6f0d2c7a41e3",
+  "revision": 7,
+  "updated_at": "2026-12-10T10:00:00Z",
+  "template": null,
+  "idea": "A short walkthrough of installing the editor for people who have never edited video.",
+  "research": [
+    {
+      "id": "n1",
+      "text": "Most first-time users stop at the install step.",
+      "source": "notes pasted from a support thread"
+    }
+  ],
+  "script": "Start with the finished result.\n\nShow the installer, then the first project.",
+  "recording_plan": {
+    "notes": "Screen and microphone; keep the browser bookmarks off screen.",
+    "checklist": [
+      { "id": "c1", "text": "Turn off notifications", "done": true },
+      { "id": "c2", "text": "Close private windows", "done": false }
+    ]
+  },
+  "shots": [
+    {
+      "id": "s01",
+      "title": "Install the tool",
+      "purpose": "Show the viewer where to click.",
+      "on_screen": "The installer window and the folder it creates.",
+      "say": "Run the installer and keep the defaults.",
+      "est_seconds": 30,
+      "priority": "must",
+      "pickup": false,
+      "pickup_of": null,
+      "takes": [
+        {
+          "source_id": "a3f6c2d1-8b94-4c0e-a7d5-1e9b3f20c6a8",
+          "start_us": null,
+          "end_us": null,
+          "chosen": true,
+          "state": "kept"
+        },
+        {
+          "source_id": "b7d2e9f4-1c36-4a58-8e0b-5d4a7c91f3e2",
+          "start_us": 2000000,
+          "end_us": 41000000,
+          "chosen": false,
+          "state": "proposed"
+        }
+      ]
+    },
+    {
+      "id": "s02",
+      "title": "Open the first project",
+      "purpose": "Show where recordings appear.",
+      "on_screen": "The Import step with one recording.",
+      "say": "",
+      "est_seconds": null,
+      "priority": "optional",
+      "pickup": false,
+      "pickup_of": null,
+      "takes": []
+    },
+    {
+      "id": "s03",
+      "title": "Retake the install line",
+      "purpose": "Fix a stumbled sentence.",
+      "on_screen": "",
+      "say": "Run the installer and keep the defaults.",
+      "est_seconds": 10,
+      "priority": "must",
+      "pickup": true,
+      "pickup_of": "s01",
+      "takes": []
+    }
+  ]
+}

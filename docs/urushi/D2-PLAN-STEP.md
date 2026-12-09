@@ -156,7 +156,17 @@ Intended content only, one step at a time:
 
 ## Built so far
 
-Nothing is built. This is a specification only. No domain type, schema, store, IPC channel, tool, stage or screen exists.
+The backend slice, with the recommended defaults for the open questions (plan outside the draft with its own history; links whole-take by default with an optional range; a removed take keeps its link and shows as missing; assistant links stay proposed until kept). No screen, stage, tool or recording-dialog change exists; the Plan UI needs a generated preview first.
+
+- Domain (`packages/domain/src/project-plan.ts`; the file is named `project-plan.ts`, not `plan.ts`): the plan type, strict validation with the limits above, pure changes (`applyPlanChange`: set text, notes, checklist, shot add, update, remove, move, take link, unlink, keep, choose), and derived coverage (`planCoverage`, `describePlanCoverage`: covered, proposed, missing, removed take, range past the source's end; ready to edit when every must-have shot is covered).
+- Store (`apps/desktop/src/project-plan.ts`): `plan.json` in the project's own folder, `<userData>/project-store/<project id>/plan.json`, next to `baseline.json` and `draft/` and outside the draft. Written atomically, serialized on the project store's queue, a stale base revision refused, a damaged file never replaced, the last 20 replaced revisions in `plan-history/` and restorable as a new revision. The store never creates a project folder.
+- IPC: `plan:get` and `plan:update`, both with `schema_version` "1.0" and the project id; `plan:update` also carries `base_revision` and one `change`. Replies hold only the plan (no paths). Wired through `bridge.ts`, `preload.ts`, `main.ts` and `docs/schemas/desktop_ipc.schema.json`. Restoring an earlier version is the change kind `restore_version`.
+- Schema and example: `docs/schemas/project_plan.schema.json`, `docs/examples/project_plan.example.json`.
+- Tests: `tests/media/project-plan.test.ts` and the plan test in `tests/foundation/test_desktop_ipc.py`.
+
+Choices the spec left open: text is stored trimmed (a change is trimmed before it is stored); `updated_at` is null until the first save; the file limit (256 KB) is checked on every change because the field limits alone can exceed it; the plan is whole-file JSON; `plan.shots` ids are `s01` to `s99`, then `s` and eight random hex digits; a pickup must name another shot of the plan and loses `pickup_of` when that shot is removed. Coverage needs the project's source list, so it is a pure function of the plan and `{ id, duration_us }[]`; no IPC channel returns it yet. There is no channel that lists the restorable revisions yet (`ProjectPlanStore.history` exists).
+
+Not built: the Plan stage and screen, the plan.* assistant tools and their count updates, the Claude Plan run kind and `plan.md`, the Codex and API plan text, "Recording for" in the recording dialog, template loading (D3), plan export, any native test.
 
 ## Tests (planned)
 

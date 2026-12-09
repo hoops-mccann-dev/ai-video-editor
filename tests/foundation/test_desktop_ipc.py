@@ -421,6 +421,79 @@ class DesktopIpcContractTests(unittest.TestCase):
             self.invalid({'channel': 'creator-profile:import', 'response': {'ok': True, 'value': wrong}})
         self.invalid({'channel': 'creator-profile:save', 'response': {'ok': True, 'value': profile}})
 
+    def test_plan_channels_hold_one_plan_and_no_path(self):
+        plan = json.loads((ROOT / 'docs/examples/project_plan.example.json').read_text(encoding='utf8'))
+        Draft202012Validator(
+            json.loads((ROOT / 'docs/schemas/project_plan.schema.json').read_text(encoding='utf8'))
+        ).validate(plan)
+        project_id = plan['project_id']
+        source_id = plan['shots'][0]['takes'][0]['source_id']
+        get = {'schema_version': '1.0', 'project_id': project_id}
+        self.valid({'channel': 'plan:get', 'payload': get, 'response': {'ok': True, 'value': plan}})
+        self.valid({'channel': 'plan:get', 'payload': get, 'response': {'ok': False, 'message': 'The plan could not be loaded.'}})
+        self.invalid({'channel': 'plan:get', 'response': {'ok': True, 'value': plan}})
+        self.invalid({'channel': 'plan:get', 'payload': dict(get, path='C:\\x'), 'response': {'ok': True, 'value': plan}})
+        self.invalid({'channel': 'plan:get', 'payload': dict(get, project_id='not-an-id'), 'response': {'ok': True, 'value': plan}})
+        link = {'shot_id': 's01', 'source_id': source_id, 'start_us': None, 'end_us': None}
+        shot = {k: plan['shots'][0][k] for k in ['title', 'purpose', 'on_screen', 'say', 'est_seconds', 'priority', 'pickup', 'pickup_of']}
+        changes = [
+            {'kind': 'set_text', 'field': 'idea', 'text': 'A new idea.'},
+            {'kind': 'note_set', 'note': {'id': None, 'text': 'A note.', 'source': 'pasted'}},
+            {'kind': 'note_remove', 'note_id': 'n1'},
+            {'kind': 'check_set', 'item': {'id': 'c1', 'text': 'Turn off notifications', 'done': True}},
+            {'kind': 'check_remove', 'item_id': 'c1'},
+            {'kind': 'shot_add', 'shot': shot, 'position': None},
+            {'kind': 'shot_update', 'shot_id': 's01', 'fields': {'title': 'Install it'}},
+            {'kind': 'shot_remove', 'shot_id': 's01', 'unlink': True},
+            {'kind': 'shot_move', 'shot_id': 's01', 'to_index': 0},
+            dict(link, kind='take_link', state='proposed', chosen=False),
+            dict(link, kind='take_unlink'),
+            dict(link, kind='take_keep'),
+            dict(link, kind='take_choose'),
+            {'kind': 'restore_version', 'revision': 3},
+        ]
+        for change in changes:
+            request = {'schema_version': '1.0', 'project_id': project_id, 'base_revision': 7, 'change': change}
+            self.valid({'channel': 'plan:update', 'payload': request, 'response': {'ok': True, 'value': dict(plan, revision=8)}})
+        request = {'schema_version': '1.0', 'project_id': project_id, 'base_revision': 7, 'change': changes[0]}
+        self.valid({'channel': 'plan:update', 'payload': request,
+                    'response': {'ok': False, 'message': 'The plan changed. Reload it and try again.'}})
+        self.invalid({'channel': 'plan:update', 'response': {'ok': True, 'value': plan}})
+        for wrong in [
+            dict(request, base_revision=-1),
+            dict(request, path='C:\\x'),
+            {k: v for k, v in request.items() if k != 'base_revision'},
+            dict(request, change={'kind': 'set_text', 'field': 'title', 'text': 'x'}),
+            dict(request, change={'kind': 'set_text', 'field': 'idea', 'text': 'x', 'extra': 1}),
+            dict(request, change={'kind': 'shot_update', 'shot_id': 's01', 'fields': {}}),
+            dict(request, change={'kind': 'shot_update', 'shot_id': 's01', 'fields': {'takes': []}}),
+            dict(request, change={'kind': 'shot_update', 'shot_id': 's01', 'fields': {'priority': 'urgent'}}),
+            dict(request, change=dict(link, kind='take_link', state='proposed')),
+            dict(request, change=dict(link, kind='take_link', state='kept', chosen=True, extra=1)),
+            dict(request, change=dict(link, kind='take_keep', source_id='not-an-id')),
+            dict(request, change={'kind': 'restore_version', 'revision': 0}),
+            dict(request, change={'kind': 'shot_remove', 'shot_id': 's01'}),
+        ]:
+            self.invalid({'channel': 'plan:update', 'payload': wrong, 'response': {'ok': True, 'value': plan}})
+
+        def changed(patch):
+            value = json.loads(json.dumps(plan))
+            patch(value)
+            return value
+        for wrong in [
+            changed(lambda v: v.update(extra=1)),
+            changed(lambda v: v.update(idea='i' * 1001)),
+            changed(lambda v: v['shots'][0].update(priority='urgent')),
+            changed(lambda v: v['shots'][0]['takes'][0].update(state='maybe')),
+            changed(lambda v: v['shots'][0]['takes'][0].update(source_id='C:\\media\\a.mp4')),
+            changed(lambda v: v['shots'][0].update(takes=[v['shots'][0]['takes'][0]] * 9)),
+            changed(lambda v: v.update(shots=[v['shots'][0]] * 201)),
+            changed(lambda v: v['recording_plan'].update(checklist=[v['recording_plan']['checklist'][0]] * 51)),
+            changed(lambda v: v.update(revision=-1)),
+            changed(lambda v: v.update(updated_at='yesterday')),
+        ]:
+            self.invalid({'channel': 'plan:get', 'payload': get, 'response': {'ok': True, 'value': wrong}})
+
     def test_shortcut_preferences_and_status(self):
         base = {'interfaceScale': 1}
         for shortcuts in [{}, {'edit.split': 'X'}, {'record.start': 'CommandOrControl+Alt+R', 'edit.zoom': None},

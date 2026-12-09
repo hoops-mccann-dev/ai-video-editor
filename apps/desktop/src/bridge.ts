@@ -12,6 +12,11 @@ import type {
 import type { CreatorProfile } from "../../../packages/domain/src/creator-profile.ts";
 import type { Preferences } from "../../../packages/domain/src/preferences.ts";
 import type {
+  PlanGetRequest,
+  PlanUpdateRequest,
+  ProjectPlan,
+} from "../../../packages/domain/src/project-plan.ts";
+import type {
   PublishRequest,
   PublishSaveRequest,
   PublishThumbnailRequest,
@@ -438,6 +443,10 @@ export interface DesktopBridge {
   exportCreatorProfile(): Promise<Reply<{ exported: boolean }>>;
   /** Replaces the profile with a validated file chosen in a native dialog; null when cancelled. */
   importCreatorProfile(): Promise<Reply<CreatorProfile | null>>;
+  /** A project's plan (D2); an empty one at revision 0 when none was saved. */
+  getPlan(request: PlanGetRequest): Promise<Reply<ProjectPlan>>;
+  /** Applies one change to the plan; a stale base revision is refused. */
+  updatePlan(request: PlanUpdateRequest): Promise<Reply<ProjectPlan>>;
   listMedia(): Promise<Reply<MediaSummary[]>>;
   importVideo(): Promise<Reply<MediaSummary | null>>;
   readFrame(request: FrameRequest): Promise<Reply<MediaFrame>>;
@@ -585,6 +594,8 @@ export const channels = Object.freeze({
   creatorProfileSave: "creator-profile:save",
   creatorProfileExport: "creator-profile:export",
   creatorProfileImport: "creator-profile:import",
+  planGet: "plan:get",
+  planUpdate: "plan:update",
   list: "library:list",
   import: "library:import",
   frame: "library:frame",

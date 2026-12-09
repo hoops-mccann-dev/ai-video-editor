@@ -38,6 +38,11 @@ import {
   assertCreatorProfileExport,
   assertCreatorProfileImport,
 } from "../../../packages/domain/src/creator-profile.ts";
+import {
+  assertPlanGetRequest,
+  assertPlanUpdateRequest,
+  assertProjectPlan,
+} from "../../../packages/domain/src/project-plan.ts";
 import { assertPreferences } from "../../../packages/domain/src/preferences.ts";
 import {
   assertPublishRequest,
@@ -844,6 +849,14 @@ const bridge: DesktopBridge = {
       undefined,
       assertCreatorProfileImport,
     ),
+  getPlan: (request) => {
+    assertPlanGetRequest(request);
+    return invoke(channels.planGet, request, assertProjectPlan);
+  },
+  updatePlan: (request) => {
+    assertPlanUpdateRequest(request);
+    return invoke(channels.planUpdate, request, assertProjectPlan);
+  },
   listMedia: () => invoke(channels.list, undefined, assertMediaList),
   importVideo: () =>
     invoke(channels.import, undefined, (value) => {

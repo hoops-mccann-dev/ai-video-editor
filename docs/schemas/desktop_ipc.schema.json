@@ -1295,6 +1295,72 @@
     {
       "type": "object",
       "additionalProperties": false,
+      "required": ["channel", "response", "payload"],
+      "properties": {
+        "channel": {
+          "const": "plan:get"
+        },
+        "response": {
+          "oneOf": [
+            {
+              "$ref": "#/$defs/error"
+            },
+            {
+              "type": "object",
+              "additionalProperties": false,
+              "required": ["ok", "value"],
+              "properties": {
+                "ok": {
+                  "const": true
+                },
+                "value": {
+                  "$ref": "#/$defs/projectPlan"
+                }
+              }
+            }
+          ]
+        },
+        "payload": {
+          "$ref": "project_plan.schema.json#/$defs/getRequest"
+        }
+      }
+    },
+    {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["channel", "response", "payload"],
+      "properties": {
+        "channel": {
+          "const": "plan:update"
+        },
+        "response": {
+          "oneOf": [
+            {
+              "$ref": "#/$defs/error"
+            },
+            {
+              "type": "object",
+              "additionalProperties": false,
+              "required": ["ok", "value"],
+              "properties": {
+                "ok": {
+                  "const": true
+                },
+                "value": {
+                  "$ref": "#/$defs/projectPlan"
+                }
+              }
+            }
+          ]
+        },
+        "payload": {
+          "$ref": "project_plan.schema.json#/$defs/updateRequest"
+        }
+      }
+    },
+    {
+      "type": "object",
+      "additionalProperties": false,
       "required": ["channel", "response"],
       "properties": {
         "channel": {
@@ -5651,6 +5717,9 @@
     },
     "creatorProfile": {
       "$ref": "creator_profile.schema.json"
+    },
+    "projectPlan": {
+      "$ref": "project_plan.schema.json"
     },
     "preferences": {
       "type": "object",
