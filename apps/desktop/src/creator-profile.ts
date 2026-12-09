@@ -203,7 +203,7 @@ export class CreatorProfileStore {
 }
 
 /** Writes a temporary file beside the target, syncs it and renames it over. */
-async function atomicWrite(target: string, text: string): Promise<void> {
+export async function atomicWrite(target: string, text: string): Promise<void> {
   let staged: string | undefined;
   try {
     staged = join(dirname(target), `.${basename(target)}-${randomUUID()}.tmp`);

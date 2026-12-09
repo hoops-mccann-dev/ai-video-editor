@@ -65,6 +65,7 @@ import {
 import type { DraftEditIntent } from "../../../packages/domain/src/draft-transaction.ts";
 import { PreferencesStore } from "./preferences.ts";
 import { CreatorProfileStore } from "./creator-profile.ts";
+import { ProjectPlanStore } from "./project-plan.ts";
 import { DesktopTranscriptionManager } from "./transcription.ts";
 import { ProjectStore } from "../../../packages/project-store/src/store.ts";
 import {
@@ -125,6 +126,10 @@ import {
   renderCreatorProfile,
   resolveRoughCutPreset,
 } from "../../../packages/domain/src/creator-profile.ts";
+import {
+  assertPlanGetRequest,
+  assertPlanUpdateRequest,
+} from "../../../packages/domain/src/project-plan.ts";
 import {
   assertTranscriptionJobRequest,
   assertTranscriptionProjectRequest,
@@ -887,6 +892,28 @@ async function start(): Promise<void> {
   const projectRoot = path.join(userData, "project-store");
   const projects = new ProjectStore(projectRoot, library);
   const drafts = new DraftTransactionStore(projectRoot, projects);
+  // The project plan (D2): plan.json beside the draft, never part of it.
+  const projectPlans = new ProjectPlanStore(projectRoot);
+  // The plan's messages are fixed plain sentences (no plan content).
+  const planWork = async <T>(work: () => Promise<T>): Promise<T> => {
+    try {
+      return await work();
+    } catch (error) {
+      throw new UserFacingError(
+        error instanceof Error && error.message
+          ? error.message.slice(0, 200)
+          : "The plan could not be used.",
+      );
+    }
+  };
+  register(channels.planGet, async (request) => {
+    assertPlanGetRequest(request);
+    return planWork(() => projectPlans.get(request));
+  });
+  register(channels.planUpdate, async (request) => {
+    assertPlanUpdateRequest(request);
+    return planWork(() => projectPlans.update(request));
+  });
   // The project's music and sound effects: copied in, hashed, never changed.
   const soundAssets = new SoundAssetStore(projectRoot, (file, signal) =>
     probeSoundFile(file, {
