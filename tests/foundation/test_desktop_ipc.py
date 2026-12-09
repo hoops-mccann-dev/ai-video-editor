@@ -451,6 +451,7 @@ class DesktopIpcContractTests(unittest.TestCase):
             dict(link, kind='take_keep'),
             dict(link, kind='take_choose'),
             {'kind': 'restore_version', 'revision': 3},
+            {'kind': 'template_load', 'template_id': 'zero-to-hero'},
         ]
         for change in changes:
             request = {'schema_version': '1.0', 'project_id': project_id, 'base_revision': 7, 'change': change}
@@ -473,6 +474,10 @@ class DesktopIpcContractTests(unittest.TestCase):
             dict(request, change=dict(link, kind='take_keep', source_id='not-an-id')),
             dict(request, change={'kind': 'restore_version', 'revision': 0}),
             dict(request, change={'kind': 'shot_remove', 'shot_id': 's01'}),
+            dict(request, change={'kind': 'template_load', 'template_id': '../zero-to-hero'}),
+            dict(request, change={'kind': 'template_load', 'template_id': 'C:\\t\\zero.json'}),
+            dict(request, change={'kind': 'template_load', 'template_id': 'zero-to-hero', 'path': 'C:\\x'}),
+            dict(request, change={'kind': 'template_load'}),
         ]:
             self.invalid({'channel': 'plan:update', 'payload': wrong, 'response': {'ok': True, 'value': plan}})
 
@@ -493,6 +498,21 @@ class DesktopIpcContractTests(unittest.TestCase):
             changed(lambda v: v.update(updated_at='yesterday')),
         ]:
             self.invalid({'channel': 'plan:get', 'payload': get, 'response': {'ok': True, 'value': wrong}})
+
+    def test_shipped_plan_template_matches_its_schema(self):
+        schema = json.loads((ROOT / 'docs/schemas/plan_template.schema.json').read_text(encoding='utf8'))
+        Draft202012Validator.check_schema(schema)
+        validator = Draft202012Validator(schema, registry=self.validator._registry)
+        template = json.loads((ROOT / 'apps/desktop/resources/plan-templates/zero-to-hero.json').read_text(encoding='utf8'))
+        validator.validate(template)
+        for wrong in [
+            dict(template, extra=1),
+            dict(template, shots=[dict(template['shots'][0], takes=[])]),
+            dict(template, shots=[{k: v for k, v in template['shots'][0].items() if k != 'part'}]),
+            dict(template, shots=[dict(template['shots'][0], priority='urgent')]),
+            dict(template, template=dict(template['template'], id='Zero To Hero')),
+        ]:
+            self.assertFalse(validator.is_valid(wrong))
 
     def test_shortcut_preferences_and_status(self):
         base = {'interfaceScale': 1}

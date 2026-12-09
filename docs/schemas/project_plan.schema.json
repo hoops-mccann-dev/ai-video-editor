@@ -431,6 +431,19 @@
               "maximum": 1000000000
             }
           }
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["kind", "template_id"],
+          "properties": {
+            "kind": { "const": "template_load" },
+            "template_id": {
+              "description": "A template shipped with the app (plan_template.schema.json), named by id only; main reads it from its own resources and never accepts a path. An empty plan is filled; a plan with content only gains the shots whose ids it lacks. Nothing is deleted, reordered or overwritten, and a second load changes nothing.",
+              "type": "string",
+              "pattern": "^[a-z0-9][a-z0-9-]{0,59}$"
+            }
+          }
         }
       ]
     }

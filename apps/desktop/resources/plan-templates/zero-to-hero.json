@@ -1,0 +1,497 @@
+{
+  "schema_version": "1.0",
+  "template": {
+    "id": "zero-to-hero",
+    "version": 1,
+    "name": "Zero to hero"
+  },
+  "outline": [
+    {
+      "part": "Setup",
+      "points": [
+        "What the viewer will have at the end",
+        "What to prepare: requirements, version, disk space",
+        "Getting, installing and starting the tool",
+        "What Agentic Setup checks and how it ends"
+      ]
+    },
+    {
+      "part": "The broad prompt",
+      "points": [
+        "The one broad idea, in plain words",
+        "What the assistant plans and builds",
+        "Any real problem and how it was fixed"
+      ]
+    },
+    {
+      "part": "Previews",
+      "points": [
+        "What the preview shows",
+        "One follow-up change and its result"
+      ]
+    },
+    {
+      "part": "Gameplay validation",
+      "points": [
+        "Turning the mod on and starting the game",
+        "Checking for errors",
+        "The changes seen while playing"
+      ]
+    },
+    {
+      "part": "Results",
+      "points": [
+        "What worked and what did not",
+        "What to do next and where to get help"
+      ]
+    }
+  ],
+  "checklist": [
+    {
+      "id": "t01",
+      "text": "Close other windows, notifications and chat apps."
+    },
+    {
+      "id": "t02",
+      "text": "Hide account names, email addresses, API keys, tokens, paths with a user name and sign-in codes before recording a screen that might show them. If one appears, stop and re-record that shot; do not rely on the edit."
+    },
+    {
+      "id": "t03",
+      "text": "Use the real tool and the real game. Do not use a recording of a previous run."
+    },
+    {
+      "id": "t04",
+      "text": "Record one shot at a time with Recording for set, or the whole run in a few long takes and link the parts later."
+    },
+    {
+      "id": "t05",
+      "text": "Drop a marker (the Mark shortcut) at each shot start."
+    },
+    {
+      "id": "t06",
+      "text": "Test five seconds of sound before the first take."
+    }
+  ],
+  "shots": [
+    {
+      "id": "z01",
+      "part": "Setup",
+      "title": "Say what the viewer will have at the end",
+      "purpose": "",
+      "on_screen": "The creator's face or the first frame of the result (the final result footage, recorded last and placed here in the edit)",
+      "say": "",
+      "est_seconds": 20,
+      "priority": "must",
+      "pickup": false,
+      "pickup_of": null
+    },
+    {
+      "id": "z02",
+      "part": "Setup",
+      "title": "What is needed before starting",
+      "purpose": "",
+      "on_screen": "The tool's requirements page, the game's version, free disk space",
+      "say": "",
+      "est_seconds": 25,
+      "priority": "must",
+      "pickup": false,
+      "pickup_of": null
+    },
+    {
+      "id": "z03",
+      "part": "Setup",
+      "title": "Get the tool",
+      "purpose": "",
+      "on_screen": "The official download page and the downloaded file",
+      "say": "",
+      "est_seconds": 20,
+      "priority": "must",
+      "pickup": false,
+      "pickup_of": null
+    },
+    {
+      "id": "z04",
+      "part": "Setup",
+      "title": "Install it",
+      "purpose": "",
+      "on_screen": "The installer from first click to finish",
+      "say": "",
+      "est_seconds": 40,
+      "priority": "must",
+      "pickup": false,
+      "pickup_of": null
+    },
+    {
+      "id": "z05",
+      "part": "Setup",
+      "title": "First launch",
+      "purpose": "",
+      "on_screen": "The tool opens; any first-run prompts",
+      "say": "",
+      "est_seconds": 20,
+      "priority": "must",
+      "pickup": false,
+      "pickup_of": null
+    },
+    {
+      "id": "z06",
+      "part": "Setup",
+      "title": "Open Agentic Setup",
+      "purpose": "",
+      "on_screen": "The tool's menu to the Agentic Setup entry",
+      "say": "",
+      "est_seconds": 15,
+      "priority": "must",
+      "pickup": false,
+      "pickup_of": null
+    },
+    {
+      "id": "z07",
+      "part": "Setup",
+      "title": "Connect an account if the tool needs one",
+      "purpose": "",
+      "on_screen": "The sign-in step only; secrets, codes and account names off screen. Check the screen for private data before and after recording.",
+      "say": "",
+      "est_seconds": 20,
+      "priority": "optional",
+      "pickup": false,
+      "pickup_of": null
+    },
+    {
+      "id": "z08",
+      "part": "Setup",
+      "title": "Agentic Setup runs its checks",
+      "purpose": "",
+      "on_screen": "Each check and its result, including a failing one and how it is fixed, if one really happens",
+      "say": "",
+      "est_seconds": 45,
+      "priority": "must",
+      "pickup": false,
+      "pickup_of": null
+    },
+    {
+      "id": "z09",
+      "part": "Setup",
+      "title": "Setup done",
+      "purpose": "",
+      "on_screen": "The final success state and what the tool now offers",
+      "say": "",
+      "est_seconds": 15,
+      "priority": "must",
+      "pickup": false,
+      "pickup_of": null
+    },
+    {
+      "id": "z10",
+      "part": "The broad prompt",
+      "title": "Say the idea in one broad sentence",
+      "purpose": "",
+      "on_screen": "The empty prompt box; the creator reads the prompt aloud",
+      "say": "",
+      "est_seconds": 20,
+      "priority": "must",
+      "pickup": false,
+      "pickup_of": null
+    },
+    {
+      "id": "z11",
+      "part": "The broad prompt",
+      "title": "Send it",
+      "purpose": "",
+      "on_screen": "The prompt typed and sent, in one real take",
+      "say": "",
+      "est_seconds": 15,
+      "priority": "must",
+      "pickup": false,
+      "pickup_of": null
+    },
+    {
+      "id": "z12",
+      "part": "The broad prompt",
+      "title": "The assistant plans",
+      "purpose": "",
+      "on_screen": "Its first plan or questions; long waits are sped up in the edit and labelled as sped up",
+      "say": "",
+      "est_seconds": 40,
+      "priority": "must",
+      "pickup": false,
+      "pickup_of": null
+    },
+    {
+      "id": "z13",
+      "part": "The broad prompt",
+      "title": "It builds the mod",
+      "purpose": "",
+      "on_screen": "The files being created or changed, as the tool shows them; waits sped up and labelled",
+      "say": "",
+      "est_seconds": 60,
+      "priority": "must",
+      "pickup": false,
+      "pickup_of": null
+    },
+    {
+      "id": "z14",
+      "part": "The broad prompt",
+      "title": "A problem and its fix",
+      "purpose": "",
+      "on_screen": "A real error the tool reports and how it is resolved; recorded only if it happens",
+      "say": "",
+      "est_seconds": 40,
+      "priority": "optional",
+      "pickup": false,
+      "pickup_of": null
+    },
+    {
+      "id": "z15",
+      "part": "The broad prompt",
+      "title": "The finished mod in the project folder",
+      "purpose": "",
+      "on_screen": "The folder and the mod's file list, without private path parts. Check the screen for private data before and after recording.",
+      "say": "",
+      "est_seconds": 20,
+      "priority": "must",
+      "pickup": false,
+      "pickup_of": null
+    },
+    {
+      "id": "z16",
+      "part": "Previews",
+      "title": "Preview what was made",
+      "purpose": "",
+      "on_screen": "The tool's preview of the mod's content (text, pictures, data)",
+      "say": "",
+      "est_seconds": 30,
+      "priority": "must",
+      "pickup": false,
+      "pickup_of": null
+    },
+    {
+      "id": "z17",
+      "part": "Previews",
+      "title": "Change one thing with a second prompt",
+      "purpose": "",
+      "on_screen": "A short follow-up prompt and the updated preview",
+      "say": "",
+      "est_seconds": 40,
+      "priority": "optional",
+      "pickup": false,
+      "pickup_of": null
+    },
+    {
+      "id": "z18",
+      "part": "Previews",
+      "title": "Compare before and after",
+      "purpose": "",
+      "on_screen": "The preview before and after the second prompt, side by side if the tool allows",
+      "say": "",
+      "est_seconds": 20,
+      "priority": "optional",
+      "pickup": false,
+      "pickup_of": null
+    },
+    {
+      "id": "z19",
+      "part": "Gameplay validation",
+      "title": "Turn the mod on",
+      "purpose": "",
+      "on_screen": "The game launcher or mod list with the mod enabled",
+      "say": "",
+      "est_seconds": 20,
+      "priority": "must",
+      "pickup": false,
+      "pickup_of": null
+    },
+    {
+      "id": "z20",
+      "part": "Gameplay validation",
+      "title": "Start the game",
+      "purpose": "",
+      "on_screen": "The game loading with the mod, any warning shown as it appears",
+      "say": "",
+      "est_seconds": 30,
+      "priority": "must",
+      "pickup": false,
+      "pickup_of": null
+    },
+    {
+      "id": "z21",
+      "part": "Gameplay validation",
+      "title": "Check for errors",
+      "purpose": "",
+      "on_screen": "The game's error log or the tool's validator showing the result",
+      "say": "",
+      "est_seconds": 25,
+      "priority": "must",
+      "pickup": false,
+      "pickup_of": null
+    },
+    {
+      "id": "z22",
+      "part": "Gameplay validation",
+      "title": "Play and see the first change",
+      "purpose": "",
+      "on_screen": "Gameplay with the first visible change from the mod",
+      "say": "",
+      "est_seconds": 45,
+      "priority": "must",
+      "pickup": false,
+      "pickup_of": null
+    },
+    {
+      "id": "z23",
+      "part": "Gameplay validation",
+      "title": "Play and see the second change",
+      "purpose": "",
+      "on_screen": "A second, different change",
+      "say": "",
+      "est_seconds": 45,
+      "priority": "must",
+      "pickup": false,
+      "pickup_of": null
+    },
+    {
+      "id": "z24",
+      "part": "Gameplay validation",
+      "title": "Play and see the third change",
+      "purpose": "",
+      "on_screen": "A third change, or the mod's effect over time",
+      "say": "",
+      "est_seconds": 45,
+      "priority": "optional",
+      "pickup": false,
+      "pickup_of": null
+    },
+    {
+      "id": "z25",
+      "part": "Results",
+      "title": "Show the result summary",
+      "purpose": "",
+      "on_screen": "The game state or screen that proves what changed. Check the screen for private data before and after recording.",
+      "say": "",
+      "est_seconds": 25,
+      "priority": "must",
+      "pickup": false,
+      "pickup_of": null
+    },
+    {
+      "id": "z26",
+      "part": "Results",
+      "title": "Say what did not work",
+      "purpose": "",
+      "on_screen": "Any real limit or bug found, shown if it was seen",
+      "say": "",
+      "est_seconds": 30,
+      "priority": "optional",
+      "pickup": false,
+      "pickup_of": null
+    },
+    {
+      "id": "z27",
+      "part": "Results",
+      "title": "Say what to do next",
+      "purpose": "",
+      "on_screen": "The creator, or the tool's next menu; where to get help",
+      "say": "",
+      "est_seconds": 20,
+      "priority": "must",
+      "pickup": false,
+      "pickup_of": null
+    },
+    {
+      "id": "z28",
+      "part": "Results",
+      "title": "Outro",
+      "purpose": "",
+      "on_screen": "Creator face or the tool's final screen",
+      "say": "",
+      "est_seconds": 15,
+      "priority": "must",
+      "pickup": false,
+      "pickup_of": null
+    },
+    {
+      "id": "zp01",
+      "part": "Pickups",
+      "title": "Pickup: the prompt again",
+      "purpose": "Say the prompt again cleanly, same words, same screen (repairs z10 and z11)",
+      "on_screen": "A real take of what really happens; never a reconstruction.",
+      "say": "",
+      "est_seconds": null,
+      "priority": "optional",
+      "pickup": true,
+      "pickup_of": "z10"
+    },
+    {
+      "id": "zp02",
+      "part": "Pickups",
+      "title": "Pickup: a closer install click",
+      "purpose": "A closer take of the one click that was missed or too quick",
+      "on_screen": "A real take of what really happens; never a reconstruction.",
+      "say": "",
+      "est_seconds": null,
+      "priority": "optional",
+      "pickup": true,
+      "pickup_of": "z04"
+    },
+    {
+      "id": "zp03",
+      "part": "Pickups",
+      "title": "Pickup: the failed check",
+      "purpose": "The step where a check failed, redone once as a real run if it can be repeated",
+      "on_screen": "A real take of what really happens; never a reconstruction.",
+      "say": "",
+      "est_seconds": null,
+      "priority": "optional",
+      "pickup": true,
+      "pickup_of": "z08"
+    },
+    {
+      "id": "zp04",
+      "part": "Pickups",
+      "title": "Pickup: a clearer wait",
+      "purpose": "A real wait recorded again with a clearer window layout",
+      "on_screen": "A real take of what really happens; never a reconstruction.",
+      "say": "",
+      "est_seconds": null,
+      "priority": "optional",
+      "pickup": true,
+      "pickup_of": "z13"
+    },
+    {
+      "id": "zp05",
+      "part": "Pickups",
+      "title": "Pickup: a change off screen",
+      "purpose": "A longer or closer clip of a change that happened off screen (repairs z22 to z24)",
+      "on_screen": "A real take of what really happens; never a reconstruction.",
+      "say": "",
+      "est_seconds": null,
+      "priority": "optional",
+      "pickup": true,
+      "pickup_of": "z22"
+    },
+    {
+      "id": "zp06",
+      "part": "Pickups",
+      "title": "Pickup: the result screen again",
+      "purpose": "The result screen again, if the first take had overlays or private data in it",
+      "on_screen": "A real take of what really happens; never a reconstruction.",
+      "say": "",
+      "est_seconds": null,
+      "priority": "optional",
+      "pickup": true,
+      "pickup_of": "z25"
+    },
+    {
+      "id": "zp07",
+      "part": "Pickups",
+      "title": "Pickup: the opening or ending line",
+      "purpose": "The opening or the ending line, said again with the final result in mind (repairs z01 and z28)",
+      "on_screen": "A real take of what really happens; never a reconstruction.",
+      "say": "",
+      "est_seconds": null,
+      "priority": "optional",
+      "pickup": true,
+      "pickup_of": "z01"
+    }
+  ]
+}

@@ -400,6 +400,7 @@ const packages = await packager({
     captureResources,
     ...(windows ? [ffmpegResources] : []),
     ...(engineBinary ? [engineResources] : []),
+    join(root, "apps/desktop/resources/plan-templates"),
   ],
   ...(windows
     ? {

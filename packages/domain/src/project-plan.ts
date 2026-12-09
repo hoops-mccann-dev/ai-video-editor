@@ -116,7 +116,13 @@ export type PlanChange =
   | ({ kind: "take_keep" } & PlanLinkTarget)
   | ({ kind: "take_choose" } & PlanLinkTarget)
   /** Brings back an earlier stored revision as a new revision. Store only. */
-  | { kind: "restore_version"; revision: number };
+  | { kind: "restore_version"; revision: number }
+  /**
+   * Loads a template shipped with the app (D3), named by id only. Main reads
+   * the file; an empty plan is filled, a plan with content only gains the
+   * shots whose ids it lacks. Store only.
+   */
+  | { kind: "template_load"; template_id: string };
 
 export interface PlanGetRequest {
   schema_version: "1.0";
@@ -229,6 +235,12 @@ function identifier(value: unknown): string {
   return value;
 }
 
+function templateId(value: unknown): string {
+  if (typeof value !== "string" || !/^[a-z0-9][a-z0-9-]{0,59}$/u.test(value))
+    invalid();
+  return value;
+}
+
 function sourceId(value: unknown): string {
   if (typeof value !== "string" || !mediaIdPattern.test(value)) invalid();
   return value;
@@ -336,11 +348,7 @@ export function assertProjectPlan(
   if ((plan.revision === 0) !== (plan.updated_at === null)) invalid();
   if (plan.template !== null) {
     const template = exact(plan.template, ["id", "version"]);
-    if (
-      typeof template.id !== "string" ||
-      !/^[a-z0-9][a-z0-9-]{0,59}$/u.test(template.id)
-    )
-      invalid();
+    templateId(template.id);
     integer(template.version, 1, 1_000_000);
   }
   long(plan.idea, projectPlanLimits.ideaChars);
@@ -559,6 +567,11 @@ export function assertPlanChange(value: unknown): asserts value is PlanChange {
     case "restore_version": {
       const change = exact(value, ["kind", "revision"]);
       integer(change.revision, 1, 1_000_000_000);
+      return;
+    }
+    case "template_load": {
+      const change = exact(value, ["kind", "template_id"]);
+      templateId(change.template_id);
       return;
     }
     default:
@@ -848,7 +861,167 @@ export function applyPlanChange(
     }
     case "restore_version":
       refused("Restoring an earlier version is done by the plan store.");
+      break;
+    case "template_load":
+      refused("Loading a template is done by the plan store.");
   }
+  assertProjectPlan(next);
+  return next;
+}
+
+/**
+ * A plan template (docs/urushi/D3-ZERO-TO-HERO.md): a read-only file shipped
+ * with the app. It holds no project data (no id, revision, takes or paths).
+ * `part` names the group a shot belongs to; it is kept in the template, not
+ * copied into a plan's shots.
+ */
+export interface PlanTemplateShot extends PlanShotFields {
+  id: string;
+  part: string;
+}
+
+export interface PlanTemplate {
+  schema_version: "1.0";
+  template: { id: string; version: number; name: string };
+  outline: { part: string; points: string[] }[];
+  checklist: { id: string; text: string }[];
+  shots: PlanTemplateShot[];
+}
+
+export const planTemplateLimits = Object.freeze({
+  fileBytes: 131072,
+  partChars: 60,
+  nameChars: 80,
+  pointsPerPart: 10,
+});
+
+/** Throws a plain message unless the value is exactly a valid template. */
+export function assertPlanTemplate(
+  value: unknown,
+): asserts value is PlanTemplate {
+  const file = exact(value, [
+    "schema_version",
+    "template",
+    "outline",
+    "checklist",
+    "shots",
+  ]);
+  if (file.schema_version !== "1.0") invalid();
+  const head = exact(file.template, ["id", "version", "name"]);
+  templateId(head.id);
+  integer(head.version, 1, 1_000_000);
+  line(head.name, planTemplateLimits.nameChars, 1);
+  if (
+    !Array.isArray(file.outline) ||
+    file.outline.length > 20 ||
+    !Array.isArray(file.checklist) ||
+    file.checklist.length > projectPlanLimits.checklistItems ||
+    !Array.isArray(file.shots) ||
+    file.shots.length > projectPlanLimits.shots
+  )
+    invalid();
+  for (const entry of file.outline) {
+    const part = exact(entry, ["part", "points"]);
+    line(part.part, planTemplateLimits.partChars, 1);
+    if (
+      !Array.isArray(part.points) ||
+      part.points.length > planTemplateLimits.pointsPerPart
+    )
+      invalid();
+    for (const point of part.points)
+      line(point, projectPlanLimits.shotTextChars, 1);
+  }
+  const itemIds = new Set<string>();
+  for (const entry of file.checklist) {
+    const item = exact(entry, ["id", "text"]);
+    if (itemIds.has(identifier(item.id))) invalid();
+    itemIds.add(item.id as string);
+    line(item.text, projectPlanLimits.shotTextChars, 1);
+  }
+  const ids = new Set<string>();
+  for (const entry of file.shots) {
+    const shot = exact(entry, ["id", "part", ...shotFieldKeys]);
+    if (ids.has(identifier(shot.id))) invalid();
+    ids.add(shot.id as string);
+    line(shot.part, planTemplateLimits.partChars, 1);
+    const fields = Object.fromEntries(
+      shotFieldKeys.map((key) => [key, shot[key]]),
+    );
+    checkShotFields(fields);
+  }
+  for (const entry of file.shots as PlanTemplateShot[]) {
+    if (
+      entry.pickup_of !== null &&
+      (entry.pickup_of === entry.id || !ids.has(entry.pickup_of))
+    )
+      invalid();
+  }
+  if (
+    new TextEncoder().encode(`${JSON.stringify(file)}\n`).length >
+    planTemplateLimits.fileBytes
+  )
+    invalid();
+}
+
+function planHasContent(plan: ProjectPlan): boolean {
+  return (
+    plan.idea !== "" ||
+    plan.script !== "" ||
+    plan.research.length > 0 ||
+    plan.recording_plan.notes !== "" ||
+    plan.recording_plan.checklist.length > 0 ||
+    plan.shots.length > 0
+  );
+}
+
+/** The talking points as a short outline, one block per part. */
+function outlineText(template: PlanTemplate): string {
+  return template.outline
+    .map(
+      (block) =>
+        `${block.part}\n${block.points.map((point) => `- ${point}`).join("\n")}`,
+    )
+    .join("\n\n");
+}
+
+/**
+ * Loads a template into a plan and returns the new plan (pure). A plan
+ * without content gets the template's shots, checklist and outline (as the
+ * script) and records `template`. A plan with content only gains the
+ * template's shots whose ids it lacks, in template order at the end; nothing
+ * is deleted, reordered or overwritten, and `template` is recorded only when
+ * the plan had none. Loading again adds nothing.
+ */
+export function loadPlanTemplate(
+  plan: ProjectPlan,
+  template: PlanTemplate,
+): ProjectPlan {
+  assertPlanTemplate(template);
+  const next = cloneProjectPlan(plan);
+  const fresh = !planHasContent(plan);
+  const have = new Set(next.shots.map((shot) => shot.id));
+  for (const shot of template.shots) {
+    if (have.has(shot.id)) continue;
+    next.shots.push({
+      id: shot.id,
+      ...(Object.fromEntries(
+        shotFieldKeys.map((key) => [key, shot[key]]),
+      ) as unknown as PlanShotFields),
+      takes: [],
+    });
+  }
+  if (fresh) {
+    next.recording_plan.checklist = template.checklist.map((item) => ({
+      id: item.id,
+      text: item.text,
+      done: false,
+    }));
+    next.script = outlineText(template);
+  }
+  next.template ??= {
+    id: template.template.id,
+    version: template.template.version,
+  };
   assertProjectPlan(next);
   return next;
 }

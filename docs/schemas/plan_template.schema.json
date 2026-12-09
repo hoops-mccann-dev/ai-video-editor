@@ -1,0 +1,102 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://ai-video-editor.local/schemas/plan_template.schema.json",
+  "title": "Plan template",
+  "description": "A read-only plan template shipped with the app (D3), at resources/plan-templates/<id>.json. It is the D2 plan shape without project data: no project id, revision, take links or paths. Loading it (plan:update, change template_load) copies the shots, checklist and an outline of talking points into a project's plan; shot ids are kept so a later version can be compared. `part` names a shot's group and stays in the template. Pickups are shots with pickup true; the Shots view hides them until they are used.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["schema_version", "template", "outline", "checklist", "shots"],
+  "properties": {
+    "schema_version": { "const": "1.0" },
+    "template": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id", "version", "name"],
+      "properties": {
+        "id": { "type": "string", "pattern": "^[a-z0-9][a-z0-9-]{0,59}$" },
+        "version": { "type": "integer", "minimum": 1, "maximum": 1000000 },
+        "name": { "type": "string", "minLength": 1, "maxLength": 80 }
+      }
+    },
+    "outline": {
+      "description": "Short talking points per part; never scripted words.",
+      "type": "array",
+      "maxItems": 20,
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["part", "points"],
+        "properties": {
+          "part": { "type": "string", "minLength": 1, "maxLength": 60 },
+          "points": {
+            "type": "array",
+            "maxItems": 10,
+            "items": { "type": "string", "minLength": 1, "maxLength": 500 }
+          }
+        }
+      }
+    },
+    "checklist": {
+      "type": "array",
+      "maxItems": 50,
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["id", "text"],
+        "properties": {
+          "id": { "$ref": "project_plan.schema.json#/$defs/id" },
+          "text": { "type": "string", "minLength": 1, "maxLength": 500 }
+        }
+      }
+    },
+    "shots": {
+      "type": "array",
+      "maxItems": 200,
+      "items": {
+        "description": "The shot fields are the plan's own definitions (project_plan.schema.json shotFields), plus the shot's id and part.",
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "id",
+          "part",
+          "title",
+          "purpose",
+          "on_screen",
+          "say",
+          "est_seconds",
+          "priority",
+          "pickup",
+          "pickup_of"
+        ],
+        "properties": {
+          "id": { "$ref": "project_plan.schema.json#/$defs/id" },
+          "part": { "type": "string", "minLength": 1, "maxLength": 60 },
+          "title": {
+            "$ref": "project_plan.schema.json#/$defs/shotFields/properties/title"
+          },
+          "purpose": {
+            "$ref": "project_plan.schema.json#/$defs/shotFields/properties/purpose"
+          },
+          "on_screen": {
+            "$ref": "project_plan.schema.json#/$defs/shotFields/properties/on_screen"
+          },
+          "say": {
+            "$ref": "project_plan.schema.json#/$defs/shotFields/properties/say"
+          },
+          "est_seconds": {
+            "$ref": "project_plan.schema.json#/$defs/shotFields/properties/est_seconds"
+          },
+          "priority": {
+            "$ref": "project_plan.schema.json#/$defs/shotFields/properties/priority"
+          },
+          "pickup": {
+            "$ref": "project_plan.schema.json#/$defs/shotFields/properties/pickup"
+          },
+          "pickup_of": {
+            "$ref": "project_plan.schema.json#/$defs/shotFields/properties/pickup_of"
+          }
+        }
+      }
+    }
+  }
+}

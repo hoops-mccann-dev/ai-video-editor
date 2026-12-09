@@ -897,7 +897,9 @@ async function start(): Promise<void> {
   const projects = new ProjectStore(projectRoot, library);
   const drafts = new DraftTransactionStore(projectRoot, projects);
   // The project plan (D2): plan.json beside the draft, never part of it.
-  const projectPlans = new ProjectPlanStore(projectRoot);
+  const projectPlans = new ProjectPlanStore(projectRoot, {
+    templateDirectory: path.join(process.resourcesPath, "plan-templates"),
+  });
   // The plan's messages are fixed plain sentences (no plan content).
   const planWork = async <T>(work: () => Promise<T>): Promise<T> => {
     try {

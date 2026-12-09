@@ -14,7 +14,11 @@ import {
   assertPlanUpdateRequest,
   assertProjectPlan,
   cloneProjectPlan,
+  assertPlanTemplate,
   defaultProjectPlan,
+  loadPlanTemplate,
+  planTemplateLimits,
+  type PlanTemplate,
   projectPlanLimits,
   type ProjectPlan,
 } from "../../../packages/domain/src/project-plan.ts";
@@ -31,6 +35,7 @@ const saveError =
   "The plan could not be saved. Check local storage access and try again.";
 const staleError = "The plan changed. Reload it and try again.";
 const missingVersionError = "That earlier version of the plan is not kept.";
+const templateError = "That template is not available.";
 const historyDirectory = "plan-history";
 const planFile = "plan.json";
 const historyName = /^(\d{9})\.json$/u;
@@ -60,11 +65,23 @@ function historyFile(revision: number): string {
 export class ProjectPlanStore {
   private readonly root: string;
   private readonly now: () => Date;
-  constructor(projectRoot: string, options: { now?: () => Date } = {}) {
+  private readonly templates: string | null;
+  constructor(
+    projectRoot: string,
+    options: { now?: () => Date; templateDirectory?: string } = {},
+  ) {
     if (!isAbsolute(projectRoot))
       throw new Error("Plan storage must use an absolute directory.");
     this.root = resolve(projectRoot);
     this.now = options.now ?? (() => new Date());
+    if (
+      options.templateDirectory !== undefined &&
+      !isAbsolute(options.templateDirectory)
+    )
+      throw new Error("Plan templates must use an absolute directory.");
+    this.templates = options.templateDirectory
+      ? resolve(options.templateDirectory)
+      : null;
   }
   private serialize<T>(work: () => Promise<T>): Promise<T> {
     return serializeProjectStore(this.root, work);
@@ -117,6 +134,38 @@ export class ProjectPlanStore {
     const stored = await this.readPlan(join(folder, planFile));
     if (stored && stored.project_id !== projectId) throw new Error(loadError);
     return { folder, plan: stored ?? defaultProjectPlan(projectId) };
+  }
+  /**
+   * A template shipped with the app, by id. The file name comes from the id
+   * (a fixed pattern) inside the app's own template directory; the page never
+   * supplies a path.
+   */
+  private async readTemplate(id: string): Promise<PlanTemplate> {
+    if (!this.templates) throw new Error(templateError);
+    let handle;
+    try {
+      handle = await open(
+        join(this.templates, `${id}.json`),
+        constants.O_RDONLY | (constants.O_NOFOLLOW || 0),
+      );
+    } catch {
+      throw new Error(templateError);
+    }
+    try {
+      const stat = await handle.stat();
+      if (!stat.isFile() || stat.size > planTemplateLimits.fileBytes)
+        throw new Error(templateError);
+      const value = JSON.parse(
+        await handle.readFile({ encoding: "utf8" }),
+      ) as unknown;
+      assertPlanTemplate(value);
+      if (value.template.id !== id) throw new Error(templateError);
+      return value;
+    } catch {
+      throw new Error(templateError);
+    } finally {
+      await handle.close();
+    }
   }
   private async keptRevisions(folder: string): Promise<number[]> {
     let names: string[];
@@ -225,6 +274,14 @@ export class ProjectPlanStore {
         if (!old || old.project_id !== projectId)
           throw new Error(missingVersionError);
         next = old;
+      } else if (change.kind === "template_load") {
+        next = loadPlanTemplate(
+          before,
+          await this.readTemplate(change.template_id),
+        );
+        // Nothing to add (a second load): no new revision.
+        if (JSON.stringify(next) === JSON.stringify(before))
+          return cloneProjectPlan(before);
       } else {
         // A refused change throws its own plain sentence.
         next = applyPlanChange(before, change);
