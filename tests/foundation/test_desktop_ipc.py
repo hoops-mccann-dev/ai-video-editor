@@ -355,6 +355,44 @@ class DesktopIpcContractTests(unittest.TestCase):
         long_title = dict(kit, youtube=dict(kit['youtube'], title='t' * 101))
         self.invalid({'channel': 'publish:save', 'payload': dict(request, kit=long_title), 'response': {'ok': True, 'value': view}})
         self.invalid({'channel': 'publish:save', 'payload': request, 'response': {'ok': True, 'value': view}})
+        community = {'name': 'r/hoi4', 'flair': 'Mod Showcase', 'titlePrefix': '[Mod]', 'note': 'n',
+                     'title': '[Mod] Trailer', 'body': 'b'}
+        with_posts = dict(kit, posts=dict(kit['posts'], redditCommunities=[community]))
+        self.valid({'channel': 'publish:save', 'payload': dict(request, kit=with_posts), 'response': {'ok': True, 'value': dict(view, kit=with_posts)}})
+        for wrong in [dict(community, name='hoi4'), dict(community, title='t' * 301), dict(community, extra=1)]:
+            self.invalid({'channel': 'publish:save', 'payload': dict(request, kit=dict(kit, posts=dict(kit['posts'], redditCommunities=[wrong]))),
+                          'response': {'ok': True, 'value': view}})
+
+    def test_youtube_upload_channels(self):
+        request = {'schema_version': '1.0', 'project_id': 'project-1', 'kind': 'video', 'subject_id': 'project-1'}
+        receipt = {'video_id': 'abcDEF123_-', 'url': 'https://youtu.be/abcDEF123_-', 'title': 'Trailer',
+                   'privacy': 'private', 'publish_at': None, 'thumbnail_set': True,
+                   'uploaded_at': '2026-12-09T10:00:00.000Z', 'file_name': 'Trailer.mp4', 'size_bytes': 1000}
+        view = {'state': 'uploading', 'connected': True, 'remembered': False,
+                'progress': {'sent': 10, 'total': 100}, 'message': 'Uploading to YouTube.', 'receipt': None}
+        done = dict(view, state='done', progress=None, receipt=receipt)
+        idle = dict(view, state='not_set_up', connected=False, progress=None, message=None)
+        for channel in ['publish:youtube-status', 'publish:youtube-upload', 'publish:youtube-cancel',
+                        'publish:youtube-disconnect']:
+            for value in [view, done, idle]:
+                self.valid({'channel': channel, 'payload': request, 'response': {'ok': True, 'value': value}})
+            self.valid({'channel': channel, 'payload': request, 'response': {'ok': False, 'message': 'x'}})
+            for wrong in [dict(request, kind='film'), dict(request, project_id='../x'), dict(request, extra=1),
+                          dict(request, file='C:/x.mp4')]:
+                self.invalid({'channel': channel, 'payload': wrong, 'response': {'ok': True, 'value': idle}})
+            for wrong in [dict(view, state='public'), dict(view, token='x'), dict(done, receipt=dict(receipt, url='https://evil.example/x')),
+                          dict(view, message='m' * 301)]:
+                self.invalid({'channel': channel, 'payload': request, 'response': {'ok': True, 'value': wrong}})
+        options = {'privacy': 'unlisted', 'category_id': '28', 'made_for_kids': False,
+                   'publish_at': '2026-12-20T10:00:00Z', 'thumbnail': True, 'allow_duplicate': False}
+        self.valid({'channel': 'publish:youtube-upload', 'payload': dict(request, options=options),
+                    'response': {'ok': True, 'value': view}})
+        self.valid({'channel': 'publish:youtube-upload', 'payload': dict(request, options={}),
+                    'response': {'ok': True, 'value': view}})
+        for wrong in [{'privacy': 'public'}, {'category_id': 'abc'}, {'made_for_kids': 'no'},
+                      {'publish_at': 'tomorrow'}, {'path': 'C:/x.mp4'}, {'token': 'x'}]:
+            self.invalid({'channel': 'publish:youtube-upload', 'payload': dict(request, options=wrong),
+                          'response': {'ok': True, 'value': view}})
 
     def test_publish_thumbnail_channel(self):
         request = {'schema_version': '1.0', 'project_id': 'project-1', 'kind': 'video',

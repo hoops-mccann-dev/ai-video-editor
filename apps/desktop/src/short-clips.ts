@@ -101,6 +101,8 @@ export interface ShortClipsOptions {
 
 interface LibraryEntry {
   id: string;
+  /** The candidate this file was made from; absent in older files. */
+  clipId?: string;
   title: string;
   fileName: string;
   outputPath: string;
@@ -570,6 +572,7 @@ export class DesktopShortClips {
     if (!stored) return;
     const entry: LibraryEntry = {
       id: `export-${randomUUID()}`,
+      clipId: candidate.id,
       title: candidate.title,
       fileName: path.basename(outputPath),
       outputPath,
@@ -747,6 +750,17 @@ export class DesktopShortClips {
       }
     })();
     return this.view(projectId);
+  }
+
+  /** The newest saved file of a clip that still exists, for uploading. */
+  async exportedFile(
+    projectId: string,
+    clipId: string,
+  ): Promise<string | null> {
+    for (const entry of (await this.read(projectId))?.library ?? [])
+      if (entry.clipId === clipId && (await exists(entry.outputPath)))
+        return entry.outputPath;
+    return null;
   }
 
   /** Shows a saved clip in the file manager. */

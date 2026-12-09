@@ -1,11 +1,20 @@
 import { DesktopCodex } from "./codex.ts";
 import { ShortcutService } from "./shortcuts.ts";
 import { organizedFolder, Publisher, type ProjectFolder } from "./publish.ts";
+import { SecretVault, YoutubeAuth } from "./youtube-oauth.ts";
+import { YoutubeLedger } from "./youtube-upload.ts";
+import { YoutubePublisher } from "./youtube-publisher.ts";
+import {
+  assertYoutubeUploadRequest,
+  assertYoutubeUploadView,
+  type YoutubeUploadView,
+} from "../../../packages/domain/src/youtube-upload.ts";
 import {
   assertPublishRequest,
   assertPublishSaveRequest,
   assertPublishThumbnailRequest,
   assertPublishView,
+  parseCommunityProfiles,
   type PublishRequest,
   type PublishView,
 } from "../../../packages/domain/src/publish.ts";
@@ -120,7 +129,7 @@ import {
 } from "electron";
 import type { IpcMainInvokeEvent } from "electron";
 import { createReadStream, existsSync, mkdirSync } from "node:fs";
-import { readFile, stat } from "node:fs/promises";
+import { readdir, readFile, stat } from "node:fs/promises";
 import { Readable } from "node:stream";
 import { randomUUID } from "node:crypto";
 import path from "node:path";
@@ -2935,6 +2944,20 @@ async function start(): Promise<void> {
       }
       return null;
     },
+    communities: async () => {
+      try {
+        return parseCommunityProfiles(
+          JSON.parse(
+            await readFile(
+              path.join(userData, "publish", "reddit-communities.json"),
+              "utf8",
+            ),
+          ),
+        );
+      } catch {
+        return [];
+      }
+    },
     now: () => new Date().toISOString(),
     copy: (text) => clipboard.writeText(text),
     openPage: async (url) => {
@@ -2976,6 +2999,87 @@ async function start(): Promise<void> {
   );
   register(channels.publishStudio, (request) =>
     publishing(request, (value) => publisher.openStudio(value)),
+  );
+  // Direct upload to the person's own YouTube channel (docs/59). The window
+  // can only name a video or clip; the text, file and sign-in stay in main.
+  const youtubeDirectory = path.join(userData, "youtube");
+  const youtube = new YoutubePublisher({
+    directory: youtubeDirectory,
+    ledger: new YoutubeLedger(path.join(userData, "publish")),
+    auth: new YoutubeAuth(new SecretVault(youtubeDirectory, safeStorage)),
+    kit: async (request) => (await publisher.view(request)).kit,
+    videoFile: async (request) => {
+      if (request.kind === "short")
+        return shortClips!.exportedFile(request.project_id, request.subject_id);
+      const records = path.join(userData, "exports", request.project_id);
+      const names = (await readdir(records).catch(() => [] as string[]))
+        .filter((name) => /^export-[\w-]+\.json$/u.test(name))
+        .sort()
+        .reverse();
+      let newest: string | null = null;
+      for (const name of names.slice(0, 20)) {
+        try {
+          const record = JSON.parse(
+            await readFile(path.join(records, name), "utf8"),
+          ) as { output_path?: unknown };
+          const output = record.output_path;
+          if (typeof output !== "string" || !(await stat(output)).isFile())
+            continue;
+          if (/\.(mp4|m4v)$/iu.test(output)) return output;
+          newest ??= /\.(mkv|mov|webm|avi)$/iu.test(output) ? output : null;
+        } catch {
+          // An unreadable record or a moved file is skipped.
+        }
+      }
+      return newest;
+    },
+    thumbnailFile: async (request) => {
+      if (request.kind !== "video") return null;
+      const project = await projectRuntime.view(request.project_id);
+      const file = path.join(
+        organizedFolder(app.getPath("videos"), project.name, "Thumbnails"),
+        "thumbnail.jpg",
+      );
+      return (await stat(file).catch(() => null))?.isFile() ? file : null;
+    },
+    openPage: async (url) => {
+      const target = new URL(url);
+      const local = ["127.0.0.1", "localhost", "[::1]"].includes(
+        target.hostname,
+      );
+      if (
+        target.protocol !== "https:" &&
+        !(target.protocol === "http:" && local)
+      )
+        throw new UserFacingError("That address cannot be opened.");
+      await shell.openExternal(target.toString());
+    },
+    now: () => Date.now(),
+  });
+  const youtubeWork = async (
+    request: unknown,
+    work: (value: PublishRequest) => Promise<YoutubeUploadView>,
+  ) => {
+    assertPublishRequest(request);
+    if (activeProjectId !== request.project_id)
+      throw new UserFacingError("Open this project first.");
+    const view = await work(request);
+    assertYoutubeUploadView(view);
+    return view;
+  };
+  register(channels.publishYoutubeStatus, (request) =>
+    youtubeWork(request, (value) => youtube.status(value)),
+  );
+  register(channels.publishYoutubeUpload, async (request) => {
+    assertYoutubeUploadRequest(request);
+    const { options, ...rest } = request;
+    return youtubeWork(rest, (value) => youtube.start(value, options));
+  });
+  register(channels.publishYoutubeCancel, (request) =>
+    youtubeWork(request, (value) => youtube.cancel(value)),
+  );
+  register(channels.publishYoutubeDisconnect, (request) =>
+    youtubeWork(request, (value) => youtube.disconnect(value)),
   );
   register(channels.apiThreadGet, async (request) => {
     assertApiThreadProjectRequest(request);

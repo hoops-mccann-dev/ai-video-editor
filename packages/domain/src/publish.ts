@@ -29,12 +29,81 @@ export interface YoutubeText {
   tags: string[];
 }
 
+/**
+ * What the person keeps about one community they post in (a file in the
+ * app's data, docs/59): the flair, a title prefix and their own note about
+ * its rules. Reddit's API is not used to post (docs/research/
+ * PUBLISHING_APIS.md), so each community gets a ready package to post by hand.
+ */
+export interface RedditCommunityProfile {
+  /** "r/name" */
+  name: string;
+  flair: string;
+  titlePrefix: string;
+  note: string;
+}
+
+export interface RedditCommunityPost extends RedditCommunityProfile {
+  /** The title as it should be posted there (prefix included, at most 300). */
+  title: string;
+  body: string;
+}
+
 export interface PublishPosts {
   x: string;
   redditTitle: string;
   redditBody: string;
   linkedin: string;
   discord: string;
+  /** One package per community the person listed; absent when none. */
+  redditCommunities?: RedditCommunityPost[];
+}
+
+const communityName = /^r\/[A-Za-z0-9_]{2,21}$/u;
+
+/** The communities file, read leniently: bad entries are dropped, not guessed. */
+export function parseCommunityProfiles(
+  value: unknown,
+): RedditCommunityProfile[] {
+  if (!Array.isArray(value)) return [];
+  const seen = new Set<string>();
+  const out: RedditCommunityProfile[] = [];
+  for (const entry of value.slice(0, 12)) {
+    if (!entry || typeof entry !== "object") continue;
+    const item = entry as Record<string, unknown>;
+    const raw = typeof item.name === "string" ? item.name.trim() : "";
+    const name = raw.startsWith("r/") ? raw : `r/${raw}`;
+    if (!communityName.test(name) || seen.has(name.toLowerCase())) continue;
+    seen.add(name.toLowerCase());
+    const text = (key: string, limit: number): string =>
+      typeof item[key] === "string"
+        ? (item[key] as string).replaceAll(/\s+/gu, " ").trim().slice(0, limit)
+        : "";
+    out.push({
+      name,
+      flair: text("flair", publishLimits.redditFlair),
+      titlePrefix: text("title_prefix", 40),
+      note: text("note", publishLimits.redditNote),
+    });
+  }
+  return out;
+}
+
+/** The Reddit package for each community: its title format, flair and note. */
+export function redditCommunityPosts(
+  posts: Pick<PublishPosts, "redditTitle" | "redditBody">,
+  communities: readonly RedditCommunityProfile[],
+): RedditCommunityPost[] {
+  return communities.map((community) => ({
+    ...community,
+    title: clip(
+      community.titlePrefix
+        ? `${community.titlePrefix} ${posts.redditTitle}`
+        : posts.redditTitle,
+      publishLimits.redditTitle,
+    ),
+    body: posts.redditBody,
+  }));
 }
 
 export interface PublishKit {
@@ -63,6 +132,8 @@ export const publishLimits = Object.freeze({
   x: 280,
   redditTitle: 300,
   redditBody: 8000,
+  redditFlair: 64,
+  redditNote: 500,
   post: 3000,
   /** YouTube needs at least three chapters, each at least ten seconds long. */
   minimumChapters: 3,
@@ -464,6 +535,30 @@ export function assertPublishKit(value: unknown): asserts value is PublishKit {
     bad(`An X post can be at most ${publishLimits.x} characters.`);
   if (kit.posts.redditTitle.length > publishLimits.redditTitle)
     bad("The Reddit title is too long.");
+  if (kit.posts.redditCommunities !== undefined) {
+    const list = kit.posts.redditCommunities;
+    if (
+      !Array.isArray(list) ||
+      list.length > 12 ||
+      list.some(
+        (post) =>
+          !post ||
+          typeof post !== "object" ||
+          !communityName.test(post.name) ||
+          typeof post.title !== "string" ||
+          post.title.length > publishLimits.redditTitle ||
+          typeof post.body !== "string" ||
+          post.body.length > publishLimits.redditBody ||
+          typeof post.flair !== "string" ||
+          post.flair.length > publishLimits.redditFlair ||
+          typeof post.titlePrefix !== "string" ||
+          post.titlePrefix.length > 40 ||
+          typeof post.note !== "string" ||
+          post.note.length > publishLimits.redditNote,
+      )
+    )
+      bad("The community posts are not valid.");
+  }
   if (kit.youtube.chapters.length > 0) {
     const fixed = normalizeChapters(
       kit.youtube.chapters,

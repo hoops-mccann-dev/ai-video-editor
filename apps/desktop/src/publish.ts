@@ -9,6 +9,7 @@ import {
   draftKit,
   parseWrittenText,
   publishLimits,
+  redditCommunityPosts,
   publishTones,
   thumbnailLimits,
   transcriptSections,
@@ -17,6 +18,7 @@ import {
   type PublishRequest,
   type PublishTone,
   type PublishView,
+  type RedditCommunityProfile,
   type TranscriptSection,
 } from "../../../packages/domain/src/publish.ts";
 
@@ -66,6 +68,8 @@ export interface PublisherOptions {
   /** The user's Videos folder. */
   videos(): string;
   context(request: PublishRequest): Promise<PublishContext>;
+  /** The communities the person posts in (their own file), for per-community packages. */
+  communities?(): Promise<RedditCommunityProfile[]>;
   /** Words the text with a connected model; null when none is available. */
   write?(prompt: string): Promise<string | null>;
   now(): string;
@@ -148,6 +152,22 @@ function markdown(kit: PublishKit): string {
     "",
     kit.posts.redditBody,
     "",
+    ...(kit.posts.redditCommunities ?? []).flatMap((community) => [
+      `#### ${community.name}`,
+      "",
+      `Title: **${community.title}**`,
+      "",
+      `Flair: ${community.flair || "(none set)"}`,
+      "",
+      community.note
+        ? `Rules note: ${community.note}`
+        : "Rules note: (none set)",
+      "",
+      "Before posting: read the community's rules and its self-promotion limit, post it yourself from your own account, and answer comments in your own words.",
+      "",
+      community.body,
+      "",
+    ]),
     "### LinkedIn",
     "",
     kit.posts.linkedin,
@@ -274,6 +294,15 @@ export class Publisher {
           "The model's answer could not be used, so this is the plain version.";
       }
     }
+    const profiles = await this.options.communities?.().catch(() => []);
+    if (profiles && profiles.length > 0)
+      kit = {
+        ...kit,
+        posts: {
+          ...kit.posts,
+          redditCommunities: redditCommunityPosts(kit.posts, profiles),
+        },
+      };
     assertPublishKit(kit);
     await this.store(request, kit);
     const folder = await this.saveFiles(request, kit, context.projectName);
@@ -289,7 +318,19 @@ export class Publisher {
     )
       throw new Error("This text belongs to something else.");
     const context = await this.options.context(request);
-    const next: PublishKit = { ...kit, updatedAt: this.options.now() };
+    // The community packages follow the Reddit title and body as edited.
+    const known = kit.posts.redditCommunities;
+    const next: PublishKit = {
+      ...kit,
+      posts: known
+        ? {
+            ...kit.posts,
+            redditCommunities: redditCommunityPosts(kit.posts, known),
+          }
+        : kit.posts,
+      updatedAt: this.options.now(),
+    };
+    assertPublishKit(next);
     await this.store(request, next);
     const folder = await this.saveFiles(request, next, context.projectName);
     return { kit: next, folder, message: "Saved." };

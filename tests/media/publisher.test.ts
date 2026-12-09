@@ -5,8 +5,10 @@ import test from "node:test";
 import type { CaptionWord } from "../../packages/domain/src/captions.ts";
 import {
   assertPublishView,
+  parseCommunityProfiles,
   transcriptSections,
   type PublishRequest,
+  type RedditCommunityProfile,
 } from "../../packages/domain/src/publish.ts";
 import {
   organizedFolder,
@@ -34,6 +36,7 @@ function talk(seconds: number): CaptionWord[] {
 
 async function fixture(
   write?: (prompt: string) => Promise<string | null>,
+  communities?: RedditCommunityProfile[],
 ): Promise<{
   publisher: Publisher;
   videos: string;
@@ -68,6 +71,7 @@ async function fixture(
     root: join(root, "app"),
     videos: () => videos,
     context,
+    ...(communities ? { communities: async () => communities } : {}),
     ...(write
       ? {
           write: async (prompt: string) => {
@@ -339,5 +343,63 @@ test("a thumbnail is saved as a JPEG in the Thumbnails folder and nothing else i
   await assert.rejects(
     publisher.saveThumbnail(short, jpeg),
     /Only a video has a thumbnail/u,
+  );
+});
+
+test("each community the person lists gets its own Reddit package, kept in step with edits", async () => {
+  const profiles = parseCommunityProfiles([
+    {
+      name: "hoi4",
+      flair: "Mod Showcase",
+      title_prefix: "[Mod]",
+      note: "Self-promotion only on Saturdays.",
+    },
+    { name: "r/hoi4", flair: "duplicate" },
+    { name: "not a name!" },
+    { name: "r/WorldConquest", note: "No video links in the title." },
+    "garbage",
+  ]);
+  assert.deepEqual(
+    profiles.map((profile) => profile.name),
+    ["r/hoi4", "r/WorldConquest"],
+  );
+  const { publisher, videos } = await fixture(undefined, profiles);
+  const view = await publisher.draft(video);
+  assertPublishView(view);
+  const posts = view.kit!.posts.redditCommunities!;
+  assert.equal(posts.length, 2);
+  assert.equal(posts[0]!.title, `[Mod] ${view.kit!.posts.redditTitle}`);
+  assert.equal(posts[0]!.flair, "Mod Showcase");
+  assert.equal(posts[1]!.title, view.kit!.posts.redditTitle);
+  assert.equal(posts[0]!.body, view.kit!.posts.redditBody);
+  const written = await readFile(
+    join(videos, "Urushi", "Chaos Redux trailer", "Publish", "youtube.md"),
+    "utf8",
+  );
+  assert.match(written, /#### r\/hoi4/u);
+  assert.match(written, /Flair: Mod Showcase/u);
+  assert.match(written, /Rules note: Self-promotion only on Saturdays\./u);
+  assert.match(written, /post it yourself from your own account/u);
+
+  // Editing the Reddit text updates every community's copy, not its notes.
+  const edited = await publisher.save(video, {
+    ...view.kit!,
+    posts: {
+      ...view.kit!.posts,
+      redditTitle: "A new title",
+      redditBody: "A new body.",
+    },
+  });
+  const after = edited.kit!.posts.redditCommunities!;
+  assert.equal(after[0]!.title, "[Mod] A new title");
+  assert.equal(after[1]!.title, "A new title");
+  assert.equal(after[1]!.body, "A new body.");
+  assert.equal(after[0]!.note, "Self-promotion only on Saturdays.");
+
+  // Nobody listed: the kit is exactly as before.
+  const plain = await fixture();
+  assert.equal(
+    (await plain.publisher.draft(video)).kit!.posts.redditCommunities,
+    undefined,
   );
 });
