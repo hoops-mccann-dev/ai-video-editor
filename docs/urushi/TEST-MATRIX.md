@@ -7,10 +7,10 @@ What proves each capability, where it runs, and the latest result. Native tests 
 | Area | Test | Where | Latest result |
 | --- | --- | --- | --- |
 | Types, lint, format, contracts | `npm run check` | host | 2026-12-09: 773 tests, 760 pass, 3 fail, 10 skipped. Two failures were stale tests from the last commit (camera mode probes counted as device listings), fixed in `tests/media/recording-start.test.ts` (3/3 pass). The third, `recording-service` synthetic take "missed 37" frames, is the known load-timing flake and passed alone. |
-| App start, identity, step screens | `desktop`, `app-identity`, `step-screens` | guest | see RESUME |
-| Recording, recovery, camera file | `recording`, `recording-recovery`, `camera-recording` | guest (synthetic devices) | see RESUME |
-| Playback, Magic Edit, captions | `playback`, `magic-edit`, `captions` | guest | see RESUME |
-| Export (lossless verified, MP4), short clips | `export`, `short-clips` | guest | see RESUME |
+| App start, identity, step screens | `desktop`, `app-identity`, `step-screens` | guest | 2026-12-09: pass (build of 2026-11-13 20:34, after the last app commit 2c88589) |
+| Recording, recovery, camera file | `recording`, `recording-recovery`, `camera-recording` | guest (synthetic devices) | 2026-12-09: pass |
+| Playback, Magic Edit, captions | `playback`, `magic-edit`, `captions` | guest | 2026-12-09: `magic-edit`, `captions` pass. `playback` FAILS twice: crossing a cut, one sampled frame showed the removed part (green at 0.9 s), another run showed one black frame at play start. Real defect, assigned to the gate C worker. |
+| Export (lossless verified, MP4), short clips | `export`, `short-clips` | guest | 2026-12-09: `export` pass; `short-clips` not rerun |
 | Full native suite (75 files) | `run-natives.sh` | guest | last full round 2026-11-06/08 (`docs/52`) |
 | Layout audit, 5 themes x 5 sizes | `layout.test.ts --enforce` | guest | 938 screens, 0 findings (2026-11-08) |
 | Signed-in Claude (edit, Undo, Stop, restart; one-click edit) | `claude-connection --require-signed-in`, `one-click-edit` | guest, signed-in profile | blocked since 2026-11-06: account organization disallows Claude Code subscription use |

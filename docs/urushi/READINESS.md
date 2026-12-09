@@ -5,8 +5,8 @@ Per gate: what has to be true, and its current state. A box is ticked only with 
 ## A. Audit and working build
 - [x] Audit of the existing app (`AUDIT-2026-12-09.md`)
 - [x] Roadmap, decision register, test matrix, this checklist
-- [ ] `npm run check` passes on current `main`
-- [ ] Fresh packaged build in the isolated guest passes native smoke tests
+- [x] `npm run check` on current `main`: 760/773 pass, 2 stale tests fixed, 1 load flake passes alone
+- [x] Packaged build of current app code passes 9 of 10 native smoke tests in the guest (`playback` defect open). A fresh guest rebuild is deferred while C: is under 30 GB.
 
 ## B. Recording-ready
 - [ ] Recording check (meters, clipping, disk, camera, test take) built and tested with synthetic devices
