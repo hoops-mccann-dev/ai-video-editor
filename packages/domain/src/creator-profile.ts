@@ -396,6 +396,23 @@ export function resolveRoughCutPreset(
   return chosen ?? profile?.pacing.roughCutPreset ?? "balanced";
 }
 
+/**
+ * The rough-cut select's starting value in the renderer: the person's own
+ * choice for this project wins, then the profile's preference, then
+ * "balanced". Anything that is not a known preset (a missing or invalid
+ * profile, a stale value) is skipped silently.
+ */
+export function initialRoughCutPreset(
+  userChoice: string | null | undefined,
+  profile: { pacing?: { roughCutPreset?: unknown } } | null | undefined,
+): MagicWandPreset {
+  const known = (value: unknown): value is MagicWandPreset =>
+    value === "gentle" || value === "balanced" || value === "tight";
+  if (known(userChoice)) return userChoice;
+  const fromProfile = profile?.pacing?.roughCutPreset;
+  return known(fromProfile) ? fromProfile : "balanced";
+}
+
 const presetNames: Record<MagicWandPreset, string> = {
   gentle: "Natural (only clearly long pauses go)",
   balanced: "Balanced",

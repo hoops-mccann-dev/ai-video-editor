@@ -24,6 +24,7 @@ import {
   captionPositionChoices,
   captionStyleChoices,
   creatorProfileGuidance,
+  initialRoughCutPreset,
   creatorProfileLimits,
   graphicsDensityChoices,
   loudnessChoices,
@@ -97,6 +98,20 @@ const rejects = (value: unknown) =>
 
 // ---------------------------------------------------------------------------
 // Domain
+
+test("the rough-cut select starts from the profile unless the person chose", () => {
+  const profile = { pacing: { roughCutPreset: "tight" } };
+  assert.equal(initialRoughCutPreset(null, profile), "tight");
+  assert.equal(initialRoughCutPreset(undefined, profile), "tight");
+  assert.equal(initialRoughCutPreset("gentle", profile), "gentle");
+  assert.equal(initialRoughCutPreset(null, null), "balanced");
+  assert.equal(initialRoughCutPreset(null, {}), "balanced");
+  assert.equal(
+    initialRoughCutPreset(null, { pacing: { roughCutPreset: "wild" } }),
+    "balanced",
+  );
+  assert.equal(initialRoughCutPreset("bogus", profile), "tight");
+});
 
 test("the defaults are valid, equal today's behaviour and render to nothing", () => {
   const base = defaultCreatorProfile();
