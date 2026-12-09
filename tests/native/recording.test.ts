@@ -133,7 +133,7 @@ try {
 
   step = "room";
   await expect(page.locator("#record-room")).toHaveText(
-    /^(Room for (about )?\d.* (on|in) .+|No room (on|in) .+|Saved (on|in) .+)$/u,
+    /^(Room for (about |more than )?\d.* (on|in) .+|No room (on|in) .+|Saved (on|in) .+)$/u,
     { timeout: 10_000 },
   );
   await expect(page.locator("#record-folder")).toBeVisible();
