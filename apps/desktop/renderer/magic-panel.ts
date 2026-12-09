@@ -1,3 +1,7 @@
+import {
+  initialRoughCutPreset,
+  type CreatorProfile,
+} from "../../../packages/domain/src/creator-profile.ts";
 import type { MagicWandPreset } from "../../../packages/domain/src/magic-wand.ts";
 import type {
   MagicWandProvider,
@@ -82,6 +86,26 @@ export function setupMagicPanel(
   let timer: ReturnType<typeof setTimeout> | undefined;
   let viewProject: string | undefined;
   let wasRunning = false;
+  // The person's own choice per project; without one the select starts
+  // from the creator profile (read once through the existing IPC; a missing
+  // or invalid profile silently leaves "balanced").
+  const chosen = new Map<string, MagicWandPreset>();
+  let profile: CreatorProfile | null = null;
+
+  function applyStartingPreset(): void {
+    if (!project || running()) return;
+    preset.value = initialRoughCutPreset(chosen.get(project.id), profile);
+  }
+
+  void window.desktop
+    .getCreatorProfile()
+    .then((reply) => {
+      if (!reply.ok) return;
+      profile = reply.value;
+      applyStartingPreset();
+      paint();
+    })
+    .catch(() => undefined);
 
   const request = () => ({
     schema_version: "1.0" as const,
@@ -161,7 +185,10 @@ export function setupMagicPanel(
     }
   }
 
-  preset.addEventListener("change", paint);
+  preset.addEventListener("change", () => {
+    if (project) chosen.set(project.id, preset.value as MagicWandPreset);
+    paint();
+  });
   start.addEventListener(
     "click",
     () =>
@@ -188,6 +215,7 @@ export function setupMagicPanel(
         view = undefined;
         localError = null;
         wasRunning = false;
+        applyStartingPreset();
       }
       if (visible && (changed || !view)) void refresh();
       paint();

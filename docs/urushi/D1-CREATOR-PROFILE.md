@@ -8,16 +8,16 @@ One editable local profile of the creator's standards. Magic Edit and the assist
 
 Short fields, each optional, each with a plain default that equals today's behaviour:
 
-| Area | Fields |
-| --- | --- |
-| Pacing | rough-cut preset (Natural, Balanced, Tight); longest pause kept; keep or cut retakes |
-| Captions | on or off by default; style name; words per line; position |
-| Type | display font and text font (Fontsource names); accent colour; brand colours |
-| Music and sound | music under speech level; computer sound under voice level (B3 stems); sound effects on or off |
-| Motion | zooms (none, gentle, punchy); transitions allowed; graphics density (few, normal, many) |
-| Voice | target loudness (-14 or -16 LUFS); noise reduction strength |
-| Notes | free text, up to 2,000 characters: standards that fit no field |
-| Lessons | a list of short corrections, each with the date and where it came from (for example "Undo of a Claude zoom at 0:42"); the person keeps, edits or deletes each one |
+| Area            | Fields                                                                                                                                                            |
+| --------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Pacing          | rough-cut preset (Natural, Balanced, Tight); longest pause kept; keep or cut retakes                                                                              |
+| Captions        | on or off by default; style name; words per line; position                                                                                                        |
+| Type            | display font and text font (Fontsource names); accent colour; brand colours                                                                                       |
+| Music and sound | music under speech level; computer sound under voice level (B3 stems); sound effects on or off                                                                    |
+| Motion          | zooms (none, gentle, punchy); transitions allowed; graphics density (few, normal, many)                                                                           |
+| Voice           | target loudness (-14 or -16 LUFS); noise reduction strength                                                                                                       |
+| Notes           | free text, up to 2,000 characters: standards that fit no field                                                                                                    |
+| Lessons         | a list of short corrections, each with the date and where it came from (for example "Undo of a Claude zoom at 0:42"); the person keeps, edits or deletes each one |
 
 ## How it is used
 
@@ -40,7 +40,8 @@ The profile is the owner's private preference data. It is never committed, never
 - IPC `creator-profile:get`, `:save`, `:export`, `:import`.
 - Used now: the rough-cut preset when a run names none ("Edit my video"; a preset named in a run, button or tool call wins), a read-only `creator-profile.md` plus one guidance line for Claude turns, the same text in the API providers' system message.
 - Stored but not applied by the app: loudness target (Magic Edit has no loudness target; only a per-project on/off and a per-export choice), computer sound under voice (B3 stems), pause length, retakes, captions, type, music level, zooms, transitions, graphics density, noise reduction. Claude and the API providers see them as text.
-- Pending: the Settings section (needs its UI preview), the renderer's rough-cut select starting from the profile, learned lessons (propose and Keep), Codex instructions (its thread instructions are fixed when a conversation opens).
+- The renderer's rough-cut select starts from the profile's preset (`initialRoughCutPreset`) unless the person chose one for that project; a missing or invalid profile leaves Balanced.
+- Pending: the Settings section (needs its UI preview), learned lessons (propose and Keep), Codex instructions (its thread instructions are fixed when a conversation opens).
 
 ## Tests
 
