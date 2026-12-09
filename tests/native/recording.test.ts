@@ -1,7 +1,10 @@
 /**
  * Packaged native recording with labelled synthetic devices: a test pattern
  * instead of a screen and a test tone instead of a microphone (no real
- * hardware is claimed). The take is recorded, paused, resumed and stopped,
+ * hardware is claimed). The setup shows Lossless only (the synthetic capture
+ * has no hardware encoder), remembers the frame rate, meters the test tone
+ * live and stops metering before the take, and shows the room line with
+ * Change. The take is recorded, paused, resumed and stopped,
  * then opens as a project whose preview frame equals an independent decode
  * of the managed lossless file.
  *
@@ -49,11 +52,107 @@ try {
     "Test tone (not a microphone)",
     "No microphone",
   ]);
+
+  step = "quality";
+  // The synthetic capture reports no hardware encoder, so only Lossless is
+  // offered and the dialog says why.
+  await expect(page.locator("#record-quality-high")).toBeHidden();
+  await expect(page.locator("#record-quality-lossless")).toHaveAttribute(
+    "aria-checked",
+    "true",
+  );
+  await expect(page.locator("#record-quality-note")).toBeVisible();
+  // There are no windows to record with the synthetic capture.
+  await expect(page.locator("#record-displays [data-window]")).toHaveCount(0);
+  await expect(page.locator("#record-window")).toBeHidden();
+  // The frame rate is a radio pair: click and arrow keys choose, and the
+  // choice is remembered without overwriting the stored quality.
+  await page.locator("#record-fps-60").click();
+  await expect(page.locator("#record-fps-60")).toHaveAttribute(
+    "aria-checked",
+    "true",
+  );
+  await expect
+    .poll(async () => {
+      const stored = await page.evaluate(() => window.desktop.getPreferences());
+      return stored.ok ? stored.value.recordingFormat : null;
+    })
+    .toEqual({ quality: "high_quality", codec: "h264", frameRate: 60 });
+  await page.locator("#record-fps-60").press("ArrowLeft");
+  await expect(page.locator("#record-fps-30")).toHaveAttribute(
+    "aria-checked",
+    "true",
+  );
+  await expect(page.locator("#record-fps-30")).toBeFocused();
+  await expect
+    .poll(async () => {
+      const stored = await page.evaluate(() => window.desktop.getPreferences());
+      return stored.ok ? stored.value.recordingFormat?.frameRate : null;
+    })
+    .toBe(30);
+
+  step = "meters";
+  // The test tone is about -18 dBFS: the microphone meter shows it live.
+  const micMeter = page.locator("#record-microphone-meter");
+  await expect(micMeter).toHaveAttribute("role", "meter");
+  await expect(micMeter).toHaveAttribute("data-state", "live", {
+    timeout: 10_000,
+  });
+  await expect
+    .poll(async () => Number(await micMeter.getAttribute("aria-valuenow")), {
+      timeout: 10_000,
+    })
+    .toBeGreaterThan(-30);
+  await expect(micMeter.locator(".level-value")).toHaveText(/^-\d+ dB$/u);
+  const deskMeter = page.locator("#record-desktop-audio-meter");
+  if (await page.locator("#record-desktop-audio").isEnabled()) {
+    await expect(deskMeter).toHaveAttribute("data-state", "live", {
+      timeout: 10_000,
+    });
+    // Turning computer sound off turns its meter off.
+    await page.locator("#record-desktop-audio").uncheck();
+    await expect(deskMeter).toHaveAttribute("data-state", "off");
+    await page.locator("#record-desktop-audio").check();
+    await expect(deskMeter).toHaveAttribute("data-state", /^(starting|live)$/u);
+  }
+  // Choosing no microphone turns its meter off without moving the form.
+  const formBox = await page.locator("#record-camera").boundingBox();
+  await page.locator("#record-microphone").selectOption("");
+  await expect(micMeter).toHaveAttribute("data-state", "off");
+  assert.deepEqual(
+    await page.locator("#record-camera").boundingBox(),
+    formBox,
+    "the form moved when a meter went off",
+  );
+  await page
+    .locator("#record-microphone")
+    .selectOption({ label: "Test tone (not a microphone)" });
+  await expect(micMeter).toHaveAttribute("data-state", "live", {
+    timeout: 10_000,
+  });
+
+  step = "room";
+  await expect(page.locator("#record-room")).toHaveText(
+    /^(Room for (about )?\d.* (on|in) .+|No room (on|in) .+|Saved (on|in) .+)$/u,
+    { timeout: 10_000 },
+  );
+  await expect(page.locator("#record-folder")).toBeVisible();
+  await expect(page.locator("#record-folder")).toHaveText("Change");
+  await expect(page.locator("#record-folder-default")).toBeHidden();
+  const notice = page.locator("#record-notice");
+  if (await notice.isVisible())
+    result.setupNotice = {
+      severity: await notice.getAttribute("data-severity"),
+      text: await page.locator("#record-notice-text").textContent(),
+    };
+  await expect(page.locator("#record-start")).toBeEnabled();
   await page.screenshot({ path: join(evidence, "record-setup.png") });
 
   step = "record";
   await page.locator("#record-start").click();
   await expect(page.locator("#record-countdown")).toBeVisible();
+  // The meters let go of the sources before the take opens them.
+  await expect(micMeter).toHaveAttribute("data-state", "off");
   await expect(page.locator("#record-pause")).toBeVisible({ timeout: 20_000 });
   await expect(page.locator("#record-elapsed")).toHaveText("0:01", {
     timeout: 10_000,

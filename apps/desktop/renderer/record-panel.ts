@@ -3,9 +3,29 @@ import type {
   RecordingDevices,
   RecordingView,
   RecordingRegion,
+  RecordingStartRequest,
   InterruptedTake,
 } from "../../../packages/domain/src/recording-view.ts";
+import type {
+  RecordingCheckView,
+  RecordingLevel,
+} from "../../../packages/domain/src/recording-check.ts";
+import {
+  effectiveRecordingFormat,
+  type RecordingFormatPreference,
+} from "../../../packages/domain/src/preferences.ts";
 import { iconElement } from "./icons.ts";
+import {
+  initialQuality,
+  meterFloorDb,
+  meterFraction,
+  meterLevel,
+  meterPeakHoldMs,
+  meterReadout,
+  roomLine,
+  worstProblem,
+  type QualityChoice,
+} from "./record-format.ts";
 
 function element<T extends HTMLElement>(id: string): T {
   const value = document.getElementById(id);
@@ -139,7 +159,24 @@ export function setupRecordPanel(options: {
   const areaWhole = element<HTMLButtonElement>("record-area-whole");
   const areaPart = element<HTMLButtonElement>("record-area-part");
   const areaSize = element("record-area-size");
+  const areaLabel = element("record-area-label");
+  const areaChoice = element("record-area");
+  const windowSelect = element<HTMLSelectElement>("record-window");
+  const windowNote = element("record-window-note");
+  const qualityHigh = element<HTMLButtonElement>("record-quality-high");
+  const qualityLossless = element<HTMLButtonElement>("record-quality-lossless");
+  const qualityNote = element("record-quality-note");
+  const fps30 = element<HTMLButtonElement>("record-fps-30");
+  const fps60 = element<HTMLButtonElement>("record-fps-60");
+  const levelNote = element("record-level-note");
+  const notice = element("record-notice");
+  const noticeText = element("record-notice-text");
+  const room = element("record-room");
+  const folderButton = element<HTMLButtonElement>("record-folder");
+  const folderDefault = element<HTMLButtonElement>("record-folder-default");
   let selectedDisplay: string | null = null;
+  /** Record the window chosen in `windowSelect` instead of a screen. */
+  let useWindow = false;
   /** Part of the selected display to record; null records all of it. */
   let region: RecordingRegion | null = null;
   let picking = false;
@@ -147,8 +184,439 @@ export function setupRecordPanel(options: {
   let busy = false;
   let active = false;
   let counting = false;
+  /** The device list has arrived and the form can be checked. */
+  let ready = false;
+  /** Recording is impossible on this computer (the devices said so). */
+  let unavailable = false;
+  /** The last check said Record must not be offered. */
+  let checkBlocked = false;
+  let checkTimer: number | undefined;
+  let checkSequence = 0;
+  /** The quality and frame rate in the form. */
+  let choice: QualityChoice | null = null;
+  /** The stored preference, so a choice the computer forces is not saved. */
+  let stored: RecordingFormatPreference = effectiveRecordingFormat({
+    interfaceScale: 1,
+  });
+  /** A choice that could not be saved; it is used until the app closes. */
+  let sessionFormat: RecordingFormatPreference | null = null;
 
   openButton.hidden = false;
+
+  function updateStart(): void {
+    start.disabled =
+      picking ||
+      busy ||
+      unavailable ||
+      checkBlocked ||
+      !selectedDisplay ||
+      (useWindow && !windowSelect.value);
+  }
+
+  /** What the form asks for; the same request is checked and started. */
+  function startRequest(): RecordingStartRequest | null {
+    if (!selectedDisplay || !choice) return null;
+    return {
+      schema_version: "1.0",
+      display_id: selectedDisplay,
+      microphone_id: microphone.value || null,
+      ...(camera.value ? { camera_id: camera.value } : {}),
+      ...(desktopAudio.checked && !desktopAudio.disabled
+        ? { desktop_audio: true }
+        : {}),
+      ...(useWindow
+        ? { window_id: windowSelect.value }
+        : region
+          ? { region }
+          : {}),
+      quality: choice.quality,
+      ...(choice.quality === "high_quality" ? { codec: choice.codec } : {}),
+      frame_rate: choice.frameRate,
+    };
+  }
+
+  // --- The check: room on the drive and the one problem worth naming. ------
+
+  function renderCheck(view: RecordingCheckView | null, message?: string) {
+    const problem = view
+      ? worstProblem(view.problems)
+      : message
+        ? { severity: "warn" as const, message }
+        : null;
+    notice.hidden = !problem;
+    notice.dataset.severity = problem?.severity ?? "";
+    noticeText.textContent = problem?.message ?? "";
+    if (problem) start.setAttribute("aria-describedby", "record-notice-text");
+    else start.removeAttribute("aria-describedby");
+    room.textContent = view ? roomLine(view) : "";
+    room.title = view?.folder.path ?? "";
+    folderDefault.hidden = !view || view.folder.is_default;
+    checkBlocked = view?.status === "block";
+    updateStart();
+  }
+
+  async function runCheck(): Promise<void> {
+    const request = startRequest();
+    if (!request || !ready || !dialog.open || setup.hidden) return;
+    const sequence = ++checkSequence;
+    const reply = await window.desktop
+      .checkRecording(request)
+      .catch(() => null);
+    // A newer choice was made, or the dialog moved on, while this one ran.
+    if (sequence !== checkSequence || !dialog.open || setup.hidden) return;
+    if (reply?.ok) renderCheck(reply.value);
+    else
+      renderCheck(
+        null,
+        reply && !reply.ok
+          ? reply.message
+          : "The recording could not be checked. You can still record.",
+      );
+  }
+
+  /** Checks again shortly after the last change, not on every keystroke. */
+  function scheduleCheck(): void {
+    window.clearTimeout(checkTimer);
+    checkTimer = window.setTimeout(() => void runCheck(), 200);
+  }
+
+  function cancelCheck(): void {
+    window.clearTimeout(checkTimer);
+    checkTimer = undefined;
+    checkSequence++;
+  }
+
+  folderButton.addEventListener("click", async () => {
+    if (busy) return;
+    folderButton.disabled = true;
+    folderDefault.disabled = true;
+    const reply = await window.desktop
+      .chooseRecordingsFolder()
+      .catch(() => null);
+    folderButton.disabled = false;
+    folderDefault.disabled = false;
+    if (!reply?.ok)
+      showError(
+        reply && !reply.ok ? reply.message : "The folder could not be changed.",
+      );
+    else if (reply.value.changed) {
+      showError(null);
+      void runCheck();
+    }
+  });
+  folderDefault.addEventListener("click", async () => {
+    if (busy) return;
+    folderDefault.disabled = true;
+    const reply = await window.desktop
+      .resetRecordingsFolder()
+      .catch(() => null);
+    folderDefault.disabled = false;
+    if (!reply?.ok)
+      showError(
+        reply && !reply.ok ? reply.message : "The folder could not be changed.",
+      );
+    else {
+      showError(null);
+      await runCheck();
+      folderButton.focus();
+    }
+  });
+
+  // --- Quality and frame rate. -----------------------------------------------
+
+  function renderQuality(): void {
+    if (!choice) return;
+    const high = choice.quality === "high_quality";
+    qualityHigh.hidden = choice.losslessOnly;
+    qualityNote.hidden = !choice.losslessOnly;
+    qualityHigh.setAttribute("aria-checked", String(high));
+    qualityLossless.setAttribute("aria-checked", String(!high));
+    qualityHigh.tabIndex = high ? 0 : -1;
+    qualityLossless.tabIndex = high ? -1 : 0;
+    const sixty = choice.frameRate === 60;
+    fps30.setAttribute("aria-checked", String(!sixty));
+    fps60.setAttribute("aria-checked", String(sixty));
+    fps30.tabIndex = sixty ? -1 : 0;
+    fps60.tabIndex = sixty ? 0 : -1;
+  }
+
+  /**
+   * A changed quality or frame rate becomes the preference for the next
+   * recording. What the computer forced (lossless without an encoder, H.264
+   * for a missing HEVC) is not written over what was stored.
+   */
+  async function rememberChoice(): Promise<void> {
+    if (!choice) return;
+    const format: RecordingFormatPreference = {
+      quality: choice.losslessOnly ? stored.quality : choice.quality,
+      codec: stored.codec,
+      frameRate: choice.frameRate,
+    };
+    try {
+      const current = await window.desktop.getPreferences();
+      if (!current.ok) throw new Error("load");
+      const saved = await window.desktop.setPreferences({
+        ...current.value,
+        recordingFormat: format,
+      });
+      if (!saved.ok) throw new Error("save");
+      stored = format;
+      sessionFormat = null;
+    } catch {
+      sessionFormat = format;
+      showError(
+        "This choice could not be saved, so it is kept only until the app closes.",
+      );
+    }
+  }
+
+  function pickQuality(update: Partial<QualityChoice>): void {
+    if (!choice || busy) return;
+    const next = { ...choice, ...update };
+    if (next.quality === choice.quality && next.frameRate === choice.frameRate)
+      return;
+    choice = next;
+    renderQuality();
+    scheduleCheck();
+    void rememberChoice();
+  }
+
+  /** Arrow keys move and choose within a two-way choice, like radio buttons. */
+  function segmented(
+    buttons: HTMLButtonElement[],
+    pick: (button: HTMLButtonElement) => void,
+  ): void {
+    for (const button of buttons) {
+      button.addEventListener("click", () => pick(button));
+      button.addEventListener("keydown", (event) => {
+        const step =
+          event.key === "ArrowRight" || event.key === "ArrowDown"
+            ? 1
+            : event.key === "ArrowLeft" || event.key === "ArrowUp"
+              ? -1
+              : 0;
+        if (!step) return;
+        event.preventDefault();
+        const shown = buttons.filter((item) => !item.hidden && !item.disabled);
+        const at = shown.indexOf(button);
+        const next = shown[(at + step + shown.length) % shown.length];
+        if (!next || next === button) return;
+        pick(next);
+        next.focus();
+      });
+    }
+  }
+  segmented([qualityHigh, qualityLossless], (button) =>
+    pickQuality({
+      quality: button === qualityHigh ? "high_quality" : "lossless",
+    }),
+  );
+  segmented([fps30, fps60], (button) =>
+    pickQuality({ frameRate: button === fps60 ? 60 : 30 }),
+  );
+
+  // --- Level meters. ---------------------------------------------------------
+
+  interface Meter {
+    root: HTMLElement;
+    cover: HTMLElement;
+    peak: HTMLElement;
+    value: HTMLElement;
+    /** The newest peak reading, dBFS; null when there is none. */
+    reading: number | null;
+    /** What the bar shows now, falling back smoothly. */
+    shown: number;
+    /** The peak mark, held for a moment and then falling. */
+    held: number;
+    heldAt: number;
+    clipUntil: number;
+  }
+  function meter(id: string): Meter {
+    const root = element(id);
+    const part = (selector: string) => {
+      const found = root.querySelector<HTMLElement>(selector);
+      if (!found) throw new Error("Missing control");
+      return found;
+    };
+    return {
+      root,
+      cover: part(".level-cover"),
+      peak: part(".level-peak"),
+      value: part(".level-value"),
+      reading: null,
+      shown: meterFloorDb,
+      held: meterFloorDb,
+      heldAt: 0,
+      clipUntil: 0,
+    };
+  }
+  const microphoneMeter = meter("record-microphone-meter");
+  const desktopMeter = meter("record-desktop-audio-meter");
+  const meters = [microphoneMeter, desktopMeter];
+  let levelTimer: number | undefined;
+  let levelFrame: number | undefined;
+  let levelAsking = false;
+  let levelsOn = false;
+  let lastFrame = 0;
+
+  /** Moves the bars; only transforms change, so nothing around them moves. */
+  function drawMeter(item: Meter, now: number, elapsed: number): void {
+    item.shown = meterLevel(item.shown, item.reading, elapsed);
+    if (item.shown >= item.held) {
+      item.held = item.shown;
+      item.heldAt = now;
+    } else if (now - item.heldAt > meterPeakHoldMs)
+      item.held = meterLevel(item.held, item.shown, elapsed);
+    const filled = meterFraction(item.shown) * 100;
+    const peak = meterFraction(item.held) * 100;
+    item.cover.style.transform = `translateX(${filled.toFixed(2)}%)`;
+    item.peak.style.transform = `translateX(${(peak - 100).toFixed(2)}%)`;
+  }
+  function drawMeters(now: number): void {
+    const elapsed = lastFrame ? Math.min(250, now - lastFrame) : 0;
+    lastFrame = now;
+    for (const item of meters) drawMeter(item, now, elapsed);
+    levelFrame = levelsOn
+      ? window.requestAnimationFrame(drawMeters)
+      : undefined;
+  }
+
+  function setLevel(item: Meter, level: RecordingLevel | null, on: boolean) {
+    item.root.dataset.state = on ? (level?.status ?? "starting") : "off";
+    item.reading =
+      on && level?.status === "live" && level.peak_db !== null
+        ? level.peak_db
+        : null;
+    const now = performance.now();
+    if (on && level?.clipping) item.clipUntil = now + 1500;
+    item.root.dataset.clipping = String(on && now < item.clipUntil);
+    const readout = meterReadout(item.reading);
+    item.value.textContent = readout;
+    item.root.setAttribute(
+      "aria-valuenow",
+      String(
+        Math.round(
+          Math.max(meterFloorDb, Math.min(0, item.reading ?? meterFloorDb)),
+        ),
+      ),
+    );
+    item.root.setAttribute(
+      "aria-valuetext",
+      !on
+        ? "Off"
+        : item.reading === null
+          ? level?.status === "failed"
+            ? "Not available"
+            : "Silent"
+          : `${readout}${item.root.dataset.clipping === "true" ? ", too loud" : ""}`,
+    );
+  }
+
+  function levelsWanted(): boolean {
+    return ready && !unavailable && dialog.open && !setup.hidden && !busy;
+  }
+
+  function levelRequest() {
+    return {
+      schema_version: "1.0" as const,
+      microphone_id: microphone.value || null,
+      desktop_audio: desktopAudio.checked && !desktopAudio.disabled,
+    };
+  }
+
+  async function askLevels(): Promise<void> {
+    if (levelAsking) return;
+    const request = levelRequest();
+    if (!levelsWanted() || (!request.microphone_id && !request.desktop_audio)) {
+      stopLevels();
+      return;
+    }
+    levelAsking = true;
+    const reply = await window.desktop
+      .getRecordingLevels(request)
+      .catch(() => null);
+    levelAsking = false;
+    if (!levelsOn) return;
+    const current = levelRequest();
+    // The choice changed while asking: the next ask reads the new source.
+    if (
+      current.microphone_id !== request.microphone_id ||
+      current.desktop_audio !== request.desktop_audio
+    )
+      return;
+    if (!reply?.ok) {
+      setLevel(microphoneMeter, null, false);
+      setLevel(desktopMeter, null, false);
+      levelNote.textContent = "The sound level could not be shown.";
+      levelNote.hidden = false;
+      return;
+    }
+    setLevel(microphoneMeter, reply.value.microphone, !!request.microphone_id);
+    setLevel(desktopMeter, reply.value.desktop_audio, request.desktop_audio);
+    levelNote.textContent = reply.value.message ?? "";
+    levelNote.hidden = !reply.value.message;
+  }
+
+  /** Asks a few times a second while the setup is shown and not recording. */
+  function startLevels(): void {
+    if (!levelsWanted()) return;
+    const request = levelRequest();
+    setLevel(microphoneMeter, null, !!request.microphone_id);
+    setLevel(desktopMeter, null, request.desktop_audio);
+    if (!request.microphone_id && !request.desktop_audio) {
+      stopLevels();
+      return;
+    }
+    levelsOn = true;
+    levelTimer ??= window.setInterval(() => void askLevels(), 200);
+    if (levelFrame === undefined) {
+      lastFrame = 0;
+      levelFrame = window.requestAnimationFrame(drawMeters);
+    }
+    void askLevels();
+  }
+
+  /** Stops asking; main lets the meters go (it would after 4 s anyway). */
+  function stopLevels(): void {
+    const wasOn = levelsOn || levelTimer !== undefined;
+    levelsOn = false;
+    window.clearInterval(levelTimer);
+    levelTimer = undefined;
+    if (levelFrame !== undefined) window.cancelAnimationFrame(levelFrame);
+    levelFrame = undefined;
+    for (const item of meters) {
+      setLevel(item, null, false);
+      item.shown = item.held = meterFloorDb;
+      drawMeter(item, 0, 0);
+    }
+    levelNote.hidden = true;
+    if (wasOn)
+      void window.desktop
+        .getRecordingLevels({
+          schema_version: "1.0",
+          microphone_id: null,
+          desktop_audio: false,
+        })
+        .catch(() => null);
+  }
+
+  /** Called whenever a choice in the form changes. */
+  function formChanged(): void {
+    scheduleCheck();
+  }
+  microphone.addEventListener("change", () => {
+    formChanged();
+    startLevels();
+  });
+  desktopAudio.addEventListener("change", () => {
+    formChanged();
+    startLevels();
+  });
+  camera.addEventListener("change", formChanged);
+  windowSelect.addEventListener("change", () => {
+    updateStart();
+    formChanged();
+  });
 
   const recovery = element("recovery");
   const recoveryText = element("recovery-text");
@@ -231,7 +699,10 @@ export function setupRecordPanel(options: {
     areaPart.tabIndex = region === null ? -1 : 0;
     areaWhole.disabled = picking || !selectedDisplay;
     areaPart.disabled = picking || !selectedDisplay;
-    areaSize.hidden = region === null;
+    // A window is recorded whole: there is no area to choose.
+    areaLabel.hidden = useWindow;
+    areaChoice.hidden = useWindow;
+    areaSize.hidden = region === null || useWindow;
     areaSize.textContent = region
       ? `${region.width}×${region.height} area. Choose Part of the screen again to change it.`
       : "";
@@ -240,7 +711,7 @@ export function setupRecordPanel(options: {
   async function pickArea(): Promise<void> {
     if (!selectedDisplay || picking || busy) return;
     picking = true;
-    start.disabled = true;
+    updateStart();
     showError(null);
     renderArea();
     const display = selectedDisplay;
@@ -248,7 +719,6 @@ export function setupRecordPanel(options: {
       .pickRecordingRegion({ schema_version: "1.0", display_id: display })
       .catch(() => null);
     picking = false;
-    start.disabled = !selectedDisplay;
     if (!reply?.ok)
       showError(
         reply && !reply.ok ? reply.message : "The area could not be chosen.",
@@ -256,53 +726,106 @@ export function setupRecordPanel(options: {
     else if (reply.value.region && selectedDisplay === display)
       region = reply.value.region;
     renderArea();
+    updateStart();
+    formChanged();
     (region ? areaPart : areaWhole).focus();
+  }
+
+  /** The Screen tiles: each display, then Window when there are windows. */
+  function renderTargets(): void {
+    for (const button of displays.querySelectorAll<HTMLButtonElement>(
+      "[role=radio]",
+    )) {
+      const checked =
+        button.dataset.window === "true"
+          ? useWindow
+          : !useWindow && button.dataset.displayId === selectedDisplay;
+      button.setAttribute("aria-checked", String(checked));
+      button.tabIndex = checked ? 0 : -1;
+    }
+    windowSelect.hidden = !useWindow;
+    windowNote.hidden = !useWindow;
+    renderArea();
+    updateStart();
   }
 
   function selectDisplay(id: string): void {
     if (selectedDisplay !== id) region = null;
     selectedDisplay = id;
-    renderArea();
-    for (const button of displays.querySelectorAll<HTMLButtonElement>(
-      "[role=radio]",
-    )) {
-      const checked = button.dataset.displayId === id;
-      button.setAttribute("aria-checked", String(checked));
-      button.tabIndex = checked ? 0 : -1;
-    }
-    start.disabled = false;
+    useWindow = false;
+    renderTargets();
+  }
+
+  function selectTarget(button: HTMLButtonElement): void {
+    if (button.dataset.window === "true") {
+      useWindow = true;
+      renderTargets();
+    } else selectDisplay(button.dataset.displayId!);
+    formChanged();
+  }
+
+  function targetButton(
+    icon: string,
+    label: string,
+    detail: string,
+  ): HTMLButtonElement {
+    const button = document.createElement("button");
+    button.type = "button";
+    button.setAttribute("role", "radio");
+    const name = document.createElement("span");
+    name.textContent = label;
+    const small = document.createElement("small");
+    small.textContent = detail;
+    button.append(iconElement(icon), name, small);
+    button.addEventListener("click", () => selectTarget(button));
+    button.addEventListener("keydown", (event) => {
+      const buttons = [
+        ...displays.querySelectorAll<HTMLButtonElement>("[role=radio]"),
+      ];
+      const index = buttons.indexOf(button);
+      const step =
+        event.key === "ArrowRight" || event.key === "ArrowDown"
+          ? 1
+          : event.key === "ArrowLeft" || event.key === "ArrowUp"
+            ? -1
+            : 0;
+      if (!step) return;
+      event.preventDefault();
+      const next = buttons[(index + step + buttons.length) % buttons.length]!;
+      selectTarget(next);
+      next.focus();
+    });
+    return button;
   }
 
   function renderDevices(devices: RecordingDevices): void {
     displays.replaceChildren();
+    useWindow = false;
     for (const display of devices.displays) {
-      const button = document.createElement("button");
-      button.type = "button";
-      button.setAttribute("role", "radio");
+      const button = targetButton(
+        "monitor",
+        display.label,
+        `${display.width}×${display.height}`,
+      );
       button.dataset.displayId = display.id;
-      const name = document.createElement("span");
-      name.textContent = display.label;
-      const size = document.createElement("small");
-      size.textContent = `${display.width}×${display.height}`;
-      button.append(iconElement("monitor"), name, size);
-      button.addEventListener("click", () => selectDisplay(display.id));
-      button.addEventListener("keydown", (event) => {
-        const buttons = [
-          ...displays.querySelectorAll<HTMLButtonElement>("[role=radio]"),
-        ];
-        const index = buttons.indexOf(button);
-        const step =
-          event.key === "ArrowRight" || event.key === "ArrowDown"
-            ? 1
-            : event.key === "ArrowLeft" || event.key === "ArrowUp"
-              ? -1
-              : 0;
-        if (!step) return;
-        event.preventDefault();
-        const next = buttons[(index + step + buttons.length) % buttons.length]!;
-        selectDisplay(next.dataset.displayId!);
-        next.focus();
-      });
+      displays.append(button);
+    }
+    windowSelect.replaceChildren();
+    for (const item of devices.windows) {
+      const option = document.createElement("option");
+      option.value = item.id;
+      option.textContent = item.label;
+      option.title = `${item.label} (${item.width}×${item.height})`;
+      windowSelect.append(option);
+    }
+    // A window is offered where windows can be listed (Windows); a screen id is still sent.
+    if (devices.windows.length > 0 && devices.displays.length > 0) {
+      const button = targetButton(
+        "window",
+        "Window",
+        `${devices.windows.length} open`,
+      );
+      button.dataset.window = "true";
       displays.append(button);
     }
     microphone.replaceChildren();
@@ -321,6 +844,9 @@ export function setupRecordPanel(options: {
     desktopAudio.disabled = !devices.desktop_audio;
     desktopAudio.checked = devices.desktop_audio;
     desktopAudioNote.hidden = devices.desktop_audio;
+    desktopMeter.root.hidden = !devices.desktop_audio;
+    choice = initialQuality(sessionFormat ?? stored, devices.hardware_codecs);
+    renderQuality();
     camera.replaceChildren();
     const noCamera = document.createElement("option");
     noCamera.value = "";
@@ -339,12 +865,13 @@ export function setupRecordPanel(options: {
     const first =
       devices.displays.find((display) => display.primary) ??
       devices.displays[0];
+    unavailable = devices.message !== null;
     if (first) selectDisplay(first.id);
-    else start.disabled = true;
-    if (devices.message) {
-      start.disabled = true;
-      showError(devices.message);
-    }
+    else updateStart();
+    if (devices.message) showError(devices.message);
+    ready = true;
+    scheduleCheck();
+    startLevels();
   }
 
   function renderView(view: RecordingView): void {
@@ -389,17 +916,29 @@ export function setupRecordPanel(options: {
     setup.hidden = false;
     live.hidden = true;
     close.disabled = false;
+    // Back to the form (a cancelled countdown, a failed start): measure and
+    // check again.
+    if (ready && dialog.open) {
+      scheduleCheck();
+      startLevels();
+    }
   }
 
   async function openDialog(): Promise<void> {
     if (dialog.open) return;
+    ready = false;
     showError(null);
     showSetup();
+    renderCheck(null);
     start.disabled = true;
     displays.replaceChildren();
     dialog.showModal();
-    const reply = await window.desktop.getRecordingDevices().catch(() => null);
+    const [reply, preferences] = await Promise.all([
+      window.desktop.getRecordingDevices().catch(() => null),
+      window.desktop.getPreferences().catch(() => null),
+    ]);
     if (!dialog.open) return;
+    if (preferences?.ok) stored = effectiveRecordingFormat(preferences.value);
     if (!reply?.ok) {
       showError(
         reply && !reply.ok
@@ -436,10 +975,15 @@ export function setupRecordPanel(options: {
   }
 
   async function begin(): Promise<void> {
-    if (!selectedDisplay || busy) return;
+    const request = startRequest();
+    if (!request || busy || start.disabled) return;
     busy = true;
     active = true;
     showError(null);
+    // The meters let go of the microphone and computer sound before the take
+    // opens them; main stops them too, but the page stops asking first.
+    cancelCheck();
+    stopLevels();
     setup.hidden = true;
     // The camera is let go so the take can open it.
     stopPreview();
@@ -460,6 +1004,11 @@ export function setupRecordPanel(options: {
       if (!active) {
         counting = false;
         busy = false;
+        // Cancelled: the form is back, so its meters and check resume.
+        if (dialog.open && !setup.hidden) {
+          updateStart();
+          startLevels();
+        }
         return;
       }
     }
@@ -472,14 +1021,7 @@ export function setupRecordPanel(options: {
     elapsed.textContent = "0:00";
     health.textContent = "Starting…";
     const reply = await window.desktop
-      .startRecording({
-        schema_version: "1.0",
-        display_id: selectedDisplay,
-        microphone_id: microphone.value || null,
-        ...(camera.value ? { camera_id: camera.value } : {}),
-        ...(desktopAudio.checked ? { desktop_audio: true } : {}),
-        ...(region ? { region } : {}),
-      })
+      .startRecording(request)
       .catch(() => null);
     busy = false;
     if (!reply?.ok) {
@@ -530,8 +1072,10 @@ export function setupRecordPanel(options: {
 
   openButton.addEventListener("click", () => void openDialog());
   areaWhole.addEventListener("click", () => {
+    if (region === null) return;
     region = null;
     renderArea();
+    formChanged();
   });
   areaPart.addEventListener("click", () => void pickArea());
   for (const button of [areaWhole, areaPart])
@@ -577,6 +1121,9 @@ export function setupRecordPanel(options: {
   dialog.addEventListener("close", () => {
     stopPolling();
     stopPreview();
+    cancelCheck();
+    stopLevels();
+    ready = false;
     if (!active) openButton.focus();
   });
 
