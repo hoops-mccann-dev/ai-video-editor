@@ -10,6 +10,15 @@
 - **Waiting for the memory hold to end (ZIN "applied" or 22:30):** staged guest script `urushi-c.sh`: Linux build of current main, rerun `recording`, `short-clips`, `playback`, signed-in `claude-connection` and `one-click-edit`, then Windows installer 0.0.7 with the engine (SHA-256 28830e61...38d74) and Wine smoke.
 - **Not built yet:** Mark button and timeline drawing of markers, using the separate sound files in the mix (game sound under voice), "Test 5 seconds" take, gate D (creator profile, plan step), layout audit of the taller dialog.
 
+## Machine priority (owner, 2026-12-09 22:46)
+
+Urushi is last in line for this PC's resources and the owner's attention.
+1. A heavy job or the guest container runs only while no HOI4 or ZIN take waits for a slot or memory; check `heavy-slot.sh status` before each take and give way when one starts to wait.
+2. The container is stopped (never removed) whenever no test runs in it.
+3. Nothing goes to the owner unless unavoidable: defaults are decided here, questions are collected; checkpoint B stays at "when it suits him".
+4. Image requests come last; the markers preview is made only if a gap opens.
+Code, tests and specs continue as usual.
+
 ## Needs the owner (one list)
 
 1. **Recording drive and format for the real filming:** his choice on the filming day (U-010); tests use the small preset.
