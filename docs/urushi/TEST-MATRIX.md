@@ -20,8 +20,9 @@ What proves each capability, where it runs, and the latest result. Native tests 
 | Fresh guest build of `b474fd1` (2026-12-09 21:04), native run | `desktop`, `step-screens`, `recording`, `recording-recovery`, `camera-recording`, `playback`, `export`, `magic-edit`, `short-clips` | guest | 7 of 9 pass. **`playback` now passes** (cut-flash fix confirmed). `recording` failed only on its own room-line pattern (Linux says "Room for more than 99 h on this device"; test fixed in c947dc8, rerun pending). `short-clips` failed at "Show in folder reveals the Publish folder" (not yet diagnosed; rerun pending). |
 | Full native suite (75 files) | `run-natives.sh` | guest | last full round 2026-11-06/08 (`docs/52`) |
 | Layout audit, 5 themes x 5 sizes | `layout.test.ts --enforce` | guest | 938 screens, 0 findings (2026-11-08) |
-| Signed-in Claude (edit, Undo, Stop, restart; one-click edit) | `claude-connection --require-signed-in`, `one-click-edit` | guest, signed-in profile | blocked since 2026-11-06: account organization disallows Claude Code subscription use |
-| Windows installer | Wine smoke | guest | 0.0.6 preview passes (2026-11-08); not Windows evidence |
+| Signed-in Claude (edit, Undo, Stop, restart; one-click edit) | `claude-connection --require-signed-in`, `one-click-edit` | guest, signed-in profile (owner signed in 2026-12-09 21:30) | 2026-12-09 on `c280af6`, Claude Code 2.1.302: `claude-connection` passes (Claude edit committed during the turn with origin `claude`, shared Undo, Stop without draft change, history after restart, source unchanged); `one-click-edit` failed on an outdated step expecting the Rough cut card hidden (visible by design since f6aeae3), test fixed in `43063f8`, rerun pending |
+| Recording, short-clips, playback natives | `run-natives.sh` | guest, build `desktop-build-AcX8xg` of `c280af6` | 2026-12-09: all three pass (short-clips after its reveal-wait fix `6d9bb27`) |
+| Windows installer | Wine smoke | guest | 0.0.6 preview passes (2026-11-08); not Windows evidence. 0.0.7 build of 2026-12-09 interrupted at packaging by the WSL compaction, rerun pending |
 
 ## Owner checkpoints
 
