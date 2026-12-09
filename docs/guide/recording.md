@@ -11,6 +11,10 @@ Choose **New recording** on Home.
 
 While recording, you can **Pause** and **Resume**. **Stop** saves the take, names it after the date and time, and opens it as a new project.
 
+## Test before a long take
+
+**Test 5 seconds** records five seconds with exactly the settings in the dialog, then plays them back right there, so you can see the picture and hear the sound. One line under the picture says what was recorded and how loud the microphone was, or what is missing. The test is never added to your project, and it is deleted when you close the dialog, start another test or press **Start recording**. **Cancel** stops a test that is running.
+
 ## How long you can record, and where
 
 Beside the quality choice the dialog shows about how big an hour of each format is, for example "about 18 GB per hour" for High quality and "about 190 GB per hour" for Lossless; the figures follow your screen size, frame rate, camera and sound choices. **Planned length** (15 min to 3 h, 1 h by default and remembered) is how long you expect to record: if the drive cannot hold that much, the dialog says how long it can hold and suggests a smaller format or another folder.

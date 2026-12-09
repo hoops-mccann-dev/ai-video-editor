@@ -11,6 +11,7 @@ import type {
   RecordingLevel,
 } from "../../../packages/domain/src/recording-check.ts";
 import { isPlannedMinutes } from "../../../packages/domain/src/recording-view.ts";
+import { recordingTestSeconds } from "../../../packages/domain/src/recording-test.ts";
 import {
   effectiveRecordingFormat,
   type RecordingFormatPreference,
@@ -98,7 +99,8 @@ export function setupRecordPanel(options: {
     cameraStatus.textContent = text ?? "";
   }
   async function askPreview(): Promise<void> {
-    if (previewAsking) return;
+    // The test take uses the camera and fills its frame.
+    if (previewAsking || testing || testShown) return;
     const wanted = dialog.open && !setup.hidden ? camera.value : "";
     if (!wanted) {
       stopPreview();
@@ -149,6 +151,14 @@ export function setupRecordPanel(options: {
     else stopPreview();
   });
   const start = element<HTMLButtonElement>("record-start");
+  const testButton = element<HTMLButtonElement>("record-test");
+  const testVideo = element<HTMLVideoElement>("record-test-video");
+  const testResult = element("record-test-result");
+  const testText = element("record-test-text");
+  const testHide = element<HTMLButtonElement>("record-test-hide");
+  const form = dialog.querySelector<HTMLElement>(".record-form");
+  if (!form) throw new Error("Missing control");
+  const recordForm: HTMLElement = form;
   const cancel = element<HTMLButtonElement>("record-cancel");
   const close = element<HTMLButtonElement>("record-close");
   const countdown = element("record-countdown");
@@ -189,6 +199,12 @@ export function setupRecordPanel(options: {
   let busy = false;
   let active = false;
   let counting = false;
+  /** A test take is recording or being measured (the camera is in use). */
+  let testing = false;
+  /** The test take's player or result fills the camera's frame. */
+  let testShown = false;
+  /** A test that was closed over is ignored when its answer arrives. */
+  let testToken = 0;
   /** The device list has arrived and the form can be checked. */
   let ready = false;
   /** Recording is impossible on this computer (the devices said so). */
@@ -216,6 +232,8 @@ export function setupRecordPanel(options: {
       checkBlocked ||
       !selectedDisplay ||
       (useWindow && !windowSelect.value);
+    // A test is refused for the same reasons as a take.
+    testButton.disabled = start.disabled;
   }
 
   /** What the form asks for; the same request is checked and started. */
@@ -400,6 +418,7 @@ export function setupRecordPanel(options: {
       return;
     choice = next;
     renderQuality();
+    staleTest();
     scheduleCheck();
     void rememberChoice();
   }
@@ -629,6 +648,7 @@ export function setupRecordPanel(options: {
 
   /** Called whenever a choice in the form changes. */
   function formChanged(): void {
+    staleTest();
     scheduleCheck();
   }
   microphone.addEventListener("change", () => {
@@ -643,6 +663,122 @@ export function setupRecordPanel(options: {
   windowSelect.addEventListener("change", () => {
     updateStart();
     formChanged();
+  });
+
+  // --- The test take: five seconds with the form's settings. ---------------
+
+  /** What fills the camera's frame while a test runs or is shown. */
+  function showTestFrame(text: string | null, video: boolean): void {
+    cameraImage.hidden = true;
+    cameraLive.hidden = true;
+    testVideo.hidden = !video;
+    cameraStatus.hidden = !text || video;
+    cameraStatus.textContent = text ?? "";
+  }
+
+  /**
+   * Back to the camera's own picture: the player and the result go away.
+   * Main deletes the take's files (`clearRecordingTest`) when asked to.
+   */
+  function endTestUi(restoreCamera: boolean): void {
+    testShown = false;
+    testVideo.pause();
+    testVideo.removeAttribute("src");
+    testVideo.load();
+    testVideo.hidden = true;
+    testResult.hidden = true;
+    testText.textContent = "";
+    recordForm.inert = false;
+    if (restoreCamera && dialog.open && !setup.hidden) {
+      if (camera.value) void askPreview();
+      else stopPreview();
+    }
+  }
+
+  function clearTestFiles(): void {
+    void window.desktop.clearRecordingTest().catch(() => null);
+  }
+
+  /** A changed setting makes the shown test out of date: it goes away. */
+  function staleTest(): void {
+    if (!testShown || testing) return;
+    clearTestFiles();
+    endTestUi(true);
+  }
+
+  /** The form's meters and check come back after a test. */
+  function resumeSetup(): void {
+    if (!dialog.open || setup.hidden) return;
+    updateStart();
+    scheduleCheck();
+    startLevels();
+  }
+
+  async function runTest(): Promise<void> {
+    const request = startRequest();
+    if (!request || busy || testButton.disabled) return;
+    const token = ++testToken;
+    busy = true;
+    testing = true;
+    showError(null);
+    // The test opens the microphone and camera itself.
+    cancelCheck();
+    stopLevels();
+    stopPreview();
+    testVideo.pause();
+    testVideo.removeAttribute("src");
+    testVideo.load();
+    testResult.hidden = true;
+    testShown = true;
+    recordForm.inert = true;
+    showTestFrame(
+      `Recording a test for ${recordingTestSeconds} seconds…`,
+      false,
+    );
+    updateStart();
+    const reply = await window.desktop.testRecording(request).catch(() => null);
+    // The dialog was closed over this test, which main already stopped.
+    if (token !== testToken) return;
+    busy = false;
+    testing = false;
+    recordForm.inert = false;
+    if (!dialog.open) return;
+    if (!reply?.ok || reply.value.status !== "finished") {
+      endTestUi(true);
+      if (!reply?.ok)
+        showError(
+          reply && !reply.ok
+            ? reply.message
+            : "The test could not be finished. Try again.",
+        );
+      resumeSetup();
+      return;
+    }
+    testText.textContent = reply.value.message;
+    testResult.hidden = false;
+    if (reply.value.take_id) {
+      testVideo.src = new URL(
+        `recording-test/${reply.value.take_id}/preview`,
+        location.href,
+      ).href;
+      showTestFrame(null, true);
+      void testVideo.play().catch(() => undefined);
+    } else showTestFrame("The test could not be played here.", false);
+    resumeSetup();
+    if (document.activeElement === document.body) testButton.focus();
+  }
+
+  /** Cancel while a test runs stops the test; the dialog stays open. */
+  async function cancelTest(): Promise<void> {
+    cancel.disabled = true;
+    await window.desktop.clearRecordingTest().catch(() => null);
+    cancel.disabled = false;
+  }
+  testButton.addEventListener("click", () => void runTest());
+  testHide.addEventListener("click", () => {
+    clearTestFiles();
+    endTestUi(true);
+    testButton.focus();
   });
 
   const recovery = element("recovery");
@@ -958,6 +1094,7 @@ export function setupRecordPanel(options: {
     showSetup();
     renderCheck(null);
     start.disabled = true;
+    testButton.disabled = true;
     displays.replaceChildren();
     dialog.showModal();
     const [reply, preferences] = await Promise.all([
@@ -1007,6 +1144,11 @@ export function setupRecordPanel(options: {
     busy = true;
     active = true;
     showError(null);
+    // A shown test take is deleted when a take starts.
+    if (testShown) {
+      endTestUi(false);
+      clearTestFiles();
+    }
     // The meters let go of the microphone and computer sound before the take
     // opens them; main stops them too, but the page stops asking first.
     cancelCheck();
@@ -1136,16 +1278,30 @@ export function setupRecordPanel(options: {
     }
   });
   const dismiss = () => {
+    // Cancel while a test runs stops the test, not the dialog.
+    if (testing) {
+      void cancelTest();
+      return;
+    }
     if (!live.hidden && !close.disabled) return;
     if (live.hidden) dialog.close();
   };
   cancel.addEventListener("click", dismiss);
-  close.addEventListener("click", dismiss);
+  // The X closes the dialog even while a test runs (the close stops it).
+  close.addEventListener("click", () => (testing ? dialog.close() : dismiss()));
   dialog.addEventListener("cancel", (event) => {
     // A running take ends only through Stop, so nothing is lost by Escape.
     if (!live.hidden) event.preventDefault();
   });
   dialog.addEventListener("close", () => {
+    // A test is stopped and its files deleted when the dialog closes.
+    if (testing) {
+      testToken++;
+      testing = false;
+      busy = false;
+    }
+    if (testShown) endTestUi(false);
+    clearTestFiles();
     stopPolling();
     stopPreview();
     cancelCheck();

@@ -5569,6 +5569,33 @@ button.short-preview:hover:not(:disabled) {
 #record-camera-note {
   text-align: center;
 }
+/* The test take plays in the camera's frame, so the dialog keeps its size. */
+.record-test-video {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+  background: #000;
+}
+.record-test-result {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: center;
+  gap: 2px var(--space-2);
+  margin: 0;
+  font-size: var(--text-small);
+  text-align: center;
+}
+.record-test-result .link-button {
+  min-height: 24px;
+  padding: 0 6px;
+  font-size: var(--text-small);
+}
+.record-form[inert] {
+  opacity: 0.6;
+}
 .record-actions {
   align-items: center;
   margin-top: var(--space-4);

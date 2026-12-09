@@ -81,6 +81,7 @@ import type {
   RecordingView,
 } from "../../../packages/domain/src/recording-view.ts";
 import type { RecordingMarkRequest } from "../../../packages/domain/src/recording-markers.ts";
+import type { RecordingTestView } from "../../../packages/domain/src/recording-test.ts";
 import type {
   ExportProjectRequest,
   ExportStartRequest,
@@ -320,6 +321,18 @@ export interface DesktopBridge {
    * count). Only while recording or paused, otherwise the view is unchanged.
    */
   markRecording(request: RecordingMarkRequest): Promise<Reply<RecordingView>>;
+  /**
+   * Records a five-second test take with exactly these settings, measures it
+   * and returns the one-line result; `take_id` names the copy the page plays
+   * from `recording-test/<take_id>/preview`. The test is refused like a real
+   * take (no room, a missing device), is never imported and its files are
+   * deleted by `clearRecordingTest`, a new test or a real take.
+   */
+  testRecording(
+    request: RecordingStartRequest,
+  ): Promise<Reply<RecordingTestView>>;
+  /** Stops a running test and deletes the test take's files. */
+  clearRecordingTest(): Promise<Reply<RecordingTestView>>;
   pauseRecording(): Promise<Reply<RecordingView>>;
   resumeRecording(): Promise<Reply<RecordingView>>;
   stopRecording(): Promise<Reply<RecordingView>>;
@@ -467,6 +480,8 @@ export const channels = Object.freeze({
   recordingRecover: "recording:recover",
   recordingDiscardInterrupted: "recording:discard-interrupted",
   recordingMark: "recording:mark",
+  recordingTest: "recording:test",
+  recordingTestClear: "recording:test-clear",
   recordingPause: "recording:pause",
   recordingResume: "recording:resume",
   recordingStop: "recording:stop",

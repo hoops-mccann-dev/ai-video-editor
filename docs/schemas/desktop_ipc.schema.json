@@ -706,6 +706,69 @@
       "required": ["channel", "payload", "response"],
       "properties": {
         "channel": {
+          "const": "recording:test"
+        },
+        "payload": {
+          "$ref": "#/$defs/recordingStartRequest"
+        },
+        "response": {
+          "oneOf": [
+            {
+              "$ref": "#/$defs/error"
+            },
+            {
+              "type": "object",
+              "additionalProperties": false,
+              "required": ["ok", "value"],
+              "properties": {
+                "ok": {
+                  "const": true
+                },
+                "value": {
+                  "$ref": "#/$defs/recordingTestView"
+                }
+              }
+            }
+          ]
+        }
+      }
+    },
+    {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["channel", "response"],
+      "properties": {
+        "channel": {
+          "const": "recording:test-clear"
+        },
+        "response": {
+          "oneOf": [
+            {
+              "$ref": "#/$defs/error"
+            },
+            {
+              "type": "object",
+              "additionalProperties": false,
+              "required": ["ok", "value"],
+              "properties": {
+                "ok": {
+                  "const": true
+                },
+                "value": {
+                  "$ref": "#/$defs/recordingTestView"
+                }
+              }
+            }
+          ]
+        }
+      }
+    },
+    {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["channel", "payload", "response"],
+      "properties": {
+        "channel": {
           "const": "recording:start"
         },
         "payload": {
@@ -9704,6 +9767,88 @@
           "type": "boolean"
         }
       }
+    },
+    "recordingTestView": {
+      "description": "A five-second test take recorded with the New recording dialog's settings: one plain line for what it recorded, the loudest sample of each sound that was heard (dBFS), and the id of the playback copy main serves at recording-test/<take_id>/preview. The take is never imported; its files are deleted when the dialog closes, a new test starts, or a real take starts. A cancelled test has no id and no message.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "status",
+        "take_id",
+        "message",
+        "microphone_peak_db",
+        "computer_sound_peak_db"
+      ],
+      "properties": {
+        "status": {
+          "enum": ["finished", "cancelled"]
+        },
+        "take_id": {
+          "anyOf": [
+            {
+              "type": "null"
+            },
+            {
+              "type": "string",
+              "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$"
+            }
+          ]
+        },
+        "message": {
+          "type": "string",
+          "maxLength": 300,
+          "pattern": "^[^\u0000-\u001f\u007f]*$"
+        },
+        "microphone_peak_db": {
+          "anyOf": [
+            {
+              "type": "null"
+            },
+            {
+              "type": "number",
+              "minimum": -120,
+              "maximum": 60
+            }
+          ]
+        },
+        "computer_sound_peak_db": {
+          "anyOf": [
+            {
+              "type": "null"
+            },
+            {
+              "type": "number",
+              "minimum": -120,
+              "maximum": 60
+            }
+          ]
+        }
+      },
+      "allOf": [
+        {
+          "if": {
+            "properties": {
+              "status": {
+                "const": "finished"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "message": {
+                "minLength": 1
+              }
+            }
+          },
+          "else": {
+            "properties": {
+              "take_id": {
+                "type": "null"
+              }
+            }
+          }
+        }
+      ]
     },
     "recordingLevelsView": {
       "description": "Peak and RMS levels in dBFS (-120 is silence) of the chosen microphone and computer sound since the last ask; clipping means a peak at or above -0.5 dBFS. A source not asked for is null; main measures, the page never opens a device.",

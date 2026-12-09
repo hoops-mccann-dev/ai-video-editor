@@ -5,6 +5,10 @@ import {
   assertRecordingMarkRequest,
   markersOnTimeline,
 } from "../../../packages/domain/src/recording-markers.ts";
+import {
+  assertRecordingTestView,
+  type RecordingTestView,
+} from "../../../packages/domain/src/recording-test.ts";
 import { organizedFolder, Publisher, type ProjectFolder } from "./publish.ts";
 import { SecretVault, YoutubeAuth } from "./youtube-oauth.ts";
 import { YoutubeLedger } from "./youtube-upload.ts";
@@ -686,6 +690,23 @@ async function start(): Promise<void> {
       );
     if (media && url.host === "app" && !url.search && request.method === "GET")
       return servePlaybackSource(media[1]!, media[2]!, request);
+    // The dialog's test take: only the one copy main made, for the player.
+    const testTake =
+      /^\/recording-test\/([0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12})\/(preview)$/u.exec(
+        url.pathname,
+      );
+    if (
+      testTake &&
+      url.host === "app" &&
+      !url.search &&
+      request.method === "GET"
+    )
+      return servePlaybackSource(
+        testTake[1]!,
+        testTake[2]!,
+        request,
+        async (id) => recorder?.testPlayback(id) ?? null,
+      );
     const sound =
       /^\/sounds\/([A-Za-z0-9][A-Za-z0-9._-]{1,127})\/([A-Za-z0-9][A-Za-z0-9._-]{1,127})$/u.exec(
         url.pathname,
@@ -1476,6 +1497,36 @@ async function start(): Promise<void> {
   register(channels.recordingMark, async (request) => {
     assertRecordingMarkRequest(request);
     return recording(() => recorder!.mark(request.note ?? null));
+  });
+  // The five-second test take of the New recording dialog. The window stays
+  // where it is, but is kept out of the capture the way a take's bar is, so
+  // the test picture shows what a real take would.
+  register(channels.recordingTest, async (request) => {
+    assertRecordingStartRequest(request);
+    const protect = !beforeRecording;
+    if (protect) window?.setContentProtection(true);
+    try {
+      const value = await recorder!.testTake(request);
+      assertRecordingTestView(value);
+      return value;
+    } catch (error) {
+      if (error instanceof RecordingError)
+        throw new UserFacingError(error.message);
+      throw error;
+    } finally {
+      if (protect && !beforeRecording) window?.setContentProtection(false);
+    }
+  });
+  register(channels.recordingTestClear, async (request) => {
+    assertEmptyRequest(request);
+    await recorder!.clearTest();
+    return {
+      status: "cancelled",
+      take_id: null,
+      message: "",
+      microphone_peak_db: null,
+      computer_sound_peak_db: null,
+    } satisfies RecordingTestView;
   });
   register(channels.recordingPause, async (request) => {
     assertEmptyRequest(request);

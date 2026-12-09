@@ -1,5 +1,13 @@
 import assert from "node:assert/strict";
+import { readFile } from "node:fs/promises";
 import test from "node:test";
+import {
+  assertRecordingTestView,
+  describeRecordingTest,
+  recordingTestMessages,
+  recordingTestSeconds,
+  type RecordingTestFacts,
+} from "../../packages/domain/src/recording-test.ts";
 
 import {
   durationWords,
@@ -149,4 +157,150 @@ test("meters map -60 to 0 dBFS, jump up and fall back smoothly", () => {
   assert.equal(meterReadout(-120), "—");
   assert.equal(meterReadout(-18.06), "-18 dB");
   assert.equal(meterReadout(0.4), "0 dB");
+});
+
+// --- The test take (Test 5 seconds) ------------------------------------------
+
+const facts = (
+  change: Partial<RecordingTestFacts> = {},
+): RecordingTestFacts => ({
+  picture: true,
+  microphone: { asked: true, peakDb: -9.2 },
+  computerSound: { asked: true, peakDb: -18 },
+  camera: { asked: false, recorded: false },
+  ...change,
+});
+
+test("the test result is one plain line naming what was recorded and the microphone peak", () => {
+  assert.equal(recordingTestSeconds, 5);
+  assert.equal(
+    describeRecordingTest(facts()),
+    "Picture and both sounds recorded. Microphone peak -9 dB.",
+  );
+  // Only the microphone asked for.
+  assert.equal(
+    describeRecordingTest(facts({ computerSound: { asked: false } })),
+    "Picture and microphone recorded. Microphone peak -9 dB.",
+  );
+  // Only the computer's sound: its own peak is named.
+  assert.equal(
+    describeRecordingTest(
+      facts({
+        microphone: { asked: false },
+        computerSound: { asked: true, peakDb: -12.4 },
+      }),
+    ),
+    "Picture and computer sound recorded. Computer sound peak -12 dB.",
+  );
+  // A camera is listed when it was recorded.
+  assert.equal(
+    describeRecordingTest(facts({ camera: { asked: true, recorded: true } })),
+    "Picture, both sounds and camera recorded. Microphone peak -9 dB.",
+  );
+  // No sound asked for: the picture alone.
+  assert.equal(
+    describeRecordingTest(
+      facts({ microphone: { asked: false }, computerSound: { asked: false } }),
+    ),
+    "Picture recorded.",
+  );
+});
+
+test("the test result names what was missing", () => {
+  // A muted microphone: digital silence, or no audio at all.
+  for (const peakDb of [-120, -80, null])
+    assert.equal(
+      describeRecordingTest(facts({ microphone: { asked: true, peakDb } })),
+      `Picture and computer sound recorded. ${recordingTestMessages.microphoneSilent} Computer sound peak -18 dB.`,
+    );
+  // Nothing playing on the computer.
+  assert.equal(
+    describeRecordingTest(
+      facts({ computerSound: { asked: true, peakDb: -120 } }),
+    ),
+    `Picture and microphone recorded. ${recordingTestMessages.computerSilent} Microphone peak -9 dB.`,
+  );
+  // A camera that did not record, and a take without a picture.
+  assert.equal(
+    describeRecordingTest(
+      facts({
+        picture: false,
+        camera: { asked: true, recorded: false },
+        microphone: { asked: false },
+        computerSound: { asked: false },
+      }),
+    ),
+    `${recordingTestMessages.noPicture} ${recordingTestMessages.cameraMissing}`,
+  );
+  // A loud microphone says it may clip; a peak that rounds to zero reads "0 dB".
+  assert.equal(
+    describeRecordingTest(
+      facts({
+        microphone: { asked: true, peakDb: -0.2 },
+        computerSound: { asked: false },
+      }),
+    ),
+    "Picture and microphone recorded. Microphone peak 0 dB, which may clip. Lower its level.",
+  );
+  // The worst case still fits the exchange's 300 characters.
+  assert.ok(
+    describeRecordingTest(
+      facts({
+        picture: false,
+        microphone: { asked: true, peakDb: null },
+        computerSound: { asked: true, peakDb: null },
+        camera: { asked: true, recorded: false },
+      }),
+    ).length <= 300,
+  );
+});
+
+test("the test exchange is a line, peaks and an id, never a path", () => {
+  const take = "3f6c8a52-9d1b-4c7e-8a40-5b2e1f0c9d37";
+  const finished = {
+    status: "finished",
+    take_id: take,
+    message: "Picture recorded.",
+    microphone_peak_db: null,
+    computer_sound_peak_db: -18,
+  };
+  assertRecordingTestView(finished);
+  assertRecordingTestView({ ...finished, take_id: null });
+  assertRecordingTestView({
+    status: "cancelled",
+    take_id: null,
+    message: "",
+    microphone_peak_db: null,
+    computer_sound_peak_db: null,
+  });
+  for (const wrong of [
+    { ...finished, take_id: "C:/Users/me/take.mkv" },
+    { ...finished, take_id: "../take" },
+    { ...finished, status: "failed" },
+    { ...finished, status: "cancelled" },
+    { ...finished, message: "" },
+    { ...finished, message: "x".repeat(301) },
+    { ...finished, message: "bad\u0000line" },
+    { ...finished, microphone_peak_db: -121 },
+    { ...finished, computer_sound_peak_db: "-18" },
+    { ...finished, path: "/tmp/take.mkv" },
+    { status: "finished", take_id: null, message: "x" },
+  ])
+    assert.throws(() => assertRecordingTestView(wrong));
+});
+
+test("the footer offers Cancel, Test 5 seconds and Start recording, in that order", async () => {
+  const html = await readFile(
+    new URL("../../apps/desktop/renderer/index.html", import.meta.url),
+    "utf8",
+  );
+  const at = (id: string) => html.indexOf(`id="${id}"`);
+  assert.ok(at("record-cancel") > 0);
+  assert.ok(at("record-cancel") < at("record-test"));
+  assert.ok(at("record-test") < at("record-start"));
+  assert.match(html, /id="record-test"[^>]*>\s*Test 5 seconds\s*</u);
+  // The take plays in the camera's frame, so the dialog keeps its size.
+  const frame = html.slice(at("record-camera-frame"), at("record-camera-note"));
+  assert.ok(frame.includes('id="record-test-video"'));
+  assert.ok(frame.includes("controls"));
 });

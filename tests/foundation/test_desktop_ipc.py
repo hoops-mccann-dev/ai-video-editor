@@ -211,6 +211,35 @@ class DesktopIpcContractTests(unittest.TestCase):
         for wrong in [dict(start, display_id=':0.0+0,0 -i /etc/passwd'), dict(start, microphone_id='alsa input'), {'display_id': 'display-1'}]:
             self.invalid({'channel': 'recording:start', 'payload': wrong, 'response': {'ok': True, 'value': recording}})
 
+    def test_recording_test_take_channels(self):
+        # recording:test records five seconds with the dialog's settings (a start request) and
+        # answers one plain line; recording:test-clear stops a running test and deletes its files.
+        start = {'schema_version': '1.0', 'display_id': 'display-1', 'microphone_id': 'pulse-1', 'desktop_audio': True,
+                 'camera_id': 'v4l2-1', 'quality': 'lossless', 'frame_rate': 30, 'planned_minutes': 60}
+        take = '3f6c8a52-9d1b-4c7e-8a40-5b2e1f0c9d37'
+        finished = {'status': 'finished', 'take_id': take, 'message': 'Picture and both sounds recorded. Microphone peak -9 dB.',
+                    'microphone_peak_db': -9.1, 'computer_sound_peak_db': -18}
+        cancelled = {'status': 'cancelled', 'take_id': None, 'message': '', 'microphone_peak_db': None, 'computer_sound_peak_db': None}
+        self.valid({'channel': 'recording:test', 'payload': start, 'response': {'ok': True, 'value': finished}})
+        self.valid({'channel': 'recording:test', 'payload': start, 'response': {'ok': True, 'value': cancelled}})
+        # No playback copy: finished with a message and no id.
+        self.valid({'channel': 'recording:test', 'payload': start, 'response': {'ok': True, 'value': dict(finished, take_id=None, microphone_peak_db=None, computer_sound_peak_db=None)}})
+        self.valid({'channel': 'recording:test', 'payload': start, 'response': {'ok': False, 'message': 'There is not enough room on the drive.'}})
+        self.valid({'channel': 'recording:test-clear', 'response': {'ok': True, 'value': cancelled}})
+        for wrong in [dict(start, path='D:/Takes'), dict(start, folder='D:/Takes'), dict(start, seconds=60), dict(start, camera_id='video=Cam 0'),
+                      {'display_id': 'display-1'}]:
+            self.invalid({'channel': 'recording:test', 'payload': wrong, 'response': {'ok': True, 'value': finished}})
+        self.invalid({'channel': 'recording:test', 'response': {'ok': True, 'value': finished}})
+        # The page gets a take id, never a path; a cancelled test has neither id nor message.
+        for wrong in [dict(finished, take_id='C:/Users/me/take.mkv'), dict(finished, take_id='../take'), dict(finished, status='failed'),
+                      dict(finished, message=''), dict(finished, message='x' * 301), dict(finished, message='bad\x00line'),
+                      dict(finished, microphone_peak_db=-121), dict(finished, microphone_peak_db=61), dict(finished, microphone_peak_db='-9'),
+                      dict(finished, path='/tmp/take.mkv'), dict(cancelled, take_id=take),
+                      {key: value for key, value in finished.items() if key != 'computer_sound_peak_db'}]:
+            self.invalid({'channel': 'recording:test', 'payload': start, 'response': {'ok': True, 'value': wrong}})
+        self.invalid({'channel': 'recording:test-clear', 'payload': {}, 'response': {'ok': True, 'value': cancelled}})
+        self.invalid({'channel': 'recording:test-clear', 'response': {'ok': True, 'value': finished, 'extra': 1}})
+
     def test_camera_and_layout_channels_carry_no_paths(self):
         view = {'schema_version': '1.0', 'project_id': 'project-1', 'linked': True, 'file_name': 'Camera.mkv',
                 'offset_us': 100000, 'width': 1280, 'height': 720}
