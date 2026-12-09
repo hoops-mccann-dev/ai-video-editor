@@ -1629,6 +1629,24 @@ dd {
   white-space: nowrap;
   font-size: var(--text-small);
 }
+.audio-computer {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 4px 10px;
+  font-size: var(--text-small);
+}
+.audio-computer[hidden] {
+  display: none;
+}
+.audio-computer input[type="range"] {
+  grid-column: 1 / -1;
+  width: 100%;
+  accent-color: var(--accent);
+}
+.audio-computer #audio-computer-note {
+  grid-column: 1 / -1;
+}
 .sound-row input[type="range"] {
   width: 100%;
   accent-color: var(--accent);

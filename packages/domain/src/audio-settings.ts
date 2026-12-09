@@ -4,7 +4,16 @@ export interface AudioSettings {
   normalize: boolean;
   /** FFmpeg's spectral noise reduction for steady background noise. */
   denoise: boolean;
+  /**
+   * How loud the computer sound (game or app sound) is against the voice, in
+   * whole decibels, when the recording has separate sound files (docs/15). It
+   * is lowered further under speech. Absent means 0, as recorded.
+   */
+  computerSoundDb?: number;
 }
+
+/** Range of `computerSoundDb`, in decibels. */
+export const computerSoundDbRange = Object.freeze({ min: -30, max: 6 });
 
 export const defaultAudioSettings: AudioSettings = Object.freeze({
   normalize: false,
@@ -49,15 +58,35 @@ function exact(
   return value as Record<string, unknown>;
 }
 
+export function assertComputerSoundDb(value: unknown): asserts value is number {
+  if (
+    typeof value !== "number" ||
+    !Number.isInteger(value) ||
+    value < computerSoundDbRange.min ||
+    value > computerSoundDbRange.max
+  )
+    invalid();
+}
+
 export function assertAudioSettings(
   value: unknown,
 ): asserts value is AudioSettings {
-  const settings = exact(value, ["normalize", "denoise"]);
+  const hasLevel =
+    value !== null &&
+    typeof value === "object" &&
+    !Array.isArray(value) &&
+    Object.hasOwn(value, "computerSoundDb");
+  const settings = exact(value, [
+    "normalize",
+    "denoise",
+    ...(hasLevel ? ["computerSoundDb"] : []),
+  ]);
   if (
     typeof settings.normalize !== "boolean" ||
     typeof settings.denoise !== "boolean"
   )
     invalid();
+  if (hasLevel) assertComputerSoundDb(settings.computerSoundDb);
 }
 
 export function assertAudioSettingsRequest(

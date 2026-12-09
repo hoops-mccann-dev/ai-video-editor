@@ -9,6 +9,7 @@ import {
   assertTranscriptionProjectView,
   type TranscriptionProjectView,
 } from "../../domain/src/transcription.ts";
+import { assertComputerSoundDb } from "../../domain/src/audio-settings.ts";
 import { isClipSpeed, sourceAt } from "../../domain/src/speed.ts";
 import {
   markersOnTimeline,
@@ -1783,8 +1784,22 @@ export class CodexVideoEditToolService {
     const current = (
       kind === "captions" ? draft.timeline.captions : draft.timeline.audio
     ) as Record<string, unknown> | undefined;
+    // An audio change that does not name the computer sound level leaves it
+    // as it is; 0 is as recorded, which the draft keeps as no choice at all.
+    if (kind === "audio") {
+      const { computerSoundDb, ...rest } = settings;
+      settings =
+        computerSoundDb === undefined
+          ? current?.computerSoundDb !== undefined
+            ? { ...rest, computerSoundDb: current.computerSoundDb }
+            : rest
+          : computerSoundDb === 0
+            ? rest
+            : { ...rest, computerSoundDb };
+    }
     if (
       current &&
+      Object.keys(current).length === Object.keys(settings).length &&
       Object.keys(settings).every((key) => current[key] === settings[key])
     )
       return {
@@ -2570,19 +2585,23 @@ export class CodexVideoEditToolService {
   }
 
   private async configureAudio(input: unknown): Promise<unknown> {
-    const request = exact(input, [
-      "schema_version",
-      "request_id",
-      "project_id",
-      "draft_id",
-      "base_revision_id",
-      "expected_sequence",
-      "expected_timeline_sha256",
-      "pass_group_id",
-      "reason",
-      "normalize",
-      "denoise",
-    ]);
+    const request = exact(
+      input,
+      [
+        "schema_version",
+        "request_id",
+        "project_id",
+        "draft_id",
+        "base_revision_id",
+        "expected_sequence",
+        "expected_timeline_sha256",
+        "pass_group_id",
+        "reason",
+        "normalize",
+        "denoise",
+      ],
+      ["computer_sound_db"],
+    );
     freshness(request, this.activeProjectId);
     id(request.pass_group_id);
     if (
@@ -2590,9 +2609,16 @@ export class CodexVideoEditToolService {
       typeof request.denoise !== "boolean"
     )
       reject("invalid_request");
+    if (request.computer_sound_db !== undefined)
+      try {
+        assertComputerSoundDb(request.computer_sound_db);
+      } catch {
+        reject("invalid_request");
+      }
     return this.presentation(request, "audio", {
       normalize: request.normalize,
       denoise: request.denoise,
+      computerSoundDb: request.computer_sound_db,
     });
   }
 

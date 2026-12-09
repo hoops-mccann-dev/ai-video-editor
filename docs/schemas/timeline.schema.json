@@ -315,7 +315,13 @@
       "required": ["normalize", "denoise"],
       "properties": {
         "normalize": { "type": "boolean" },
-        "denoise": { "type": "boolean" }
+        "denoise": { "type": "boolean" },
+        "computerSoundDb": {
+          "description": "Computer sound (game or app sound) against the voice, in dB, for a recording with separate sound files; ducked a further 11 dB under speech. Absent means 0, as recorded.",
+          "type": "integer",
+          "minimum": -30,
+          "maximum": 6
+        }
       }
     },
     "sound_layer": {

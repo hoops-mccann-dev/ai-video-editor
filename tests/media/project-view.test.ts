@@ -675,3 +675,11 @@ test("speed requests and sped-up clip views are exact", () => {
   ])
     assert.throws(() => assertProjectDraftView(bad));
 });
+
+test("a project view says only that a recording has separate sound files, and only as true", () => {
+  const project = view();
+  assertProjectView(project);
+  assertProjectView({ ...project, separateSounds: true });
+  for (const bad of [false, "yes", 1, null])
+    assert.throws(() => assertProjectView({ ...project, separateSounds: bad }));
+});

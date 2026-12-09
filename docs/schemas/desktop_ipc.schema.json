@@ -3777,7 +3777,7 @@
       }
     },
     "audioSettings": {
-      "description": "Per-project audio cleanup applied when exporting; sources are never changed.",
+      "description": "Per-project audio cleanup applied when exporting; sources are never changed. computerSoundDb sets the computer sound against the voice for a recording with separate sound files (docs/15); absent means 0, as recorded.",
       "type": "object",
       "additionalProperties": false,
       "required": ["normalize", "denoise"],
@@ -3787,6 +3787,11 @@
         },
         "denoise": {
           "type": "boolean"
+        },
+        "computerSoundDb": {
+          "type": "integer",
+          "minimum": -30,
+          "maximum": 6
         }
       }
     },
@@ -6153,6 +6158,10 @@
           "items": {
             "$ref": "#/$defs/projectMarker"
           }
+        },
+        "separateSounds": {
+          "description": "True, and present only, when a source recording has separate microphone and computer sound files (docs/15); the Audio card then offers the computer sound level.",
+          "const": true
         }
       },
       "description": "Path-free committed project and draft view. Runtime additionally requires project, revision, draft, source and timeline IDs to be distinct, an ordered two-source inventory when present, and draft.baseRevisionId to equal revisionId. A stage identifies navigation, not successful feature execution or export."

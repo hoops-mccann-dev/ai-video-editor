@@ -192,6 +192,12 @@ export interface ProjectView extends Omit<ProjectDraftView, "projectId"> {
    * has no place there).
    */
   markers?: ProjectMarker[];
+  /**
+   * Present (true) only when a source recording has separate microphone and
+   * computer sound files (docs/15): the Audio card then offers the computer
+   * sound level.
+   */
+  separateSounds?: true;
 }
 export interface ManualTrimRequest {
   schema_version: "1.0";
@@ -1272,6 +1278,11 @@ export function assertProjectView(
     typeof value === "object" &&
     !Array.isArray(value) &&
     Object.hasOwn(value, "layouts");
+  const hasSeparateSounds =
+    value !== null &&
+    typeof value === "object" &&
+    !Array.isArray(value) &&
+    Object.hasOwn(value, "separateSounds");
   const hasMarkers =
     value !== null &&
     typeof value === "object" &&
@@ -1280,6 +1291,7 @@ export function assertProjectView(
   exact(value, [
     ...keys,
     ...(hasMarkers ? ["markers"] : []),
+    ...(hasSeparateSounds ? ["separateSounds"] : []),
     ...(hasSources ? ["sources"] : []),
     ...(hasClips ? ["clips"] : []),
     ...(hasTranscriptEdits ? ["transcriptEdits"] : []),
@@ -1317,6 +1329,7 @@ export function assertProjectView(
     ] as const)
       if (value.sources[0][key] !== value.source[key]) invalid();
   }
+  if (hasSeparateSounds && value.separateSounds !== true) invalid();
   if (hasMarkers) {
     assertProjectMarkers(value.markers);
     const known = new Set([
