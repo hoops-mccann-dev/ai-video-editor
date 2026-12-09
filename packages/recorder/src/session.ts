@@ -4,6 +4,7 @@ import { createReadStream } from "node:fs";
 import { readFile, rename, rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { killProcessTree } from "./process-tree.ts";
+import { startLoopbackHelper } from "./loopback.ts";
 import {
   audioAlignmentFilter,
   audioSources,
@@ -429,37 +430,9 @@ export class CaptureSession {
   }> {
     const loopback = this.options.loopback;
     if (!loopback) throw new CaptureStartError("desktopAudio");
-    const helper = spawn(loopback.executable, loopback.args, {
-      shell: false,
-      windowsHide: true,
-      stdio: ["ignore", "pipe", "pipe"],
-    });
-    helper.stderr.resume();
-    const port = await new Promise<number>((resolve, reject) => {
-      let text = "";
-      const timer = setTimeout(() => reject(new Error("timeout")), 8000);
-      helper.stdout.setEncoding("utf8");
-      helper.stdout.on("data", (chunk: string) => {
-        text += chunk;
-        const match = /^PORT (\d{1,5})\r?\n/mu.exec(text);
-        if (match) {
-          clearTimeout(timer);
-          resolve(Number(match[1]));
-        }
-      });
-      helper.once("error", (error) => {
-        clearTimeout(timer);
-        reject(error);
-      });
-      helper.once("close", () => {
-        clearTimeout(timer);
-        reject(new Error("closed"));
-      });
-    }).catch(() => {
-      helper.kill();
+    return startLoopbackHelper(loopback).catch(() => {
       throw new CaptureStartError("desktopAudio");
     });
-    return { process: helper, port };
   }
 
   private async launch(): Promise<void> {

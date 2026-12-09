@@ -94,6 +94,48 @@ export function audioSources(
   );
 }
 
+/**
+ * The FFmpeg input for one audio source: its format and device. Shared by a
+ * take and by the level meter in the recording dialog, so both open a device
+ * the same way.
+ */
+export function audioInputArguments(source: AudioInput): string[] {
+  if (source.format === "test_tone")
+    return [
+      "-f",
+      "lavfi",
+      "-i",
+      `sine=frequency=440:sample_rate=${captureSampleRate},arealtime`,
+    ];
+  if (source.format === "test_desktop_tone")
+    return [
+      "-f",
+      "lavfi",
+      "-i",
+      `sine=frequency=880:sample_rate=${captureSampleRate},arealtime`,
+    ];
+  if (source.format === "loopback") {
+    if (!/^\d{1,5}$/u.test(source.device))
+      throw new Error("The computer sound needs a local port.");
+    // Raw 32-bit float stereo from the loopback helper (docs/06).
+    return [
+      "-f",
+      "f32le",
+      "-ar",
+      String(captureSampleRate),
+      "-ac",
+      "2",
+      "-i",
+      `tcp://127.0.0.1:${source.device}`,
+    ];
+  }
+  if (source.format === "dshow")
+    return ["-f", "dshow", "-i", `audio=${source.device}`];
+  if (source.format === "avfoundation")
+    return ["-f", "avfoundation", "-i", `:${source.device}`];
+  return ["-f", source.format, "-i", source.device];
+}
+
 function even(value: number): number {
   return Math.max(2, Math.floor(value / 2) * 2);
 }
@@ -190,40 +232,8 @@ export function segmentArguments(request: SegmentRequest): string[] {
       "1024",
       "-use_wallclock_as_timestamps",
       "1",
+      ...audioInputArguments(source),
     );
-    if (source.format === "test_tone")
-      audio.push(
-        "-f",
-        "lavfi",
-        "-i",
-        `sine=frequency=440:sample_rate=${captureSampleRate},arealtime`,
-      );
-    else if (source.format === "test_desktop_tone")
-      audio.push(
-        "-f",
-        "lavfi",
-        "-i",
-        `sine=frequency=880:sample_rate=${captureSampleRate},arealtime`,
-      );
-    else if (source.format === "loopback") {
-      if (!/^\d{1,5}$/u.test(source.device))
-        throw new Error("The computer sound needs a local port.");
-      // Raw 32-bit float stereo from the loopback helper (docs/06).
-      audio.push(
-        "-f",
-        "f32le",
-        "-ar",
-        String(captureSampleRate),
-        "-ac",
-        "2",
-        "-i",
-        `tcp://127.0.0.1:${source.device}`,
-      );
-    } else if (source.format === "dshow")
-      audio.push("-f", "dshow", "-i", `audio=${source.device}`);
-    else if (source.format === "avfoundation")
-      audio.push("-f", "avfoundation", "-i", `:${source.device}`);
-    else audio.push("-f", source.format, "-i", source.device);
   }
   const hasAudio = sources.length > 0;
   // The camera is the last input, so the screen and microphone keep indexes

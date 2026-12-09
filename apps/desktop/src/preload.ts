@@ -84,6 +84,11 @@ import {
   assertPlaybackView,
 } from "../../../packages/domain/src/playback-view.ts";
 import {
+  assertRecordingCheckView,
+  assertRecordingLevelsRequest,
+  assertRecordingLevelsView,
+} from "../../../packages/domain/src/recording-check.ts";
+import {
   assertCameraPreviewRequest,
   assertCameraPreviewView,
   assertRecordingDevices,
@@ -494,6 +499,14 @@ const bridge: DesktopBridge = {
       request,
       assertCameraPreviewView,
     );
+  },
+  checkRecording: (request) => {
+    assertRecordingStartRequest(request);
+    return invoke(channels.recordingCheck, request, assertRecordingCheckView);
+  },
+  getRecordingLevels: (request) => {
+    assertRecordingLevelsRequest(request);
+    return invoke(channels.recordingLevels, request, assertRecordingLevelsView);
   },
   getRecording: () =>
     invoke(channels.recordingGet, undefined, assertRecordingView),

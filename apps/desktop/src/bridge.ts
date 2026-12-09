@@ -56,6 +56,11 @@ import type {
   ShortProjectRequest,
 } from "../../../packages/domain/src/short-clips-view.ts";
 import type {
+  RecordingCheckView,
+  RecordingLevelsRequest,
+  RecordingLevelsView,
+} from "../../../packages/domain/src/recording-check.ts";
+import type {
   PlaybackProjectRequest,
   PlaybackView,
 } from "../../../packages/domain/src/playback-view.ts";
@@ -278,6 +283,12 @@ export interface DesktopBridge {
   getCameraPreview(
     request: CameraPreviewRequest,
   ): Promise<Reply<CameraPreviewView>>;
+  checkRecording(
+    request: RecordingStartRequest,
+  ): Promise<Reply<RecordingCheckView>>;
+  getRecordingLevels(
+    request: RecordingLevelsRequest,
+  ): Promise<Reply<RecordingLevelsView>>;
   getRecording(): Promise<Reply<RecordingView>>;
   startRecording(request: RecordingStartRequest): Promise<Reply<RecordingView>>;
   pickRecordingRegion(
@@ -413,6 +424,8 @@ export const channels = Object.freeze({
   captionsSet: "captions:set",
   recordingDevices: "recording:devices",
   recordingCameraPreview: "recording:camera-preview",
+  recordingCheck: "recording:check",
+  recordingLevels: "recording:levels",
   recordingGet: "recording:get",
   recordingStart: "recording:start",
   recordingPickRegion: "recording:pick-region",

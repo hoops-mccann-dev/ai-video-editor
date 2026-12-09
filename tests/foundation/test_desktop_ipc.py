@@ -377,6 +377,39 @@ class DesktopIpcContractTests(unittest.TestCase):
             self.invalid({'channel': 'recording:camera-preview', 'payload': wrong, 'response': {'ok': True, 'value': live}})
         self.invalid({'channel': 'recording:camera-preview', 'payload': request, 'response': {'ok': True, 'value': dict(live, status='playing')}})
 
+    def test_recording_check_channel(self):
+        request = {'schema_version': '1.0', 'display_id': 'display-1', 'microphone_id': 'pulse-1'}
+        ok = {'status': 'ok', 'free_bytes': 500000000000, 'bytes_per_minute': 1900000000, 'minutes': 120, 'problems': []}
+        warn = {'status': 'warn', 'free_bytes': 90000000000, 'bytes_per_minute': 1900000000, 'minutes': 22,
+                'problems': [{'severity': 'warn', 'source': 'disk', 'message': 'About 22 minutes of recording fit on this drive. Free some space for a longer recording.'}]}
+        unknown = {'status': 'warn', 'free_bytes': None, 'bytes_per_minute': 1900000000, 'minutes': None,
+                   'problems': [{'severity': 'warn', 'source': 'disk', 'message': 'The free space on this drive could not be checked.'}]}
+        for value in [ok, warn, unknown]:
+            self.valid({'channel': 'recording:check', 'payload': request, 'response': {'ok': True, 'value': value}})
+        self.valid({'channel': 'recording:check', 'payload': dict(request, camera_id='dshow-video-1', desktop_audio=True), 'response': {'ok': False, 'message': 'x'}})
+        for wrong in [dict(request, display_id='../x'), dict(request, extra=1), {'schema_version': '1.0'}]:
+            self.invalid({'channel': 'recording:check', 'payload': wrong, 'response': {'ok': True, 'value': ok}})
+        for wrong in [dict(ok, status='fine'), dict(ok, minutes=-1), dict(ok, path='C:/x'),
+                      dict(warn, problems=[dict(warn['problems'][0], source='network')]),
+                      dict(warn, problems=[dict(warn['problems'][0], message='')]),
+                      dict(warn, problems=[dict(warn['problems'][0], severity='error')])]:
+            self.invalid({'channel': 'recording:check', 'payload': request, 'response': {'ok': True, 'value': wrong}})
+
+    def test_recording_levels_channel(self):
+        request = {'schema_version': '1.0', 'microphone_id': 'pulse-1', 'desktop_audio': True}
+        live = {'status': 'live', 'peak_db': -18.06, 'rms_db': -21.07, 'clipping': False}
+        view = {'microphone': live, 'desktop_audio': dict(live, peak_db=0.0, clipping=True), 'message': None}
+        self.valid({'channel': 'recording:levels', 'payload': request, 'response': {'ok': True, 'value': view}})
+        self.valid({'channel': 'recording:levels', 'payload': dict(request, microphone_id=None, desktop_audio=False),
+                    'response': {'ok': True, 'value': {'microphone': None, 'desktop_audio': None, 'message': None}}})
+        starting = {'status': 'starting', 'peak_db': None, 'rms_db': None, 'clipping': False}
+        self.valid({'channel': 'recording:levels', 'payload': request, 'response': {'ok': True, 'value': dict(view, microphone=starting, message='The microphone could not be opened.')}})
+        for wrong in [dict(request, microphone_id='../x'), dict(request, desktop_audio='yes'), dict(request, extra=1), {'schema_version': '1.0'}]:
+            self.invalid({'channel': 'recording:levels', 'payload': wrong, 'response': {'ok': True, 'value': view}})
+        for wrong in [dict(view, microphone=dict(live, peak_db=-200)), dict(view, microphone=dict(live, status='playing')),
+                      dict(view, microphone=dict(live, clipping='no')), dict(view, microphone=dict(live, device='Mic'))]:
+            self.invalid({'channel': 'recording:levels', 'payload': request, 'response': {'ok': True, 'value': wrong}})
+
     def project_view(self):
         return {
             'id': '11111111-1111-4111-8111-111111111111', 'name': 'Synthetic project',

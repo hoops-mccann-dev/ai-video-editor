@@ -245,6 +245,7 @@ import {
   assertPlaybackProjectRequest,
   assertPlaybackView,
 } from "../../../packages/domain/src/playback-view.ts";
+import { assertRecordingLevelsRequest } from "../../../packages/domain/src/recording-check.ts";
 import {
   assertRecordingStartRequest,
   assertRecordingRegionRequest,
@@ -370,6 +371,8 @@ app.on("before-quit", (event) => {
       Promise.resolve().then(() => transcription?.close()),
       Promise.resolve().then(() => exports?.close()),
       Promise.resolve().then(() => recorder?.cancel()),
+      // The dialog's camera picture and level meters never outlive the app.
+      Promise.resolve().then(() => recorder?.close()),
       Promise.resolve().then(() => playbackProxies?.close()),
       Promise.resolve().then(() => shortClips?.close()),
     ]).then(() => {
@@ -1312,6 +1315,14 @@ async function start(): Promise<void> {
   register(channels.recordingCameraPreview, async (request) => {
     assertCameraPreviewRequest(request);
     return recorder!.cameraPreview(request.camera_id);
+  });
+  register(channels.recordingCheck, async (request) => {
+    assertRecordingStartRequest(request);
+    return recorder!.check(request);
+  });
+  register(channels.recordingLevels, async (request) => {
+    assertRecordingLevelsRequest(request);
+    return recorder!.levels(request);
   });
   register(channels.recordingGet, async (request) => {
     assertEmptyRequest(request);

@@ -1,8 +1,10 @@
 import { execFile, spawn, type ChildProcess } from "node:child_process";
 import { randomUUID } from "node:crypto";
-import { mkdir, readFile, readdir, rm } from "node:fs/promises";
-import { join } from "node:path";
+import { mkdir, readFile, readdir, rm, statfs } from "node:fs/promises";
+import { dirname, join } from "node:path";
+import { AudioMeterSource } from "./audio-meter.ts";
 import {
+  cameraCapture,
   cameraPreviewArguments,
   captureSize,
   chooseCameraMode,
@@ -43,6 +45,17 @@ import {
   type RecordingStartRequest,
   type RecordingView,
 } from "../../../packages/domain/src/recording-view.ts";
+import {
+  assertRecordingCheckView,
+  assertRecordingLevelsView,
+  checkRecording,
+  recordingCheckMessages,
+  type RecordingCheckFacts,
+  type RecordingCheckView,
+  type RecordingLevel,
+  type RecordingLevelsRequest,
+  type RecordingLevelsView,
+} from "../../../packages/domain/src/recording-check.ts";
 
 export class RecordingError extends Error {}
 
@@ -97,6 +110,11 @@ export interface RecorderOptions {
   /** Overridable for tests; lists capture microphones. */
   listOutput?(executable: string, args: string[]): Promise<string>;
   /**
+   * Overridable for tests: free bytes on the drive that holds `directory`
+   * (default: the file system's own answer, see `freeSpace`).
+   */
+  freeBytes?(directory: string): Promise<number | null>;
+  /**
    * Lets the user drag out an area of a display. Resolves to the area as
    * fractions of the display (0..1), or null when cancelled.
    */
@@ -114,6 +132,27 @@ function output(executable: string, args: string[]): Promise<string> {
       (_error, stdout, stderr) => resolve(`${stdout}\n${stderr}`),
     );
   });
+}
+
+/**
+ * Free bytes on the drive that holds `directory`, answered for its nearest
+ * existing folder (a recordings folder not yet made lives on the same drive
+ * as its parent). Null when the system will not say.
+ */
+export async function freeSpace(directory: string): Promise<number | null> {
+  let folder = directory;
+  for (let depth = 0; depth < 16; depth += 1) {
+    try {
+      const stats = await statfs(folder);
+      const free = Number(stats.bavail) * Number(stats.bsize);
+      return Number.isFinite(free) && free >= 0 ? Math.floor(free) : null;
+    } catch {
+      const parent = dirname(folder);
+      if (parent === folder) return null;
+      folder = parent;
+    }
+  }
+  return null;
 }
 
 /** "Recording 2026-10-07 14.32" in local time; valid on every platform. */
@@ -157,6 +196,12 @@ export class DesktopRecorder {
     frame: Buffer | null;
     status: "starting" | "live" | "failed";
     stopping: boolean;
+    idle: ReturnType<typeof setTimeout> | null;
+  } | null = null;
+  /** The sound level meters in the recording dialog, while it is open. */
+  private meter: {
+    microphone: { id: string; source: AudioMeterSource } | null;
+    computer: AudioMeterSource | null;
     idle: ReturnType<typeof setTimeout> | null;
   } | null = null;
 
@@ -543,10 +588,213 @@ export class DesktopRecorder {
     });
   }
 
+  /**
+   * The live sound levels of the chosen microphone and, when asked for, the
+   * computer's own sound, for the recording dialog. Asking keeps the meters
+   * running and returns the loudest peak and the mean level since the last
+   * ask; asking for neither stops them. They stop by themselves a few
+   * seconds after the last ask, when a take starts and when the app quits.
+   */
+  async levels(
+    request: Pick<RecordingLevelsRequest, "microphone_id" | "desktop_audio">,
+  ): Promise<RecordingLevelsView> {
+    const off: RecordingLevelsView = {
+      microphone: null,
+      desktop_audio: null,
+      message: null,
+    };
+    if (
+      (request.microphone_id === null && !request.desktop_audio) ||
+      this.busy()
+    ) {
+      await this.stopMeter();
+      return off;
+    }
+    const meter = (this.meter ??= {
+      microphone: null,
+      computer: null,
+      idle: null,
+    });
+    const retired: AudioMeterSource[] = [];
+    // Microphone: a different choice replaces the running meter.
+    const microphone =
+      request.microphone_id === null
+        ? null
+        : (this.microphones.get(request.microphone_id) ?? null);
+    if (meter.microphone && meter.microphone.id !== microphone?.id) {
+      retired.push(meter.microphone.source);
+      meter.microphone = null;
+    }
+    if (microphone && !meter.microphone)
+      meter.microphone = {
+        id: microphone.id,
+        source: new AudioMeterSource({
+          ffmpeg: this.ffmpeg,
+          input: microphone,
+        }),
+      };
+    // Computer sound: only where this computer can record it.
+    if (
+      meter.computer &&
+      (!request.desktop_audio || this.desktopAudio === null)
+    ) {
+      retired.push(meter.computer);
+      meter.computer = null;
+    }
+    if (request.desktop_audio && this.desktopAudio && !meter.computer)
+      meter.computer = new AudioMeterSource({
+        ffmpeg: this.ffmpeg,
+        input: this.desktopAudio,
+        ...(this.options.loopback ? { loopback: this.options.loopback } : {}),
+      });
+    if (meter.idle) clearTimeout(meter.idle);
+    meter.idle = setTimeout(() => void this.stopMeter(), 4000);
+    // The devices are released before the answer, so a new choice never
+    // meets a device the old meter still holds.
+    await Promise.all(retired.map((source) => source.stop()));
+
+    const level = (source: AudioMeterSource | null): RecordingLevel => {
+      if (!source)
+        return {
+          status: "failed",
+          peak_db: null,
+          rms_db: null,
+          clipping: false,
+        };
+      const reading = source.take();
+      const round = (value: number) => Math.round(value * 100) / 100;
+      return {
+        status: source.status,
+        peak_db: reading ? round(reading.peakDb) : null,
+        rms_db: reading ? round(reading.rmsDb) : null,
+        clipping: reading?.clipping ?? false,
+      };
+    };
+    const view: RecordingLevelsView = {
+      microphone:
+        request.microphone_id === null
+          ? null
+          : level(meter.microphone?.source ?? null),
+      desktop_audio: request.desktop_audio ? level(meter.computer) : null,
+      message: null,
+    };
+    if (view.microphone?.status === "failed")
+      view.message = microphone
+        ? recordingIssues.microphone
+        : recordingIssues.device;
+    else if (view.desktop_audio?.status === "failed")
+      view.message = this.desktopAudio
+        ? recordingIssues.desktopAudio
+        : recordingCheckMessages.computerSound;
+    assertRecordingLevelsView(view);
+    return view;
+  }
+
+  /** Whether any level meter's FFmpeg process is running. */
+  meterActive(): boolean {
+    const meter = this.meter;
+    return (
+      meter !== null &&
+      (meter.microphone?.source.running === true ||
+        meter.computer?.running === true)
+    );
+  }
+
+  /** Stops the dialog's level meters and waits until the devices are free. */
+  private async stopMeter(): Promise<void> {
+    const meter = this.meter;
+    if (!meter) return;
+    this.meter = null;
+    if (meter.idle) clearTimeout(meter.idle);
+    await Promise.all([
+      meter.microphone?.source.stop(),
+      meter.computer?.stop(),
+    ]);
+  }
+
+  /**
+   * Stops everything the dialog started (camera picture and level meters).
+   * Called when the app quits, so no capture process outlives it.
+   */
+  async close(): Promise<void> {
+    await Promise.all([this.stopPreview(), this.stopMeter()]);
+  }
+
+  /**
+   * The recording check: answers, before Record is pressed, whether the
+   * chosen screen, microphone, computer sound and camera are still there,
+   * what a minute of this take costs on disk and how many minutes the
+   * recordings drive can hold. Block means Record should not be offered.
+   */
+  async check(request: RecordingStartRequest): Promise<RecordingCheckView> {
+    const whole = this.displays.get(request.display_id);
+    const region = request.region;
+    const area =
+      whole &&
+      region &&
+      region.x + region.width <= whole.width &&
+      region.y + region.height <= whole.height
+        ? region
+        : whole && !region
+          ? whole
+          : null;
+    const camera =
+      request.camera_id === undefined || request.camera_id === null
+        ? null
+        : (this.cameras.get(request.camera_id) ?? null);
+    // A camera that reports no picture size is asked for its own default,
+    // which may be large: plan for 1080p.
+    const picture = camera
+      ? camera.mode === undefined
+        ? cameraCapture
+        : (camera.mode ?? { width: 1920, height: 1080 })
+      : null;
+    const facts: RecordingCheckFacts = {
+      unavailable: this.unavailable(),
+      busy: this.busy(),
+      screen: area
+        ? captureSize({
+            id: "area",
+            label: "area",
+            x: 0,
+            y: 0,
+            width: area.width,
+            height: area.height,
+          })
+        : null,
+      frameRate: 30,
+      microphone:
+        request.microphone_id === null
+          ? "none"
+          : this.microphones.has(request.microphone_id)
+            ? "present"
+            : "missing",
+      computerSound:
+        request.desktop_audio !== true
+          ? "off"
+          : this.desktopAudio
+            ? "present"
+            : "missing",
+      camera:
+        request.camera_id === undefined || request.camera_id === null
+          ? { state: "none" }
+          : picture
+            ? { state: "present", width: picture.width, height: picture.height }
+            : { state: "missing" },
+      freeBytes: await (this.options.freeBytes ?? freeSpace)(
+        this.options.root,
+      ).catch(() => null),
+    };
+    const view = checkRecording(facts);
+    assertRecordingCheckView(view);
+    return view;
+  }
+
   async start(request: RecordingStartRequest): Promise<RecordingView> {
     if (this.busy()) throw new RecordingError(recordingIssues.busy);
-    // The camera can be open only once: the dialog's picture lets it go.
-    await this.stopPreview();
+    // The camera and microphone can be open only once: the dialog's picture
+    // and level meters let them go.
+    await Promise.all([this.stopPreview(), this.stopMeter()]);
     const message = this.unavailable();
     if (message) throw new RecordingError(message);
     const whole = this.displays.get(request.display_id);
