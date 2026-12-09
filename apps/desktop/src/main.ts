@@ -187,6 +187,7 @@ import {
 } from "./story-pass.ts";
 import { DesktopRecorder, RecordingError } from "./recording.ts";
 import { DesktopPlaybackProxies } from "./playback-proxies.ts";
+import { DesktopStemPreviews } from "./stem-previews.ts";
 import { CaptionSettingsStore } from "./caption-settings.ts";
 import { ProjectSettingsStore } from "./project-settings.ts";
 import { removeProjectSideFiles } from "./project-removal.ts";
@@ -371,6 +372,7 @@ let resolveSoundPreview:
 let servicesClosed = false;
 let recorder: DesktopRecorder | undefined;
 let playbackProxies: DesktopPlaybackProxies | undefined;
+let stemPreviews: DesktopStemPreviews | undefined;
 let shortClips: DesktopShortClips | undefined;
 let shortcutService: ShortcutService | undefined;
 app.on("will-quit", () => {
@@ -402,6 +404,7 @@ app.on("before-quit", (event) => {
       // The dialog's camera picture and level meters never outlive the app.
       Promise.resolve().then(() => recorder?.close()),
       Promise.resolve().then(() => playbackProxies?.close()),
+      Promise.resolve().then(() => stemPreviews?.close()),
       Promise.resolve().then(() => shortClips?.close()),
     ]).then(() => {
       servicesClosed = true;
@@ -691,7 +694,8 @@ async function start(): Promise<void> {
       });
     }
     const media =
-      /^\/media\/([A-Za-z0-9][A-Za-z0-9._-]{1,127})\/([A-Za-z0-9][A-Za-z0-9._-]{1,127})$/u.exec(
+      // The optional last segment only makes the player load the file again.
+      /^\/media\/([A-Za-z0-9][A-Za-z0-9._-]{1,127})\/([A-Za-z0-9][A-Za-z0-9._-]{1,127})(?:\/[a-z0-9]{1,16})?$/u.exec(
         url.pathname,
       );
     if (media && url.host === "app" && !url.search && request.method === "GET")
@@ -1688,6 +1692,13 @@ async function start(): Promise<void> {
     ffmpeg: mediaExecutables.ffmpeg,
     root: path.join(userData, "playback-proxies"),
   });
+  // Recordings with separate microphone and computer sound files play their
+  // mixed preview copy (docs/15); the export mixes the files itself.
+  stemPreviews = new DesktopStemPreviews({
+    ffmpeg: mediaExecutables.ffmpeg,
+    root: path.join(userData, "stem-previews"),
+    stems: (sourceId) => stemFiles(sourceId),
+  });
   const playbackSources = async (projectId: string) => {
     const { project } = await drafts.snapshotWithProject(projectId);
     const sources =
@@ -1805,7 +1816,7 @@ async function start(): Promise<void> {
           ? "video/x-matroska"
           : "application/octet-stream";
     // Sources Chromium cannot decode are served through their playback copy.
-    return playbackProxies!.resolve(
+    const resolved = await playbackProxies!.resolve(
       {
         sha256: sources[index]!.sha256,
         path: sources[index]!.managed_path,
@@ -1813,6 +1824,11 @@ async function start(): Promise<void> {
       },
       mime,
     );
+    if (!resolved) return null;
+    // A recording with separate sound files plays them mixed at the
+    // project's computer sound level; anything else plays as it is.
+    const level = (await effectiveAudio(projectId)).computerSoundDb ?? 0;
+    return stemPreviews!.resolve(sourceId, resolved, level);
   };
   const activeExportProject = (projectId: string) => {
     if (activeProjectId !== projectId)

@@ -72,8 +72,11 @@ export function setupPlayback(host: PlaybackHost): Playback {
   let watchdog: ReturnType<typeof setInterval> | undefined;
   let advancing = false;
 
+  // Each run loads its files afresh: the preview's audio can change between
+  // runs (the computer sound level of a recording with separate sounds).
+  let stamp = "0";
   const url = (sourceId: string) =>
-    new URL(`media/${projectId}/${sourceId}`, location.href).href;
+    new URL(`media/${projectId}/${sourceId}/${stamp}`, location.href).href;
 
   /** Resolves on `event`, rejects on a media error. */
   function when(video: HTMLVideoElement, event: string): Promise<void> {
@@ -242,6 +245,7 @@ export function setupPlayback(host: PlaybackHost): Playback {
       (a, b) => a.timelineStartUs - b.timelineStartUs,
     );
     projectId = project.id;
+    stamp = Date.now().toString(36);
     frameUs =
       (1_000_000 * project.timeline.frameRate.denominator) /
       project.timeline.frameRate.numerator;

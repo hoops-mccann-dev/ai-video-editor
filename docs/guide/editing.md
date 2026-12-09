@@ -7,7 +7,7 @@ All edits go into one draft. Your original footage is never changed, and every e
 - **Transcribe locally** creates a word-timed transcript on your computer.
 - **Magic Edit** proposes a first cut from the transcript and the audio: long pauses, filler words and repeated takes. Choose **Natural**, **Balanced** or **Tight** pacing. Long pauses are shortened and fillers removed as one step you can undo, then Claude makes the story edit.
 - **Captions**: turn captions on, then choose a style (Plain, Highlight words or Minimal), a size, and top or bottom placement. Captions follow every cut. They are shown in the preview and exported as an .srt file, or burned into the video if you choose **Burn into export**.
-- **Audio**: **Even out volume** normalises loudness to −16 LUFS; **Reduce background noise** removes steady noise. Both apply to exports; the source is unchanged. If you recorded your microphone and the computer sound together, **Computer sound** also appears: the game or app sound is lowered automatically while you speak, and the slider sets how loud it is against your voice. The preview still plays the original mix; the export uses the separate sounds.
+- **Audio**: **Even out volume** normalises loudness to −16 LUFS; **Reduce background noise** removes steady noise. Both apply to exports; the source is unchanged. If you recorded your microphone and the computer sound together, **Computer sound** also appears: the game or app sound is lowered automatically while you speak, and the slider sets how loud it is against your voice. The preview plays the same mix at your level from the next Play; noise reduction and volume evening are heard in the export.
 
 ## Edit
 
