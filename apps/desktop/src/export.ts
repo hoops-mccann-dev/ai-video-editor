@@ -61,6 +61,10 @@ import {
   type SoundInterval,
 } from "../../../packages/domain/src/sounds.ts";
 import type { SoundMixLayer } from "../../../packages/media-engine/src/sound-mix.ts";
+import type {
+  StemMixRequest,
+  StemSource,
+} from "../../../packages/media-engine/src/stem-mix.ts";
 import { probePresentationTiming } from "../../../packages/media-engine/src/presentation-timing.ts";
 import {
   exportDraft,
@@ -152,6 +156,12 @@ export interface DesktopExportOptions {
     sha256: string,
   ) => Promise<string>;
   /**
+   * The separate microphone and computer sound files of a recording of the
+   * project (verified against what was recorded), or null when it has none or
+   * a file changed; then the recording's own mixed audio is used.
+   */
+  stems?: (projectId: string, sourceId: string) => Promise<StemSource | null>;
+  /**
    * Renders motion graphics into a lossless track (Electron offscreen
    * rendering in the app). Without it, drafts with graphics cannot export.
    */
@@ -184,6 +194,8 @@ interface Job {
   camera: { sourceId: string; source: CameraSource } | null;
   /** Music and effects with their verified files, ready to mix. */
   sounds: SoundMixLayer[];
+  /** The recordings' separate sound files and the computer sound level. */
+  stems: StemMixRequest | null;
   /** A loudness chosen for this export, overriding the project's setting. */
   loudnessLufs: -16 | -14 | null;
   /** The video followed by the clips of a queued export. */
@@ -633,6 +645,22 @@ export class DesktopExports {
       );
       return this.get(projectId);
     }
+    // Recordings with separate microphone and computer sound files mix them
+    // (voice on top, computer sound lowered under it); the files are checked
+    // before anything is rendered, and a changed file means the recording's
+    // own mixed audio is used instead.
+    let stems: StemMixRequest | null = null;
+    if (plan.format.audio && this.options.stems) {
+      const found: Record<string, StemSource> = {};
+      for (const sourceId of new Set(plan.clips.map((c) => c.sourceId))) {
+        const files = await this.options
+          .stems(projectId, sourceId)
+          .catch(() => null);
+        if (files) found[sourceId] = files;
+      }
+      if (Object.keys(found).length)
+        stems = { sources: found, computerSoundDb: audio.computerSoundDb ?? 0 };
+    }
     const controller = new AbortController();
     const job: Job = {
       audio,
@@ -642,6 +670,7 @@ export class DesktopExports {
       layouts,
       camera,
       sounds: soundLayers,
+      stems,
       projectId,
       profile,
       controller,
@@ -750,6 +779,7 @@ export class DesktopExports {
         },
         joinFadeMs: 8,
         ...(job.sounds.length ? { sounds: { layers: job.sounds } } : {}),
+        ...(job.stems ? { stems: job.stems } : {}),
         ...composition(job, plan.format.video, graphics),
         onProgress: (progress) =>
           this.report(

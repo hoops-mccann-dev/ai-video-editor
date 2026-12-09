@@ -363,6 +363,31 @@
                             ><input id="audio-denoise" type="checkbox" />Reduce
                             background noise</label
                           >
+                          <div
+                            id="audio-computer"
+                            class="audio-computer"
+                            hidden
+                          >
+                            <label for="audio-computer-level"
+                              >Computer sound</label
+                            >
+                            <input
+                              id="audio-computer-level"
+                              type="range"
+                              min="-30"
+                              max="6"
+                              step="1"
+                              value="0"
+                              aria-describedby="audio-computer-note"
+                            />
+                            <span
+                              id="audio-computer-value"
+                              class="muted"
+                            ></span>
+                            <span id="audio-computer-note" class="muted"
+                              >Lowered while you speak.</span
+                            >
+                          </div>
                         </div>
                         <p id="audio-note" class="muted">
                           Applied when exporting. Your recording is not changed.

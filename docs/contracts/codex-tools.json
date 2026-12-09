@@ -424,7 +424,7 @@
     {
       "name": "audio.configure",
       "mode": "mutation",
-      "description": "Set the draft's export audio treatment (loudness normalisation, noise reduction) with shared undo; sources are unchanged.",
+      "description": "Set the draft's export audio treatment (loudness normalisation, noise reduction and, for recordings with separate sound files, the computer sound level) with shared undo; sources are unchanged.",
       "undoable": true,
       "user_confirmation": "none",
       "allowed_scope": "active_draft",

@@ -438,7 +438,7 @@ export const codexVideoEditMcpTools = [
   {
     name: codexVideoEditToolNames[15],
     description:
-      "Set the draft's export audio treatment (the same as the Magic Edit audio card) as one undoable transaction: normalize evens loudness to -16 LUFS; denoise reduces steady background noise. Sources are never changed. Pass both fields.",
+      "Set the draft's export audio treatment (the same as the Magic Edit audio card) as one undoable transaction: normalize evens loudness to -16 LUFS; denoise reduces steady background noise. Sources are never changed. Pass normalize and denoise. computer_sound_db (whole dB, -30 to 6, 0 as recorded) sets the computer sound (game or app sound) against the voice when the recording has separate sound files; it is lowered further under speech on its own, and the field matters only for such recordings. Leave computer_sound_db out to keep its current value.",
     inputSchema: {
       type: "object",
       additionalProperties: false,
@@ -453,6 +453,7 @@ export const codexVideoEditMcpTools = [
         pass_group_id: id,
         normalize: { type: "boolean" },
         denoise: { type: "boolean" },
+        computer_sound_db: { type: "integer", minimum: -30, maximum: 6 },
       },
     },
     annotations: {

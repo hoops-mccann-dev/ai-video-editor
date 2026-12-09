@@ -54,24 +54,23 @@ export const duckStepMs = 5;
 
 const seconds = (us: number) => (us / 1_000_000).toFixed(6);
 
-/** Which 5 ms steps of the audio hold speech (above the threshold). */
-export async function speechSteps(
+/** The level of each step of the audio: mean power in dBFS (-200 for silence). */
+export async function stepLevelsDb(
   audioPath: string,
   audio: WorkingAudioFormat,
   stepFrames: number,
-): Promise<Uint8Array> {
+): Promise<Float32Array> {
   const bytes = sampleBytes[audio.raw];
   const frameBytes = bytes * audio.channels;
   const total = Math.floor((await stat(audioPath)).size / frameBytes);
-  const steps = new Uint8Array(Math.ceil(total / stepFrames));
+  const levels = new Float32Array(Math.ceil(total / stepFrames));
   let step = 0;
   let framesInStep = 0;
   let sum = 0;
   let pending = Buffer.alloc(0);
   const flush = () => {
     const mean = sum / (framesInStep * audio.channels);
-    const db = mean > 0 ? 10 * Math.log10(mean) : -200;
-    steps[step++] = db > speechThresholdDb ? 1 : 0;
+    levels[step++] = mean > 0 ? 10 * Math.log10(mean) : -200;
     framesInStep = 0;
     sum = 0;
   };
@@ -102,7 +101,17 @@ export async function speechSteps(
     pending = Buffer.from(data.subarray(whole));
   }
   if (framesInStep > 0) flush();
-  return steps;
+  return levels;
+}
+
+/** Which 5 ms steps of the audio hold speech (above the threshold). */
+export async function speechSteps(
+  audioPath: string,
+  audio: WorkingAudioFormat,
+  stepFrames: number,
+): Promise<Uint8Array> {
+  const levels = await stepLevelsDb(audioPath, audio, stepFrames);
+  return Uint8Array.from(levels, (db) => (db > speechThresholdDb ? 1 : 0));
 }
 
 /**
@@ -130,7 +139,7 @@ export function duckGain(duckDb: number, e: number): number {
 }
 
 /** A file writer that waits for the disk and reports its first failure. */
-function openWriter(path: string) {
+export function openWriter(path: string) {
   const stream = createWriteStream(path, { mode: 0o600 });
   let failure: Error | null = null;
   stream.on("error", (error) => {
@@ -154,7 +163,7 @@ function openWriter(path: string) {
  * ducked by `duckDb` should have at that time (the envelope, interpolated
  * between its 5 ms steps).
  */
-async function writeControlTrack(
+export async function writeControlTrack(
   path: string,
   envelope: Float32Array,
   stepFrames: number,
@@ -185,7 +194,7 @@ async function writeControlTrack(
 }
 
 /** Zeroes the low byte of each 32-bit sample: the 24 bits a 24-bit master keeps. */
-async function keep24Bits(path: string): Promise<void> {
+export async function keep24Bits(path: string): Promise<void> {
   const temporary = `${path}.24`;
   const output = openWriter(temporary);
   let offset = 0;
@@ -208,6 +217,12 @@ export async function mixSoundLayers(options: {
   audio: WorkingAudioFormat;
   /** The assembled audio, replaced by the mix. */
   audioPath: string;
+  /**
+   * Audio holding only the voice, when the assembled audio also holds other
+   * sound (the computer sound of a recording with separate sound files):
+   * layers duck from it instead. Same format and length as `audioPath`.
+   */
+  speechPath?: string;
   staging: string;
   sampleCount: number;
   layers: readonly SoundMixLayer[];
@@ -279,7 +294,11 @@ export async function mixSoundLayers(options: {
         Math.round((audio.sampleRate * duckStepMs) / 1000),
       );
       const envelope = duckingEnvelope(
-        await speechSteps(options.audioPath, audio, stepFrames),
+        await speechSteps(
+          options.speechPath ?? options.audioPath,
+          audio,
+          stepFrames,
+        ),
       );
       for (const [index, depth] of depths.entries()) {
         const control = join(options.staging, `duck-${index}.raw`);

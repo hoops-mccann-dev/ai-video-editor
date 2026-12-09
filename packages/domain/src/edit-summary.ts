@@ -194,7 +194,11 @@ export function planEditSummary(
   };
   let aiCaptions = false;
   let aiAudio = false;
-  let audioBefore: { normalize: boolean; denoise: boolean } | null = null;
+  let audioBefore: {
+    normalize: boolean;
+    denoise: boolean;
+    computerSoundDb?: number;
+  } | null = null;
   let aiSpeed = false;
   const removed: Coverage = new Map();
   const addRemoved = (sourceId: string, intervals: Interval[]) => {
@@ -387,7 +391,10 @@ export function planEditSummary(
   if (
     aiAudio &&
     timeline.audio &&
-    (timeline.audio.normalize || timeline.audio.denoise)
+    (timeline.audio.normalize ||
+      timeline.audio.denoise ||
+      (timeline.audio.computerSoundDb ?? 0) !==
+        (audioBefore?.computerSoundDb ?? 0))
   ) {
     const previous = audioBefore ?? { normalize: false, denoise: false };
     push("sound", 1, [
@@ -397,6 +404,9 @@ export function planEditSummary(
           audio: {
             normalize: previous.normalize,
             denoise: previous.denoise,
+            ...(previous.computerSoundDb !== undefined
+              ? { computerSoundDb: previous.computerSoundDb }
+              : {}),
           },
         },
         reason: "Put the sound back.",

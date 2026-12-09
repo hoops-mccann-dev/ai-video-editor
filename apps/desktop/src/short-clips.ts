@@ -42,6 +42,10 @@ import {
   type ShortLibraryItem,
 } from "../../../packages/domain/src/short-clips-view.ts";
 import { exportDraft } from "../../../packages/media-engine/src/render.ts";
+import type {
+  StemMixRequest,
+  StemSource,
+} from "../../../packages/media-engine/src/stem-mix.ts";
 import { EngineError } from "../../../packages/media-engine/src/engine-client.ts";
 import {
   engineLimit,
@@ -93,6 +97,8 @@ export interface ShortClipsOptions {
   engine?: string | null;
   /** Makes sure the pinned face model is present; its path, or null. */
   faceModel?: (signal: AbortSignal) => Promise<string | null>;
+  /** A recording's separate sound files, or null (see export). */
+  stems?: (projectId: string, sourceId: string) => Promise<StemSource | null>;
   /** Renders motion graphics into a lossless track (see export). */
   renderGraphics?: (
     request: GraphicsRenderRequest,
@@ -453,6 +459,22 @@ export class DesktopShortClips {
       : null;
     const drawn = title ? [...graphics, title] : graphics;
     const audioCleanup = await this.options.audioSettings(projectId);
+    // Recordings with separate sound files mix them here too.
+    let stems: StemMixRequest | null = null;
+    if (plan.format.audio && this.options.stems) {
+      const found: Record<string, StemSource> = {};
+      for (const sourceId of new Set(plan.clips.map((c) => c.sourceId))) {
+        const files = await this.options
+          .stems(projectId, sourceId)
+          .catch(() => null);
+        if (files) found[sourceId] = files;
+      }
+      if (Object.keys(found).length)
+        stems = {
+          sources: found,
+          computerSoundDb: audioCleanup.computerSoundDb ?? 0,
+        };
+    }
     let scratch: string | null = null;
     try {
       // Graphics are drawn at the recording's size, before reframing.
@@ -487,6 +509,7 @@ export class DesktopShortClips {
         this.options.engine &&
         !engineLimit({
           audioCleanup: audioCleanup.normalize || audioCleanup.denoise,
+          separateSounds: stems !== null,
         })
       ) {
         try {
@@ -535,6 +558,7 @@ export class DesktopShortClips {
           replace: true,
           signal,
           audioCleanup,
+          ...(stems ? { stems } : {}),
           compose: {
             // Zooms apply to the full frame first, then graphics are drawn,
             // then the frame is reframed.

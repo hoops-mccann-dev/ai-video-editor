@@ -1881,6 +1881,60 @@ test("captions.configure and audio.configure set undoable draft choices", async 
   );
 });
 
+test("audio.configure sets the computer sound level and keeps it unless told otherwise", async () => {
+  const { active, drafts } = await fixture();
+  const projectId = active.project.project_id;
+  const claude = new CodexVideoEditToolService(projectId, drafts, "claude");
+  const call = async (id: string, fields: Record<string, unknown>) =>
+    (await claude.invoke("audio.configure", {
+      ...head(await drafts.snapshot(projectId), id),
+      pass_group_id: `assistant-${id}`,
+      normalize: false,
+      denoise: false,
+      ...fields,
+    })) as ToolCommit & { status?: string; draft: { audio: unknown } };
+  // Whole decibels between -30 and 6 only.
+  for (const bad of [-31, 7, 1.5, "6", null, true])
+    await assert.rejects(
+      call("audio-bad", { computer_sound_db: bad }),
+      expectCode("invalid_request"),
+    );
+  const quieter = await call("audio-level-001", { computer_sound_db: -8 });
+  assert.deepEqual(quieter.draft.audio, {
+    normalize: false,
+    denoise: false,
+    computerSoundDb: -8,
+  });
+  // Leaving the level out keeps it while the other choices change.
+  const kept = await call("audio-level-002", { normalize: true });
+  assert.deepEqual(kept.draft.audio, {
+    normalize: true,
+    denoise: false,
+    computerSoundDb: -8,
+  });
+  // The same choices again (with or without the level) change nothing.
+  assert.equal(
+    (await call("audio-level-003", { normalize: true })).status,
+    "unchanged",
+  );
+  assert.equal(
+    (await call("audio-level-004", { normalize: true, computer_sound_db: -8 }))
+      .status,
+    "unchanged",
+  );
+  // 0 is as recorded: the level is dropped from the draft.
+  const reset = await call("audio-level-005", {
+    normalize: true,
+    computer_sound_db: 0,
+  });
+  assert.deepEqual(reset.draft.audio, { normalize: true, denoise: false });
+  assert.equal(
+    (await call("audio-level-006", { normalize: true, computer_sound_db: 0 }))
+      .status,
+    "unchanged",
+  );
+});
+
 test("media.get_frames validates times and returns the renderer's pictures", async () => {
   const { active, drafts } = await fixture();
   const projectId = active.project.project_id;

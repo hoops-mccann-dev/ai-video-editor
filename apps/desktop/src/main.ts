@@ -837,10 +837,25 @@ async function start(): Promise<void> {
     }),
   );
   const markersForTool = (ids: string[]) => recordingExtras.markersFor(ids);
+  // A recording's separate microphone and computer sound files, once their
+  // size and hash match what was recorded; null when it has none.
+  const stemFiles = async (sourceId: string) => {
+    const stems = await recordingExtras.verifiedStems(sourceId);
+    return stems
+      ? {
+          microphonePath: stems.microphonePath,
+          computerSoundPath: stems.computerSoundPath,
+        }
+      : null;
+  };
   const projectRuntime = new DesktopProjectRuntime(
     drafts,
     library,
     markersForTool,
+    async (ids) => {
+      for (const id of ids) if (await recordingExtras.hasStems(id)) return true;
+      return false;
+    },
   );
   const captionSettings = new CaptionSettingsStore(
     path.join(userData, "caption-settings"),
@@ -1176,6 +1191,7 @@ async function start(): Promise<void> {
     draftWords: draftWordsOf,
     captionSettings: effectiveCaptions,
     audioSettings: effectiveAudio,
+    stems: (_projectId, sourceId) => stemFiles(sourceId),
     defaultDirectory: (projectName) => ensureFolder(projectName, "Shorts"),
     chooseFolder: async (defaultPath) => {
       if (!window) return null;
@@ -1564,6 +1580,7 @@ async function start(): Promise<void> {
       renderGraphicsTrack(request, `${origin}/stage.html`),
     captions: draftCaptions,
     audio: effectiveAudio,
+    stems: (_projectId, sourceId) => stemFiles(sourceId),
     soundFile: async (projectId, assetId, sha256) =>
       (await soundAssets.resolve(projectId, assetId, sha256)).path,
     drafts,

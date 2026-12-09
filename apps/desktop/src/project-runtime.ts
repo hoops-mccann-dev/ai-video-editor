@@ -166,14 +166,20 @@ export class DesktopProjectRuntime {
   private readonly markers:
     ((sourceIds: string[]) => Promise<ProjectMarker[]>) | undefined;
 
+  /** Whether any of the recordings has separate sound files. */
+  private readonly separateSounds:
+    ((sourceIds: string[]) => Promise<boolean>) | undefined;
+
   constructor(
     drafts: DraftReader,
     frames: FrameReader,
     markers?: (sourceIds: string[]) => Promise<ProjectMarker[]>,
+    separateSounds?: (sourceIds: string[]) => Promise<boolean>,
   ) {
     this.drafts = drafts;
     this.frames = frames;
     this.markers = markers;
+    this.separateSounds = separateSounds;
   }
 
   async view(projectId: string): Promise<ProjectView> {
@@ -203,6 +209,12 @@ export class DesktopProjectRuntime {
           () => [],
         )
       : [];
+    // Whether the computer sound level has anything to set (docs/15).
+    const separateSounds = this.separateSounds
+      ? await this.separateSounds(
+          sources.map((source) => source.source_id),
+        ).catch(() => false)
+      : false;
     const value: ProjectView = {
       id: snapshot.project.project_id,
       name: snapshot.project.name,
@@ -216,6 +228,7 @@ export class DesktopProjectRuntime {
       transitions: draft.transitions ?? [],
       layouts: draft.layouts ?? [],
       ...(markers.length > 0 ? { markers } : {}),
+      ...(separateSounds ? { separateSounds: true as const } : {}),
       ...(snapshot.schema_version === "1.1" ? { sources: summaries } : {}),
       timeline: draft.timeline,
       clips: draft.clips!,

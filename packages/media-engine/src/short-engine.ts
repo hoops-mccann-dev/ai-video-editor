@@ -48,8 +48,13 @@ export interface ShortEngineReport {
 }
 
 /** Why the engine path cannot make this clip (the caller uses the TypeScript path). */
-export function engineLimit(options: { audioCleanup: boolean }): string | null {
-  // Two-pass loudness measurement belongs to the verified export pipeline.
+export function engineLimit(options: {
+  audioCleanup: boolean;
+  separateSounds?: boolean;
+}): string | null {
+  // Two-pass loudness measurement belongs to the verified export pipeline,
+  // and so does the mix of a recording's separate sound files.
+  if (options.separateSounds) return "separate sound files";
   return options.audioCleanup ? "audio cleanup" : null;
 }
 

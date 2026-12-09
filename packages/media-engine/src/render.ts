@@ -19,6 +19,7 @@ import {
   type YoutubeProfile,
 } from "./delivery-presets.ts";
 import { mixSoundLayers, type SoundMixLayer } from "./sound-mix.ts";
+import { mixStems, type StemMixRequest } from "./stem-mix.ts";
 import { fadeClipEdges, joinFadeFrames } from "./join-fade.ts";
 import { atempoChain } from "../../domain/src/speed.ts";
 import type { PresentationTiming } from "./presentation-timing.ts";
@@ -773,6 +774,14 @@ export interface ExportRequest {
    * cleanup (the caller has verified each file). The recording needs audio.
    */
   sounds?: { layers: readonly SoundMixLayer[] };
+  /**
+   * The separate microphone and computer sound files of the recordings the
+   * plan uses (the caller has verified each file). Clips from those
+   * recordings take their sound from the two files: the voice as recorded and
+   * the computer sound lowered under it. Other clips keep the recording's own
+   * audio. The recording needs audio.
+   */
+  stems?: StemMixRequest;
 }
 
 export interface ExportComposition {
@@ -1010,21 +1019,26 @@ export async function exportDraft(
     // seek does not reproduce identical samples for every codec.
     let canonicalAudioSha256: string | null = null;
     if (audio) {
-      const hash = createHash("sha256");
       const sampleBytes = rawSampleBytes[audio.raw] * audio.channels;
-      const decodedAudio = new Map<string, { file: string; bytes: number }>();
-      for (const clip of plan.clips) {
-        if (decodedAudio.has(clip.path)) continue;
-        const file = join(staging, `source-audio-${decodedAudio.size}.raw`);
+      type DecodedAudio = Map<string, { file: string; bytes: number }>;
+      // The voice of each source: its own audio, or its microphone file when
+      // it has separate sound files (then `decodedComputer` holds its
+      // computer sound; a source without them contributes silence there).
+      const decodedAudio: DecodedAudio = new Map();
+      const decodedComputer: DecodedAudio = new Map();
+      let decodedCount = 0;
+      const decode = async (input: string, resample: string[]) => {
+        const file = join(staging, `source-audio-${decodedCount++}.raw`);
         const child = track(
           startProcess(
             executables.ffmpeg,
             [
               ...quiet,
               "-i",
-              clip.path,
+              input,
               "-map",
               "0:a:0",
+              ...resample,
               "-c:a",
               `pcm_${audio.raw}`,
               "-f",
@@ -1036,8 +1050,36 @@ export async function exportDraft(
         );
         child.stdout?.resume();
         await exited(child);
-        decodedAudio.set(clip.path, { file, bytes: (await stat(file)).size });
+        return { file, bytes: (await stat(file)).size };
+      };
+      const stemsOf = (clip: PlannedClip) =>
+        request.stems?.sources[clip.sourceId];
+      for (const clip of plan.clips) {
+        if (decodedAudio.has(clip.path)) continue;
+        const stems = stemsOf(clip);
+        if (stems) {
+          // The files are brought to the working rate and layout; the
+          // decoder keeps their samples otherwise.
+          const resample = [
+            "-ar",
+            String(audio.sampleRate),
+            "-ac",
+            String(audio.channels),
+          ];
+          decodedAudio.set(
+            clip.path,
+            await decode(stems.microphonePath, resample),
+          );
+          decodedComputer.set(
+            clip.path,
+            await decode(stems.computerSoundPath, resample),
+          );
+        } else {
+          decodedAudio.set(clip.path, await decode(clip.path, []));
+          decodedComputer.set(clip.path, { file: "", bytes: 0 });
+        }
       }
+      const separate = plan.clips.some((clip) => stemsOf(clip) !== undefined);
       /** Copies `length` bytes of `file` from `offset`, chunk by chunk. */
       const copyRange = async (
         file: string,
@@ -1070,127 +1112,162 @@ export async function exportDraft(
           await handle.close();
         }
       };
-      const output = createWriteStream(audioPath, { mode: 0o600 });
-      try {
-        for (const [clipIndex, clip] of plan.clips.entries()) {
-          const source = decodedAudio.get(clip.path)!;
-          const offset = clip.firstSample * sampleBytes;
-          // Fade only across real cuts, never inside continuous audio.
-          const joins = (a: PlannedClip, b: PlannedClip) =>
-            !(
-              a.path === b.path &&
-              a.speed === 1 &&
-              b.speed === 1 &&
-              a.firstSample + a.sampleCount === b.firstSample
+      /** Writes the clips of `decoded` one after another to `target`. */
+      const assemble = async (
+        decoded: DecodedAudio,
+        target: string,
+      ): Promise<string> => {
+        const hash = createHash("sha256");
+        const output = createWriteStream(target, { mode: 0o600 });
+        try {
+          for (const [clipIndex, clip] of plan.clips.entries()) {
+            const source = decoded.get(clip.path)!;
+            const offset = clip.firstSample * sampleBytes;
+            // Fade only across real cuts, never inside continuous audio.
+            const joins = (a: PlannedClip, b: PlannedClip) =>
+              !(
+                a.path === b.path &&
+                a.speed === 1 &&
+                b.speed === 1 &&
+                a.firstSample + a.sampleCount === b.firstSample
+              );
+            const previous = plan.clips[clipIndex - 1];
+            const next = plan.clips[clipIndex + 1];
+            const fadeFrames = joinFadeFrames(
+              audio.sampleRate,
+              request.joinFadeMs ?? 0,
+              clip.outputSamples,
             );
-          const previous = plan.clips[clipIndex - 1];
-          const next = plan.clips[clipIndex + 1];
-          const fadeFrames = joinFadeFrames(
-            audio.sampleRate,
-            request.joinFadeMs ?? 0,
-            clip.outputSamples,
-          );
-          const fade = {
-            raw: audio.raw,
-            channels: audio.channels,
-            totalFrames: clip.outputSamples,
-            inFrames: previous && joins(previous, clip) ? fadeFrames : 0,
-            outFrames: next && joins(clip, next) ? fadeFrames : 0,
-          };
-          const faded = fade.inFrames > 0 || fade.outFrames > 0;
-          let written = 0;
-          const fadeThenWrite = async (buffer: Buffer) => {
-            if (faded) fadeClipEdges(buffer, written, fade);
-            written += buffer.length;
-            hash.update(buffer);
-            await writeChunk(output, buffer);
-          };
-          const expected = clip.sampleCount * sampleBytes;
-          const available = Math.max(
-            0,
-            Math.min(expected, source.bytes - offset),
-          );
-          // A source whose audio ends before its video contributes silence.
-          const silence = Buffer.alloc(expected - available);
-          if (clip.speed === 1) {
-            await copyRange(source.file, offset, available, fadeThenWrite);
-            if (silence.length) await fadeThenWrite(silence);
-          } else {
-            // Time-stretch the slice without changing pitch, then fix its
-            // length to the exact planned sample count.
-            const slice = join(staging, "speed-slice.raw");
-            const stretched = join(staging, "speed-stretched.raw");
-            const sliceStream = createWriteStream(slice, { mode: 0o600 });
-            try {
-              await copyRange(source.file, offset, available, (buffer) =>
-                writeChunk(sliceStream, buffer),
-              );
-              if (silence.length) await writeChunk(sliceStream, silence);
-            } finally {
-              sliceStream.end();
-              await once(sliceStream, "close");
+            const fade = {
+              raw: audio.raw,
+              channels: audio.channels,
+              totalFrames: clip.outputSamples,
+              inFrames: previous && joins(previous, clip) ? fadeFrames : 0,
+              outFrames: next && joins(clip, next) ? fadeFrames : 0,
+            };
+            const faded = fade.inFrames > 0 || fade.outFrames > 0;
+            let written = 0;
+            const fadeThenWrite = async (buffer: Buffer) => {
+              if (faded) fadeClipEdges(buffer, written, fade);
+              written += buffer.length;
+              hash.update(buffer);
+              await writeChunk(output, buffer);
+            };
+            const expected = clip.sampleCount * sampleBytes;
+            const available = Math.max(
+              0,
+              Math.min(expected, source.bytes - offset),
+            );
+            // A source whose audio ends before its video contributes silence.
+            const silence = Buffer.alloc(expected - available);
+            if (clip.speed === 1) {
+              await copyRange(source.file, offset, available, fadeThenWrite);
+              if (silence.length) await fadeThenWrite(silence);
+            } else {
+              // Time-stretch the slice without changing pitch, then fix its
+              // length to the exact planned sample count.
+              const slice = join(staging, "speed-slice.raw");
+              const stretched = join(staging, "speed-stretched.raw");
+              const sliceStream = createWriteStream(slice, { mode: 0o600 });
+              try {
+                await copyRange(source.file, offset, available, (buffer) =>
+                  writeChunk(sliceStream, buffer),
+                );
+                if (silence.length) await writeChunk(sliceStream, silence);
+              } finally {
+                sliceStream.end();
+                await once(sliceStream, "close");
+              }
+              await runProcess({
+                executable: executables.ffmpeg,
+                timeoutMs: audioPassTimeoutMs(
+                  clip.outputSamples,
+                  audio.sampleRate,
+                ),
+                args: [
+                  ...quiet,
+                  "-f",
+                  audio.raw,
+                  "-ar",
+                  String(audio.sampleRate),
+                  "-ch_layout",
+                  audio.channelLayout,
+                  "-i",
+                  slice,
+                  "-af",
+                  `${atempoChain(clip.speed)},apad,atrim=end_sample=${clip.outputSamples}`,
+                  "-c:a",
+                  `pcm_${audio.raw}`,
+                  "-f",
+                  audio.raw,
+                  stretched,
+                ],
+                ...(signal ? { signal } : {}),
+              });
+              const length = clip.outputSamples * sampleBytes;
+              if ((await stat(stretched)).size !== length)
+                throw new MediaError(
+                  "FIDELITY_MISMATCH",
+                  "Sped-up audio does not match the draft length.",
+                );
+              await copyRange(stretched, 0, length, fadeThenWrite);
+              await rm(slice, { force: true });
+              await rm(stretched, { force: true });
             }
-            await runProcess({
-              executable: executables.ffmpeg,
-              timeoutMs: audioPassTimeoutMs(
-                clip.outputSamples,
-                audio.sampleRate,
-              ),
-              args: [
-                ...quiet,
-                "-f",
-                audio.raw,
-                "-ar",
-                String(audio.sampleRate),
-                "-ch_layout",
-                audio.channelLayout,
-                "-i",
-                slice,
-                "-af",
-                `${atempoChain(clip.speed)},apad,atrim=end_sample=${clip.outputSamples}`,
-                "-c:a",
-                `pcm_${audio.raw}`,
-                "-f",
-                audio.raw,
-                stretched,
-              ],
-              ...(signal ? { signal } : {}),
-            });
-            const length = clip.outputSamples * sampleBytes;
-            if ((await stat(stretched)).size !== length)
-              throw new MediaError(
-                "FIDELITY_MISMATCH",
-                "Sped-up audio does not match the draft length.",
-              );
-            await copyRange(stretched, 0, length, fadeThenWrite);
-            await rm(slice, { force: true });
-            await rm(stretched, { force: true });
+            if (signal?.aborted)
+              throw new MediaError("CANCELLED", "Export cancelled.");
           }
-          if (signal?.aborted)
-            throw new MediaError("CANCELLED", "Export cancelled.");
+        } finally {
+          output.end();
+          await once(output, "close");
         }
-      } finally {
-        output.end();
-        await once(output, "close");
-      }
+        return hash.digest("hex");
+      };
+      canonicalAudioSha256 = await assemble(decodedAudio, audioPath);
+      const computerPath = join(staging, "computer-audio.raw");
+      if (separate) await assemble(decodedComputer, computerPath);
       for (const source of decodedAudio.values())
         await rm(source.file, { force: true });
-      canonicalAudioSha256 = hash.digest("hex");
+      for (const source of decodedComputer.values())
+        if (source.file) await rm(source.file, { force: true });
       const cleanup = request.audioCleanup;
-      if (cleanup && (cleanup.normalize || cleanup.denoise)) {
-        canonicalAudioSha256 = await cleanAudio({
+      const clean = async (normalize: boolean, denoise: boolean) =>
+        cleanAudio({
           ffmpeg: executables.ffmpeg,
           audio,
           audioPath,
           staging,
           sampleCount: plan.sampleCount,
-          normalize: cleanup.normalize,
-          denoise: cleanup.denoise,
-          ...(cleanup.loudnessLufs !== undefined
+          normalize,
+          denoise,
+          ...(cleanup?.loudnessLufs !== undefined
             ? { loudnessLufs: cleanup.loudnessLufs }
             : {}),
           ...(signal ? { signal } : {}),
         });
+      // With separate sound files the noise reduction is for the voice
+      // alone, the computer sound goes in under it, and the loudness is
+      // measured on the whole mix.
+      let voicePath: string | undefined;
+      if (separate) {
+        if (cleanup?.denoise) canonicalAudioSha256 = await clean(false, true);
+        voicePath = join(staging, "voice-audio.raw");
+        await rename(audioPath, voicePath);
+        canonicalAudioSha256 = await mixStems({
+          ffmpeg: executables.ffmpeg,
+          audio,
+          voicePath,
+          computerPath,
+          outputPath: audioPath,
+          staging,
+          sampleCount: plan.sampleCount,
+          computerSoundDb: request.stems?.computerSoundDb ?? 0,
+          ...(signal ? { signal } : {}),
+        });
+        await rm(computerPath, { force: true });
+        if (cleanup?.normalize) canonicalAudioSha256 = await clean(true, false);
+      } else if (cleanup && (cleanup.normalize || cleanup.denoise)) {
+        canonicalAudioSha256 = await clean(cleanup.normalize, cleanup.denoise);
       }
       // Music and effects go in after the speech has been cleaned, so they
       // keep their own level; the mix becomes the canonical audio.
@@ -1199,6 +1276,8 @@ export async function exportDraft(
           ffmpeg: executables.ffmpeg,
           audio,
           audioPath,
+          // Layers duck from the voice alone, not from computer sound.
+          ...(voicePath ? { speechPath: voicePath } : {}),
           staging,
           sampleCount: plan.sampleCount,
           layers: request.sounds.layers,
