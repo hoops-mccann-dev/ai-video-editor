@@ -1,13 +1,12 @@
 # Urushi coordinator RESUME
 
-## Status (2026-12-09 23:15)
+## Status (2026-12-10 03:00)
 
-- **Branch:** `main` at the latest commit (not pushed). Merged tonight: Test 5 seconds take (`7ccba38`), separate microphone and computer sound in the edit and export with ducking and a level slider (`407080a`), D1 spec (`d166201`). Focused host tests and type check green after each merge; full `npm run check` last green on `813ac8f`.
+- **Branch:** `main` at the latest commit (not pushed). Merged since 00:31: rough-cut select starts from the creator profile (`4fe39aa`); preview playback plays the separate-sound mix at the computer sound level (`92dd076`); D2 and D3 specs (`0398e60`) with their defaults (U-011); D2 plan backend: domain, `plan.json` store with 20-revision history, IPC `plan:get`/`plan:update` (`c86a485`); build script `--app-version` (`97ebaef`). Earlier: Test 5 seconds take (`7ccba38`), stem mix in edit and export (`407080a`), D1 backend (`a4f4232`). Type check and focused host tests green after each merge; full `npm run check` last green on `813ac8f`.
 - **Guest evidence 2026-12-09 (Claude Code 2.1.302, signed in):** recording, short-clips, playback pass; signed-in `claude-connection` passes (real edit, shared Undo, Stop, restart); `one-click-edit` passes (4 real Claude changes, 89 s).
-- **Windows installer:** built with the engine (0.0.1, 261 MB, SHA-256 70b4f8ba...cd3031); Wine smoke stopped for the game hold.
-- **D1 backend merged (`a4f4232`):** profile store, IPC, Edit my video preset, Claude and API turn text; Settings UI pending a preview. The container is stopped; game hold until the night window ends.
-- **Next, guest (when free and nobody waits):** Wine smoke; native recording (Test 5 seconds step) and `stem-audio`; screenshot of the dialog against `record-check.png`.
-- **Not built yet:** Mark button and timeline markers (preview requested, last in line), D1 Settings section (needs a preview), D2 plan step, D3 template, preview playback of the stem mix.
+- **Windows installer:** built with the engine (0.0.1, 261 MB, SHA-256 70b4f8ba...cd3031); Wine smoke stopped for the game hold. For checkpoint B rebuild with `--app-version 0.0.7` if a guest window allows, otherwise ship the 0.0.1 build.
+- **Next, guest (when free and nobody waits, never after 06:15):** Wine smoke; native recording (Test 5 seconds step), `stem-audio`; screenshot of the dialog against `record-check.png`; full `npm run check`.
+- **Not built yet:** Mark button and timeline markers (preview requested, last in line); D1 Settings section and D2 Plan screen (each needs a preview); `plan.*` assistant tools (change the tool inventory); D3 template file; native tests for D1, D2 and the preview mix.
 
 ## Machine priority (owner, 2026-12-09 22:46)
 
