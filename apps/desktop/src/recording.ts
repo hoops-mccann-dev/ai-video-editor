@@ -56,6 +56,25 @@ import {
   type FinishedRecording,
 } from "../../../packages/recorder/src/session.ts";
 import { cleanMarkerNote } from "../../../packages/domain/src/recording-markers.ts";
+import {
+  describeRecordingTest,
+  recordingTestMessages,
+  recordingTestSeconds,
+  assertRecordingTestView,
+  testSilentDb,
+  type RecordingTestView,
+  type TestSound,
+} from "../../../packages/domain/src/recording-test.ts";
+import {
+  measureFileLevel,
+  probeTake,
+} from "../../../packages/recorder/src/take-test.ts";
+import {
+  createPlaybackProxy,
+  needsPlaybackProxy,
+  proxyEncoder,
+  proxyMime,
+} from "../../../packages/media-engine/src/proxy.ts";
 import type { MediaSummary } from "../../../packages/domain/src/library.ts";
 import {
   assertInterruptedTakes,
@@ -163,6 +182,8 @@ export interface RecorderOptions {
    * recorder's FFmpeg; with the test capture it is none unless this is set).
    */
   encoders?(): Promise<HardwareEncoders>;
+  /** How long the dialog's test take records (default: five seconds). */
+  testTakeMs?: number;
   /** Windows that can be recorded (default: a PowerShell listing). */
   listWindows?(): Promise<CaptureWindow[]>;
   /** DXGI adapters and outputs (default: a PowerShell listing). */
@@ -278,6 +299,21 @@ export class DesktopRecorder {
     microphone: { id: string; source: AudioMeterSource } | null;
     computer: AudioMeterSource | null;
     idle: ReturnType<typeof setTimeout> | null;
+  } | null = null;
+
+  /** The dialog's test take while it records, finishes or is measured. */
+  private testRun: {
+    cancelled: boolean;
+    /** Ends the wait for the five seconds early. */
+    wake: (() => void) | null;
+    session: CaptureSession | null;
+    done: Promise<RecordingTestView>;
+  } | null = null;
+  /** The finished test take that is shown in the dialog, until it is deleted. */
+  private testKept: {
+    id: string;
+    directory: string;
+    playback: { path: string; mime: string } | null;
   } | null = null;
 
   constructor(options: RecorderOptions) {
@@ -513,6 +549,7 @@ export class DesktopRecorder {
 
   /** Reads the device lists ahead of the first time the dialog opens. */
   warm(): void {
+    void this.sweepTestTakes().catch(() => undefined);
     if (this.unavailable() === null && !this.testCapture())
       void this.probeInputs().catch(() => undefined);
     if (this.unavailable() === null) {
@@ -593,10 +630,11 @@ export class DesktopRecorder {
 
   busy(): boolean {
     return (
-      this.session !== null &&
-      ["starting", "recording", "paused", "finishing"].includes(
-        this.view.status,
-      )
+      this.testRun !== null ||
+      (this.session !== null &&
+        ["starting", "recording", "paused", "finishing"].includes(
+          this.view.status,
+        ))
     );
   }
 
@@ -891,7 +929,7 @@ export class DesktopRecorder {
    * Called when the app quits, so no capture process outlives it.
    */
   async close(): Promise<void> {
-    await Promise.all([this.stopPreview(), this.stopMeter()]);
+    await Promise.all([this.stopPreview(), this.stopMeter(), this.clearTest()]);
   }
 
   /**
@@ -1080,11 +1118,12 @@ export class DesktopRecorder {
     return view;
   }
 
-  async start(request: RecordingStartRequest): Promise<RecordingView> {
-    if (this.busy()) throw new RecordingError(recordingIssues.busy);
-    // The camera and microphone can be open only once: the dialog's picture
-    // and level meters let them go.
-    await Promise.all([this.stopPreview(), this.stopMeter()]);
+  /**
+   * Everything a capture needs, resolved from a request: the same refusals
+   * for a take and for the dialog's test take (no capture, a take that cannot
+   * fit, a missing folder, window or device).
+   */
+  private async prepare(request: RecordingStartRequest) {
     const message = this.unavailable();
     if (message) throw new RecordingError(message);
     // The same check the dialog shows: a take that cannot fit, a format this
@@ -1156,11 +1195,16 @@ export class DesktopRecorder {
             encoder: inspected.encoders[inspected.resolved.format.codec]!,
           }
         : undefined;
-    await this.discard();
-    const directory = join(root, randomUUID());
-    await mkdir(directory, { recursive: true, mode: 0o700 });
-    this.directory = directory;
-    const session = new CaptureSession({
+    return { root, platform, display, microphone, camera, grab, format };
+  }
+
+  private captureSession(
+    directory: string,
+    prepared: Awaited<ReturnType<DesktopRecorder["prepare"]>>,
+    request: RecordingStartRequest,
+  ): CaptureSession {
+    const { platform, display, microphone, camera, grab, format } = prepared;
+    return new CaptureSession({
       ffmpeg: this.ffmpeg,
       ffprobe: this.ffprobe,
       directory,
@@ -1185,6 +1229,19 @@ export class DesktopRecorder {
         ...(grab ? { grab } : {}),
       },
     });
+  }
+
+  async start(request: RecordingStartRequest): Promise<RecordingView> {
+    if (this.busy()) throw new RecordingError(recordingIssues.busy);
+    // The camera and microphone can be open only once: the dialog's picture
+    // and level meters let them go. A finished test take is deleted.
+    await Promise.all([this.stopPreview(), this.stopMeter(), this.clearTest()]);
+    const prepared = await this.prepare(request);
+    await this.discard();
+    const directory = join(prepared.root, randomUUID());
+    await mkdir(directory, { recursive: true, mode: 0o700 });
+    this.directory = directory;
+    const session = this.captureSession(directory, prepared, request);
     this.session = session;
     this.view = { ...idle, status: "starting" };
     try {
@@ -1246,6 +1303,228 @@ export class DesktopRecorder {
     if (this.session && ["recording", "paused"].includes(this.get().status))
       this.session.mark(cleaned);
     return this.get();
+  }
+
+  // --- The dialog's test take ---------------------------------------------
+
+  /** The shown test take's playback copy, for the app's media route. */
+  testPlayback(id: string): { path: string; mime: string } | null {
+    return this.testKept?.id === id ? this.testKept.playback : null;
+  }
+
+  /**
+   * Records a short take with exactly the dialog's settings, measures it and
+   * makes a playback copy. The take is never imported: its folder is deleted
+   * when a new test starts, a real take starts, `clearTest` is called or the
+   * app quits. It is refused the way a real take is (no room, a missing
+   * device) and nothing else can record or meter while it runs.
+   */
+  async testTake(request: RecordingStartRequest): Promise<RecordingTestView> {
+    if (this.busy()) throw new RecordingError(recordingIssues.busy);
+    const run: NonNullable<DesktopRecorder["testRun"]> = {
+      cancelled: false,
+      wake: null,
+      session: null,
+      done: Promise.resolve({} as RecordingTestView),
+    };
+    this.testRun = run;
+    run.done = this.runTest(run, request).finally(() => {
+      if (this.testRun === run) this.testRun = null;
+    });
+    return run.done;
+  }
+
+  private async runTest(
+    run: NonNullable<DesktopRecorder["testRun"]>,
+    request: RecordingStartRequest,
+  ): Promise<RecordingTestView> {
+    const cancelled: RecordingTestView = {
+      status: "cancelled",
+      take_id: null,
+      message: "",
+      microphone_peak_db: null,
+      computer_sound_peak_db: null,
+    };
+    await this.deleteKept();
+    // The camera and microphone can be open only once.
+    await Promise.all([this.stopPreview(), this.stopMeter()]);
+    const prepared = await this.prepare(request);
+    if (run.cancelled) return cancelled;
+    await this.sweepTestTakes();
+    const id = randomUUID();
+    const directory = join(prepared.root, `test-take-${id}`);
+    await mkdir(directory, { recursive: true, mode: 0o700 });
+    let kept = false;
+    try {
+      const session = this.captureSession(directory, prepared, request);
+      run.session = session;
+      try {
+        await session.record();
+      } catch (error) {
+        await session.cancel().catch(() => undefined);
+        // A device that vanished or failed may have changed the listing.
+        this.inputCache = null;
+        throw new RecordingError(this.startMessage(error));
+      }
+      if (!run.cancelled)
+        await new Promise<void>((resolve) => {
+          const timer = setTimeout(
+            resolve,
+            this.options.testTakeMs ?? recordingTestSeconds * 1000,
+          );
+          run.wake = () => {
+            clearTimeout(timer);
+            resolve();
+          };
+        });
+      run.wake = null;
+      if (run.cancelled) {
+        await session.cancel().catch(() => undefined);
+        return cancelled;
+      }
+      const finished = await session.stop();
+      const micAsked = prepared.microphone !== null;
+      const deskAsked =
+        request.desktop_audio === true && this.desktopAudio !== null;
+      const peak = async (file: string): Promise<number | null> =>
+        (await measureFileLevel(this.ffmpeg, file))?.peakDb ?? null;
+      let micPeak: number | null = null;
+      let deskPeak: number | null = null;
+      if (finished.stems) {
+        [micPeak, deskPeak] = await Promise.all([
+          peak(finished.stems.microphone.path),
+          peak(finished.stems.computerSound.path),
+        ]);
+      } else if (micAsked || deskAsked) {
+        // One source, or both mixed when the separate files failed.
+        const mixed = await peak(finished.path);
+        micPeak = micAsked ? mixed : null;
+        deskPeak = deskAsked ? mixed : null;
+      }
+      const sound = (asked: boolean, value: number | null): TestSound =>
+        asked ? { asked: true, peakDb: value } : { asked: false };
+      const picture = finished.frames > 0;
+      let message = describeRecordingTest({
+        picture,
+        microphone: sound(micAsked, micPeak),
+        computerSound: sound(deskAsked, deskPeak),
+        camera: {
+          asked: prepared.camera !== null,
+          recorded: finished.cameraPath !== null,
+        },
+      });
+      const playback = picture
+        ? await this.testPlaybackCopy(finished.path, directory)
+        : null;
+      if (picture && !playback)
+        message = `${message} ${recordingTestMessages.notPlayable}`;
+      if (run.cancelled) return cancelled;
+      const round = (value: number | null, asked: boolean) =>
+        asked && value !== null && value > testSilentDb
+          ? Math.round(value * 100) / 100
+          : null;
+      const view: RecordingTestView = {
+        status: "finished",
+        take_id: playback ? id : null,
+        message,
+        microphone_peak_db: round(micPeak, micAsked),
+        computer_sound_peak_db: round(deskPeak, deskAsked),
+      };
+      assertRecordingTestView(view);
+      this.testKept = { id, directory, playback };
+      kept = true;
+      return view;
+    } catch (error) {
+      if (error instanceof RecordingError) throw error;
+      throw new RecordingError(recordingTestMessages.failed);
+    } finally {
+      run.session = null;
+      if (!kept)
+        await rm(directory, {
+          recursive: true,
+          force: true,
+          maxRetries: 5,
+          retryDelay: 100,
+        }).catch(() => undefined);
+    }
+  }
+
+  /**
+   * What the dialog's player is given: the take itself when Chromium can play
+   * it, otherwise a short H.264 or VP9 copy made beside it. The copy is only
+   * for looking at the test; it is deleted with the take and never used for
+   * anything else.
+   */
+  private async testPlaybackCopy(
+    take: string,
+    directory: string,
+  ): Promise<{ path: string; mime: string } | null> {
+    const streams = await probeTake(this.ffprobe, take);
+    if (!streams?.hasVideo) return null;
+    if (!needsPlaybackProxy(streams.probe))
+      return { path: take, mime: "video/x-matroska" };
+    try {
+      const encoder = await proxyEncoder(this.ffmpeg);
+      const output = join(
+        directory,
+        `preview.${encoder === "h264" ? "mp4" : "webm"}`,
+      );
+      await createPlaybackProxy({
+        ffmpeg: this.ffmpeg,
+        input: take,
+        output,
+        encoder,
+        hasAudio: streams.hasAudio,
+        durationUs: streams.durationUs,
+      });
+      return { path: output, mime: proxyMime(encoder) };
+    } catch {
+      return null;
+    }
+  }
+
+  /**
+   * Stops a running test take and deletes the files of the one shown (the
+   * dialog closing, Cancel while it runs, a new test, a real take).
+   */
+  async clearTest(): Promise<void> {
+    const run = this.testRun;
+    if (run) {
+      run.cancelled = true;
+      run.wake?.();
+      await run.done.catch(() => undefined);
+    }
+    await this.deleteKept();
+  }
+
+  private async deleteKept(): Promise<void> {
+    const kept = this.testKept;
+    this.testKept = null;
+    if (kept)
+      await rm(kept.directory, {
+        recursive: true,
+        force: true,
+        maxRetries: 5,
+        retryDelay: 100,
+      }).catch(() => undefined);
+  }
+
+  /** Removes test take folders an earlier run (a crash) left behind. */
+  private async sweepTestTakes(): Promise<void> {
+    for (const root of await this.roots())
+      for (const name of await readdir(root).catch(() => [] as string[]))
+        if (
+          /^test-take-[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/u.test(
+            name,
+          ) &&
+          join(root, name) !== this.testKept?.directory
+        )
+          await rm(join(root, name), {
+            recursive: true,
+            force: true,
+            maxRetries: 5,
+            retryDelay: 100,
+          }).catch(() => undefined);
   }
 
   async pause(): Promise<RecordingView> {

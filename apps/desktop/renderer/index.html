@@ -2057,9 +2057,24 @@
               <p id="record-camera-status" class="record-camera-status">
                 Choose a camera to see yourself here.
               </p>
+              <video
+                id="record-test-video"
+                class="record-test-video"
+                controls
+                playsinline
+                preload="auto"
+                aria-label="Test recording"
+                hidden
+              ></video>
             </div>
             <p id="record-camera-note" class="muted" hidden>
               Saved as its own video, so you can place it anywhere.
+            </p>
+            <p id="record-test-result" class="record-test-result" hidden>
+              <span id="record-test-text" role="status"></span
+              ><button type="button" id="record-test-hide" class="link-button">
+                Close test
+              </button>
             </p>
           </div>
         </div>
@@ -2082,6 +2097,7 @@
             </button>
           </p>
           <button type="button" id="record-cancel">Cancel</button
+          ><button type="button" id="record-test">Test 5 seconds</button
           ><button
             type="button"
             id="record-start"

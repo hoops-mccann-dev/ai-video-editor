@@ -33,22 +33,6 @@ export function levelMeterArguments(
   source: AudioInput,
   options: LevelOptions = {},
 ): string[] {
-  if (
-    options.prefilter !== undefined &&
-    !/^[\w=:.,+-]{1,120}$/u.test(options.prefilter)
-  )
-    throw new Error("The level filter is not valid.");
-  const filters = [
-    ...(options.prefilter ? [options.prefilter] : []),
-    "aresample=48000",
-    `asetnsamples=n=${meterWindowSamples}:p=0`,
-    // Per-window figures, not cumulative ones: reset after every frame.
-    "astats=metadata=1:reset=1:measure_perchannel=none:measure_overall=Peak_level+RMS_level",
-    // Without `file`, ametadata prints through FFmpeg's log, which reaches
-    // stderr at once; `file=-` is block-buffered when it is a pipe and
-    // delivers nothing for seconds.
-    "ametadata=mode=print",
-  ];
   return [
     "-hide_banner",
     "-nostdin",
@@ -58,10 +42,54 @@ export function levelMeterArguments(
     ...audioInputArguments(source),
     "-vn",
     "-af",
-    filters.join(","),
+    levelFilters(options).join(","),
     "-f",
     "null",
     "-",
+  ];
+}
+
+/**
+ * The same measurement over a finished file's first audio stream, used by the
+ * recording dialog's test take: the loudest 100 ms windows of what was
+ * recorded. The input is a file main wrote, never a page-supplied path.
+ */
+export function fileLevelArguments(file: string): string[] {
+  return [
+    "-hide_banner",
+    "-nostdin",
+    "-loglevel",
+    "info",
+    "-nostats",
+    "-i",
+    file,
+    "-vn",
+    "-map",
+    "0:a:0",
+    "-af",
+    levelFilters({}).join(","),
+    "-f",
+    "null",
+    "-",
+  ];
+}
+
+function levelFilters(options: LevelOptions): string[] {
+  if (
+    options.prefilter !== undefined &&
+    !/^[\w=:.,+-]{1,120}$/u.test(options.prefilter)
+  )
+    throw new Error("The level filter is not valid.");
+  return [
+    ...(options.prefilter ? [options.prefilter] : []),
+    "aresample=48000",
+    `asetnsamples=n=${meterWindowSamples}:p=0`,
+    // Per-window figures, not cumulative ones: reset after every frame.
+    "astats=metadata=1:reset=1:measure_perchannel=none:measure_overall=Peak_level+RMS_level",
+    // Without `file`, ametadata prints through FFmpeg's log, which reaches
+    // stderr at once; `file=-` is block-buffered when it is a pipe and
+    // delivers nothing for seconds.
+    "ametadata=mode=print",
   ];
 }
 

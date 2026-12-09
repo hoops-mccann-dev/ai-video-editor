@@ -191,6 +191,88 @@ try {
   await expect(page.locator("#record-start")).toBeEnabled();
   await page.screenshot({ path: join(evidence, "record-setup.png") });
 
+  step = "test-take";
+  // Test 5 seconds sits between Cancel and Start recording, records with the
+  // form's settings and plays the take back in the camera's frame.
+  const testUserData = await electron.evaluate(({ app }) =>
+    app.getPath("userData"),
+  );
+  const leftovers = async () =>
+    (await readdir(join(testUserData, "recordings")).catch(() => [])).filter(
+      (name) => name.startsWith("test-take-"),
+    );
+  const footer = await page
+    .locator("#record-cancel, #record-test, #record-start")
+    .evaluateAll((nodes) => nodes.map((node) => node.id));
+  assert.deepEqual(footer, ["record-cancel", "record-test", "record-start"]);
+  await expect(page.locator("#record-test")).toHaveText("Test 5 seconds");
+  await expect(page.locator("#record-test")).toBeEnabled();
+  const dialogBox = await dialog.boundingBox();
+  // Cancel while it runs stops the test and leaves the dialog open.
+  await page.locator("#record-test").click();
+  await expect(page.locator("#record-start")).toBeDisabled();
+  await expect(page.locator("#record-test")).toBeDisabled();
+  await expect(page.locator("#record-camera-status")).toHaveText(
+    /^Recording a test for 5 seconds/u,
+  );
+  await page.locator("#record-cancel").click();
+  await expect(page.locator("#record-start")).toBeEnabled({ timeout: 30_000 });
+  await expect(dialog).toBeVisible();
+  await expect(page.locator("#record-test-result")).toBeHidden();
+  await expect.poll(leftovers, { timeout: 10_000 }).toEqual([]);
+  // A test that runs to its end: one line, a player and nothing imported.
+  await page.locator("#record-test").click();
+  await expect(page.locator("#record-test-result")).toBeVisible({
+    timeout: 60_000,
+  });
+  const line = (await page.locator("#record-test-text").textContent())!;
+  assert.match(
+    line,
+    /^Picture and (both sounds|microphone) recorded\. Microphone peak -\d+ dB\.$/u,
+  );
+  const player = page.locator("#record-test-video");
+  await expect(player).toBeVisible();
+  await expect
+    .poll(() =>
+      player.evaluate((node) => (node as HTMLVideoElement).readyState),
+    )
+    .toBeGreaterThanOrEqual(2);
+  const testSeconds = await player.evaluate(
+    (node) => (node as HTMLVideoElement).duration,
+  );
+  assert.ok(testSeconds >= 3.5 && testSeconds <= 7, `test ${testSeconds} s`);
+  assert.match(
+    await player.evaluate((node) => (node as HTMLVideoElement).src),
+    /\/recording-test\/[0-9a-f-]{36}\/preview$/u,
+  );
+  // The dialog keeps its size, and the form is usable again.
+  assert.deepEqual(await dialog.boundingBox(), dialogBox);
+  await expect(page.locator("#record-start")).toBeEnabled();
+  await expect(page.locator("#record-test")).toBeEnabled();
+  assert.equal((await leftovers()).length, 1);
+  await page.screenshot({ path: join(evidence, "record-test.png") });
+  result.testTake = { line, seconds: testSeconds };
+  // Closing the dialog deletes the test take; nothing was imported.
+  await page.keyboard.press("Escape");
+  await expect(dialog).toBeHidden();
+  await expect.poll(leftovers, { timeout: 10_000 }).toEqual([]);
+  const library = await page.evaluate(() => window.desktop.listProjects());
+  assert.ok(library.ok);
+  assert.equal(library.value.length, 0);
+  await page
+    .getByRole("button", { name: "New recording", exact: true })
+    .click();
+  await expect(dialog).toBeVisible();
+  await expect(page.locator("#record-test-result")).toBeHidden();
+  await expect(page.locator("#record-start")).toBeEnabled({ timeout: 30_000 });
+  // Start recording deletes a shown test take too (the take folder check
+  // after Stop finds only the real take).
+  await page.locator("#record-test").click();
+  await expect(page.locator("#record-test-result")).toBeVisible({
+    timeout: 60_000,
+  });
+  assert.equal((await leftovers()).length, 1);
+
   step = "record";
   await page.locator("#record-start").click();
   await expect(page.locator("#record-countdown")).toBeVisible();
