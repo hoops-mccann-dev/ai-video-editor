@@ -46,6 +46,14 @@ assert.ok(
   "--platform must be linux or win32",
 );
 const release = process.argv.includes("--release");
+// The version shown in Apps and features and in the installer name. Previews
+// pass --app-version (for example 0.0.7); the default stays 0.0.1.
+const appVersion = option("--app-version") ?? "0.0.1";
+assert.match(
+  appVersion,
+  /^\d+\.\d+\.\d+$/u,
+  "--app-version must be MAJOR.MINOR.PATCH",
+);
 const windows = platform === "win32";
 const executableFile = windows ? "ai-video-editor.exe" : "ai-video-editor";
 
@@ -370,7 +378,7 @@ await writeFile(
   JSON.stringify({
     name: "ai-video-editor",
     productName: "Urushi",
-    version: "0.0.1",
+    version: appVersion,
     main: "main.cjs",
     license: "MIT",
   }),
@@ -429,7 +437,7 @@ if (windows) {
     appDirectory: packages[0],
     outputDirectory: output,
     productName: "Urushi",
-    version: "0.0.1",
+    version: appVersion,
     licenseFile: join(root, "LICENSE"),
     iconFile: join(root, "apps/desktop/assets/icon.ico"),
     makensis: process.env.MAKENSIS ?? "makensis",
