@@ -231,6 +231,12 @@ const profileSuffix: Record<ExportProfileChoice, string> = {
 };
 
 const unsupportedSet = new Set<string>(exportUnsupported);
+function messageKnown(message: string): boolean {
+  return (
+    unsupportedSet.has(message) ||
+    (Object.values(exportIssues) as string[]).includes(message)
+  );
+}
 const queueMessage = {
   some: exportIssues.queueIncomplete,
   cancelled: exportIssues.queueCancelled,
@@ -442,6 +448,7 @@ export class DesktopExports {
   private readonly options: DesktopExportOptions;
   private view: ExportView = idleExportView();
   private job: Job | null = null;
+  private readonly listeners = new Set<(view: ExportView) => void>();
   private lastOutput: string | null = null;
 
   constructor(options: DesktopExportOptions) {
@@ -466,11 +473,81 @@ export class DesktopExports {
   private set(next: ExportView): void {
     assertExportView(next);
     this.view = next;
+    for (const listener of [...this.listeners]) listener(next);
+  }
+
+  /** Called with every state change; returns a function that unsubscribes. */
+  subscribe(listener: (view: ExportView) => void): () => void {
+    this.listeners.add(listener);
+    return () => this.listeners.delete(listener);
+  }
+
+  /**
+   * Renders one export into a folder chosen earlier (the render queue's
+   * explicit enqueue was the user's action), without a dialog, and settles
+   * when it is finished. A busy exporter is waited for; aborting the signal
+   * cancels the waiting or the running export. Never throws.
+   */
+  async renderInFolder(
+    projectId: string,
+    request: Pick<ExportStartRequest, "profile" | "loudness" | "shorts">,
+    folder: string,
+    signal: AbortSignal,
+    onProgress: (view: ExportView) => void,
+  ): Promise<ExportView> {
+    const aborted = () =>
+      ({
+        ...idleExportView(),
+        status: "failed",
+        projectId,
+        profile: request.profile,
+        message: exportIssues.cancelled,
+      }) satisfies ExportView;
+    while (this.job || this.options.clips?.busy()) {
+      if (signal.aborted) return aborted();
+      await new Promise((resolve) => setTimeout(resolve, 250));
+    }
+    if (signal.aborted) return aborted();
+    const settled = new Promise<ExportView>((resolve) => {
+      const unsubscribe = this.subscribe((view) => {
+        if (view.projectId !== projectId) return;
+        if (view.status === "completed" || view.status === "failed") {
+          unsubscribe();
+          resolve(view);
+        } else onProgress(view);
+      });
+      signal.addEventListener("abort", () => this.cancel(projectId), {
+        once: true,
+      });
+    });
+    let first: ExportView;
+    try {
+      first = await this.start(projectId, request, { folder });
+    } catch (error) {
+      return {
+        ...aborted(),
+        message:
+          error instanceof MediaError && messageKnown(error.message)
+            ? error.message
+            : exportIssues.failed,
+      };
+    }
+    // A cancel that arrived while the export was being planned.
+    if (signal.aborted) this.cancel(projectId);
+    // start() settles at once when the draft cannot be planned.
+    const result =
+      first.status === "completed" || first.status === "failed"
+        ? first
+        : await settled;
+    this.reset(projectId);
+    return result;
   }
 
   async start(
     projectId: string,
     request: Pick<ExportStartRequest, "profile" | "loudness" | "shorts">,
+    /** A folder chosen earlier replaces the save and folder dialogs. */
+    target?: { folder: string },
   ): Promise<ExportView> {
     const { profile } = request;
     if (this.job) {
@@ -516,7 +593,7 @@ export class DesktopExports {
       // A queue asks for one folder: the video and its clips go there, and no
       // existing file is replaced.
       const clips = this.options.clips;
-      if (!clips || !this.options.chooseFolder || clips.busy()) {
+      if (!clips || (!target && !this.options.chooseFolder) || clips.busy()) {
         this.fail(
           projectId,
           profile,
@@ -524,10 +601,12 @@ export class DesktopExports {
         );
         return this.get(projectId);
       }
-      const folder = await this.options.chooseFolder({
-        defaultPath: this.options.defaultDirectory(project.project.name),
-        profile,
-      });
+      const folder =
+        target?.folder ??
+        (await this.options.chooseFolder!({
+          defaultPath: this.options.defaultDirectory(project.project.name),
+          profile,
+        }));
       if (!folder) return this.get(projectId);
       let targets: QueuedClip[];
       try {
@@ -569,6 +648,15 @@ export class DesktopExports {
         clips: targets,
         options: request.shorts,
       };
+    } else if (target) {
+      outputPath = path.join(
+        target.folder,
+        await freeName(
+          target.folder,
+          `${safeName(project.project.name)} ${suffix}`,
+          extension,
+        ),
+      );
     } else {
       const chosen = await this.options.chooseDestination({
         defaultPath: path.join(

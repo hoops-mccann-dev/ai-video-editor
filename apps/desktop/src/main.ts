@@ -180,7 +180,14 @@ import {
   assertExportView,
   exportIssues,
 } from "../../../packages/domain/src/export-view.ts";
-import { DesktopExports, planDraft } from "./export.ts";
+import { DesktopExports, folderLabel, planDraft } from "./export.ts";
+import { RenderQueue } from "./render-queue.ts";
+import {
+  assertRenderQueueEnqueueRequest,
+  assertRenderQueueJobRequest,
+  assertRenderQueueRequest,
+  assertRenderQueueView,
+} from "../../../packages/domain/src/render-queue-view.ts";
 import { EditSummary, EditSummaryError } from "./edit-summary.ts";
 import {
   assertEditSummaryProjectRequest,
@@ -363,6 +370,7 @@ let claude: DesktopClaude | undefined;
 let claudeBroker: CodexMcpBroker | undefined;
 let transcription: DesktopTranscriptionManager | undefined;
 let exports: DesktopExports | undefined;
+let renderQueue: RenderQueue | undefined;
 let magicWandBusy: (projectId: string) => boolean = () => false;
 /** Resolves a playable source of the active project; set once services start. */
 let resolvePlaybackSource:
@@ -398,6 +406,7 @@ app.on("before-quit", (event) => {
       claudeBroker ||
       transcription ||
       exports ||
+      renderQueue ||
       recorder)
   ) {
     event.preventDefault();
@@ -408,7 +417,9 @@ app.on("before-quit", (event) => {
         .then(() => claude?.close())
         .then(() => claudeBroker?.close()),
       Promise.resolve().then(() => transcription?.close()),
-      Promise.resolve().then(() => exports?.close()),
+      Promise.resolve()
+        .then(() => renderQueue?.close())
+        .then(() => exports?.close()),
       Promise.resolve().then(() => recorder?.cancel()),
       // The dialog's camera picture and level meters never outlive the app.
       Promise.resolve().then(() => recorder?.close()),
@@ -1936,6 +1947,99 @@ async function start(): Promise<void> {
     assertExportProjectRequest(request);
     await exports!.openResult(request.project_id);
     return null;
+  });
+  // The render queue: explicit enqueue, one export at a time, kept across a
+  // restart (an export a quit interrupted comes back as interrupted).
+  renderQueue = await RenderQueue.open({
+    file: path.join(userData, "render-queue.json"),
+    folderLabel,
+    projectName: async (projectId) =>
+      (await drafts.snapshotWithProject(projectId)).project.project.name,
+    run: async (work, signal, onProgress) => {
+      try {
+        await projectRuntime.verifyDraftIntegrity(work.projectId);
+      } catch {
+        return {
+          state: "failed",
+          fileName: null,
+          message: exportIssues.integrity,
+        };
+      }
+      const view = await exports!.renderInFolder(
+        work.projectId,
+        work.request,
+        work.folder,
+        signal,
+        (progress) => {
+          if (progress.phase && progress.fraction !== null)
+            onProgress(progress.phase, progress.fraction);
+        },
+      );
+      if (view.status === "completed")
+        return {
+          state: "done",
+          fileName: view.result!.fileName,
+          message: view.message,
+        };
+      return {
+        state: view.message === exportIssues.cancelled ? "cancelled" : "failed",
+        fileName: null,
+        message: view.message,
+      };
+    },
+  });
+  renderQueue.subscribe((view) => {
+    if (window && !window.isDestroyed())
+      window.webContents.send(channels.renderQueueChanged, {
+        ok: true,
+        value: view,
+      });
+  });
+  const queueWork = async <T>(work: () => Promise<T>): Promise<T> => {
+    try {
+      return await work();
+    } catch (error) {
+      if (error instanceof MediaError) throw new UserFacingError(error.message);
+      throw error;
+    }
+  };
+  register(channels.renderQueueGet, async (request) => {
+    assertRenderQueueRequest(request);
+    const value = renderQueue!.get();
+    assertRenderQueueView(value);
+    return value;
+  });
+  register(channels.renderQueueEnqueue, async (request) => {
+    assertRenderQueueEnqueueRequest(request);
+    // One folder for the whole batch, chosen through the system dialog; the
+    // user adding the exports is the explicit export action.
+    if (!window) return renderQueue!.get();
+    const first = await queueWork(() =>
+      drafts.snapshotWithProject(request.jobs[0]!.project_id),
+    ).catch(() => {
+      throw new UserFacingError("This project could not be found.");
+    });
+    const chosen = await dialog.showOpenDialog(window, {
+      title: "Export to a folder",
+      defaultPath: ensureFolder(first.project.project.name, "Video"),
+      properties: ["openDirectory", "createDirectory"],
+    });
+    if (chosen.canceled || !chosen.filePaths[0]) return renderQueue!.get();
+    return queueWork(() =>
+      renderQueue!.enqueue(request.jobs, chosen.filePaths[0]!),
+    );
+  });
+  register(channels.renderQueueCancel, async (request) => {
+    assertRenderQueueJobRequest(request);
+    return renderQueue!.cancel(request.job_id);
+  });
+  register(channels.renderQueueCancelAll, async (request) => {
+    assertRenderQueueRequest(request);
+    return renderQueue!.cancelAll();
+  });
+  register(channels.renderQueueClear, async (request) => {
+    assertRenderQueueRequest(request);
+    return renderQueue!.clear();
   });
   transcription = new DesktopTranscriptionManager({
     projects,

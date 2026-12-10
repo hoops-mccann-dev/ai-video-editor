@@ -1108,6 +1108,35 @@ class DesktopIpcContractTests(unittest.TestCase):
         self.valid({'channel': 'export:reveal', 'payload': {'schema_version': '1.0', 'project_id': 'project-1'},
                     'response': {'ok': True, 'value': None}})
 
+    def test_render_queue_channels(self):
+        request = {'schema_version': '1.0'}
+        start = {'schema_version': '1.0', 'project_id': 'project-1', 'profile': 'youtube_1080p',
+                 'loudness': '-14', 'shorts': None}
+        job = {'id': 'rq-0123456789abcdef0123', 'projectId': 'project-1', 'label': 'My video',
+               'profile': 'youtube_1080p', 'loudness': '-14', 'withClips': False, 'state': 'running',
+               'phase': 'rendering', 'fraction': 0.4, 'fileName': None, 'folderName': 'Videos', 'message': None}
+        done = job | {'id': 'rq-0123456789abcdef0124', 'state': 'done', 'phase': None, 'fraction': None,
+                      'fileName': 'My video YouTube 1080p.mp4'}
+        interrupted = done | {'id': 'rq-0123456789abcdef0125', 'state': 'interrupted', 'fileName': None,
+                              'message': 'The app closed before this export finished. Add it to the queue again to retry.'}
+        view = {'jobs': [done, interrupted, job]}
+        ok = {'ok': True, 'value': view}
+        for channel in ['render-queue:get', 'render-queue:cancel-all', 'render-queue:clear']:
+            self.valid({'channel': channel, 'payload': request, 'response': ok})
+            self.invalid({'channel': channel, 'payload': request | {'path': '/tmp'}, 'response': ok})
+        self.valid({'channel': 'render-queue:enqueue',
+                    'payload': request | {'jobs': [start, start | {'profile': 'youtube_4k'}]}, 'response': ok})
+        for bad in [request | {'jobs': []}, request | {'jobs': [start] * 17},
+                    request | {'jobs': [start | {'path': '/tmp/x.mp4'}]},
+                    request | {'jobs': [start | {'profile': 'prores'}]}, request]:
+            self.invalid({'channel': 'render-queue:enqueue', 'payload': bad, 'response': ok})
+        self.valid({'channel': 'render-queue:cancel', 'payload': request | {'job_id': 'rq-0123456789abcdef0123'},
+                    'response': ok})
+        self.invalid({'channel': 'render-queue:cancel', 'payload': request | {'job_id': '../x'}, 'response': ok})
+        for leaked in [done | {'fileName': '/tmp/out.mp4'}, done | {'folderName': 'C:\Videos'},
+                       done | {'path': '/tmp'}, job | {'state': 'bogus'}]:
+            self.invalid({'channel': 'render-queue:get', 'payload': request, 'response': {'ok': True, 'value': {'jobs': [leaked]}}})
+
     def test_claude_channels_expose_no_credentials_paths_or_prices(self):
         thread = json.loads(
             (ROOT / 'docs/examples/desktop_ipc_claude.example.json').read_text(encoding='utf-8')

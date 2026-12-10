@@ -94,6 +94,12 @@ import type {
   ExportView,
 } from "../../../packages/domain/src/export-view.ts";
 import type {
+  RenderQueueEnqueueRequest,
+  RenderQueueJobRequest,
+  RenderQueueRequest,
+  RenderQueueView,
+} from "../../../packages/domain/src/render-queue-view.ts";
+import type {
   EditSummaryProjectRequest,
   EditSummaryUndoRequest,
   EditSummaryView,
@@ -354,6 +360,21 @@ export interface DesktopBridge {
   resetExport(request: ExportProjectRequest): Promise<Reply<ExportView>>;
   revealExport(request: ExportProjectRequest): Promise<Reply<null>>;
   openExport(request: ExportProjectRequest): Promise<Reply<null>>;
+  getRenderQueue(request: RenderQueueRequest): Promise<Reply<RenderQueueView>>;
+  /** Adds exports (after the user picks one folder); the explicit action. */
+  enqueueRenders(
+    request: RenderQueueEnqueueRequest,
+  ): Promise<Reply<RenderQueueView>>;
+  cancelRender(request: RenderQueueJobRequest): Promise<Reply<RenderQueueView>>;
+  cancelAllRenders(
+    request: RenderQueueRequest,
+  ): Promise<Reply<RenderQueueView>>;
+  clearFinishedRenders(
+    request: RenderQueueRequest,
+  ): Promise<Reply<RenderQueueView>>;
+  onRenderQueueChanged(
+    listener: (view: Reply<RenderQueueView>) => void,
+  ): () => void;
   listProjects(): Promise<Reply<ProjectView[]>>;
   createProject(request: ProjectRequest): Promise<Reply<ProjectView>>;
   createTwoSourceProject(
@@ -513,6 +534,12 @@ export const channels = Object.freeze({
   exportReset: "export:reset",
   exportReveal: "export:reveal",
   exportOpen: "export:open",
+  renderQueueGet: "render-queue:get",
+  renderQueueEnqueue: "render-queue:enqueue",
+  renderQueueCancel: "render-queue:cancel",
+  renderQueueCancelAll: "render-queue:cancel-all",
+  renderQueueClear: "render-queue:clear",
+  renderQueueChanged: "render-queue:changed",
   claudeGet: "claude:get",
   claudeCheck: "claude:check",
   claudeSignIn: "claude:sign-in",
