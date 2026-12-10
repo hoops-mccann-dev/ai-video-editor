@@ -10,6 +10,17 @@ import {
   type PublishTone,
   type PublishView,
 } from "../../../packages/domain/src/publish.ts";
+import type {
+  PublishProposal,
+  PublishProposalField,
+} from "../../../packages/domain/src/publish-proposal.ts";
+import {
+  firstSentence,
+  isNewProposal,
+  moreTitles,
+  offersField,
+  proposalStale,
+} from "./publish-proposal-ui.ts";
 import {
   youtubeBusy,
   type YoutubeUploadView,
@@ -83,6 +94,25 @@ export function setupPublishDialog(options: {
   const openFolder = element<HTMLButtonElement>("publish-folder-open");
   const upload = element<HTMLButtonElement>("publish-upload");
   const errorText = element("publish-error");
+  const thumbnailsTab = element<HTMLButtonElement>("publish-tab-thumbnails");
+  const thumbnailsPane = element("publish-thumbnails");
+  const claudeRow = element("publish-claude");
+  const ask = element<HTMLButtonElement>("publish-ask");
+  const askStop = element<HTMLButtonElement>("publish-ask-stop");
+  const moreTitlesButton = element<HTMLButtonElement>("publish-more-titles");
+  const claudeTitles = element("publish-claude-titles");
+  const claudeNote = element("publish-claude-note");
+  const conceptsStatus = element("publish-concepts-status");
+  const conceptsStop = element<HTMLButtonElement>("publish-concepts-stop");
+  const useDescription = element<HTMLButtonElement>("publish-use-description");
+  const useChapters = element<HTMLButtonElement>("publish-use-chapters");
+  const useTags = element<HTMLButtonElement>("publish-use-tags");
+  const conceptList = element("publish-concepts");
+  const conceptsNew = element<HTMLButtonElement>("publish-concepts-new");
+  const conceptsNote = element("publish-concepts-note");
+  const conceptBar = element("publish-concept-bar");
+  const conceptChosen = element<HTMLImageElement>("publish-concept-chosen");
+  const conceptUse = element<HTMLButtonElement>("publish-concept-use");
 
   fillPlatformLogos(dialog);
   let subject: PublishSubject | undefined;
@@ -97,6 +127,22 @@ export function setupPublishDialog(options: {
   /** The direct YouTube upload of this video or clip is running. */
   let uploading = false;
   let uploadPoll: number | undefined;
+  /** Claude is connected (a signed-in account); only then are its actions shown. */
+  let claudeReady = false;
+  /** The package Claude proposed for this video, if any (docs/59). */
+  let proposal: PublishProposal | null = null;
+  let proposalRunning = false;
+  let proposalPoll: number | undefined;
+  let titlesOpen = false;
+  /** The rendered pictures of the proposal's concepts (app:// addresses). */
+  /** Drawing state of the concepts of one proposal, kept until another arrives. */
+  let concepts: {
+    id: string;
+    urls: (string | null)[];
+    failed: boolean[];
+    error: string;
+  } | null = null;
+  let chosenConcept = 0;
 
   const request = (): PublishRequest => ({
     schema_version: "1.0",
@@ -120,6 +166,8 @@ export function setupPublishDialog(options: {
       tab.setAttribute("aria-pressed", String(tab.dataset.tab === name));
     youtubePane.hidden = name !== "youtube" || !kit;
     postsPane.hidden = name !== "posts" || !kit;
+    thumbnailsPane.hidden = name !== "thumbnails" || !kit;
+    if (name === "thumbnails" && kit) void renderConcepts();
   }
 
   function currentTab(): string {
@@ -145,6 +193,7 @@ export function setupPublishDialog(options: {
     drawTags();
     countTitle();
     drawThumb();
+    drawClaude();
     postX.value = kit.posts.x;
     countX();
     redditTitle.value = kit.posts.redditTitle;
@@ -170,7 +219,9 @@ export function setupPublishDialog(options: {
           return chip;
         }),
     );
-    chaptersBox.hidden = kit.youtube.chapters.length === 0;
+    chaptersBox.hidden =
+      kit.youtube.chapters.length === 0 &&
+      !offersField(usableProposal(), kit, "chapters");
     chapters.replaceChildren(
       ...kit.youtube.chapters.map((chapter, index) => {
         const item = document.createElement("li");
@@ -284,6 +335,308 @@ export function setupPublishDialog(options: {
     };
   }
 
+  function isVideo(): boolean {
+    return subject?.kind === "video";
+  }
+
+  /** The proposal, unless the edit has changed since it was made. */
+  function usableProposal(): PublishProposal | null {
+    return proposal && kit && !proposalStale(proposal, kit.subject.durationUs)
+      ? proposal
+      : null;
+  }
+
+  function claudeMessage(text: string | null): void {
+    for (const note of [claudeNote, conceptsStatus]) {
+      note.textContent = text ?? "";
+      note.hidden = !text;
+    }
+  }
+
+  /** What Claude can offer here: the actions, the title ideas and the per-field links. */
+  function drawClaude(): void {
+    const usable = usableProposal();
+    const show = isVideo() && claudeReady;
+    claudeRow.hidden = !show && !usable;
+    ask.hidden = !show;
+    ask.disabled = busy || proposalRunning;
+    askStop.hidden = !show || !proposalRunning;
+    conceptsStop.hidden = !show || !proposalRunning;
+    const titles = usable ? moreTitles(usable, titleInput.value) : [];
+    moreTitlesButton.hidden = titles.length === 0;
+    moreTitlesButton.textContent = `${titles.length} more title ${
+      titles.length === 1 ? "idea" : "ideas"
+    }`;
+    moreTitlesButton.setAttribute("aria-expanded", String(titlesOpen));
+    claudeTitles.hidden = titles.length === 0 || !titlesOpen;
+    claudeTitles.replaceChildren(
+      ...titles.map(({ index, title }) => {
+        const chip = document.createElement("button");
+        chip.type = "button";
+        chip.className = "chip";
+        chip.textContent = title;
+        chip.setAttribute("aria-label", `Use Claude's title: ${title}`);
+        chip.disabled = busy || proposalRunning;
+        chip.addEventListener("click", () => {
+          titlesOpen = false;
+          void accept(["title"], index);
+        });
+        return chip;
+      }),
+    );
+    for (const [button, field] of [
+      [useDescription, "description"],
+      [useChapters, "chapters"],
+      [useTags, "tags"],
+    ] as const) {
+      button.hidden = !offersField(usable, kit, field);
+      button.disabled = busy || proposalRunning;
+    }
+    if (proposal && !usable && kit)
+      claudeMessage("The edit changed since this proposal. Ask Claude again.");
+    const wantsTab = isVideo() && (claudeReady || usable !== null);
+    thumbnailsTab.hidden = !wantsTab;
+    if (!wantsTab && currentTab() === "thumbnails") showTab("youtube");
+    conceptsNew.disabled = busy || proposalRunning || !claudeReady;
+    conceptsNew.hidden = !claudeReady;
+  }
+
+  /** Takes the named fields of Claude's proposal into the publish text, after saving what is typed. */
+  async function accept(
+    fields: PublishProposalField[],
+    titleIndex?: number,
+  ): Promise<void> {
+    const current = usableProposal();
+    if (!subject || !current || busy || proposalRunning) return;
+    if (!(await save())) return;
+    const attempt = generation;
+    busy = true;
+    fail(null);
+    draw();
+    const reply = await window.desktop
+      .acceptPublishProposal({
+        ...request(),
+        proposal_id: current.id,
+        fields,
+        ...(titleIndex === undefined ? {} : { title_index: titleIndex }),
+      })
+      .catch(() => null);
+    if (attempt !== generation) return;
+    busy = false;
+    if (reply?.ok) {
+      kit = reply.value.kit ?? kit;
+      proposal = reply.value.proposal;
+      say(reply.value.message);
+    } else fail(reply ? reply.message : "That could not be taken over.");
+    draw();
+  }
+
+  /** Reads whether Claude is signed in and whether a proposal (or a run) is waiting. */
+  async function loadClaude(attempt: number): Promise<void> {
+    if (!subject || !isVideo()) return;
+    const connection = await window.desktop.getClaude().catch(() => null);
+    if (attempt !== generation) return;
+    claudeReady =
+      connection?.ok === true && connection.value.status === "signed_in";
+    const reply = await window.desktop
+      .getPublishProposal(request())
+      .catch(() => null);
+    if (attempt !== generation) return;
+    if (reply?.ok) {
+      proposal = reply.value.proposal;
+      proposalRunning = reply.value.running;
+    }
+    drawClaude();
+    if (proposalRunning) void watchProposal(attempt, proposal);
+  }
+
+  /** Follows the publishing run until it ends, then says what it left. */
+  async function watchProposal(
+    attempt: number,
+    before: PublishProposal | null,
+  ): Promise<void> {
+    window.clearTimeout(proposalPoll);
+    proposalPoll = undefined;
+    if (!subject || attempt !== generation) return;
+    claudeMessage("Claude is working on it.");
+    const reply = await window.desktop
+      .getPublishProposal(request())
+      .catch(() => null);
+    if (!subject || attempt !== generation) return;
+    if (reply?.ok) {
+      proposal = reply.value.proposal;
+      proposalRunning = reply.value.running;
+    }
+    if (proposalRunning) {
+      drawClaude();
+      proposalPoll = window.setTimeout(
+        () => void watchProposal(attempt, before),
+        1500,
+      );
+      return;
+    }
+    if (isNewProposal(before, proposal)) claudeMessage(null);
+    else {
+      const thread = await window.desktop
+        .getClaudeThread({
+          schema_version: "1.0",
+          project_id: subject.projectId,
+        })
+        .catch(() => null);
+      if (!subject || attempt !== generation) return;
+      const note = thread?.ok ? thread.value.message : null;
+      claudeMessage(
+        note
+          ? firstSentence(note)
+          : "Claude did not leave a proposal. Try again.",
+      );
+    }
+    draw();
+  }
+
+  async function askClaude(): Promise<void> {
+    if (!subject || busy || proposalRunning) return;
+    const attempt = generation;
+    const before = proposal;
+    fail(null);
+    claudeMessage(null);
+    const reply = await window.desktop
+      .startPublishProposal(request())
+      .catch(() => null);
+    if (attempt !== generation) return;
+    if (!reply?.ok) {
+      fail(reply ? reply.message : "Claude could not be asked.");
+      return;
+    }
+    proposalRunning = reply.value.running;
+    drawClaude();
+    void watchProposal(attempt, before);
+  }
+
+  async function stopClaude(): Promise<void> {
+    if (!subject) return;
+    const reply = await window.desktop
+      .interruptClaudeThread({
+        schema_version: "1.0",
+        project_id: subject.projectId,
+      })
+      .catch(() => null);
+    if (reply && !reply.ok) fail(reply.message);
+  }
+
+  function drawConcepts(): void {
+    const usable = usableProposal();
+    const state = usable && concepts?.id === usable.id ? concepts : null;
+    const hadFocus = conceptList.contains(document.activeElement);
+    conceptList.replaceChildren(
+      ...(state?.urls ?? []).map((url, index) => {
+        const overlay = usable?.thumbnails[index]?.overlay_text ?? "";
+        const button = document.createElement("button");
+        button.type = "button";
+        button.className = "publish-concept";
+        button.setAttribute("role", "radio");
+        button.setAttribute("aria-checked", String(index === chosenConcept));
+        button.tabIndex = index === chosenConcept ? 0 : -1;
+        button.setAttribute("aria-label", `Thumbnail ${index + 1}: ${overlay}`);
+        if (url) {
+          const picture = document.createElement("img");
+          picture.src = url;
+          picture.alt = "";
+          button.append(picture);
+        } else {
+          const waiting = document.createElement("span");
+          waiting.className = "concept-waiting";
+          waiting.textContent = state?.failed[index]
+            ? "Could not be drawn"
+            : "Drawing…";
+          button.append(waiting);
+        }
+        button.addEventListener("click", () => {
+          chosenConcept = index;
+          drawConcepts();
+        });
+        button.addEventListener("keydown", (event) => {
+          const count = state?.urls.length ?? 0;
+          const step =
+            event.key === "ArrowRight" || event.key === "ArrowDown"
+              ? 1
+              : event.key === "ArrowLeft" || event.key === "ArrowUp"
+                ? -1
+                : 0;
+          if (step === 0 && event.key !== "Home" && event.key !== "End") return;
+          const next =
+            event.key === "Home"
+              ? 0
+              : event.key === "End"
+                ? count - 1
+                : (index + step + count) % count;
+          event.preventDefault();
+          chosenConcept = next;
+          drawConcepts();
+          (conceptList.children[next] as HTMLElement | undefined)?.focus();
+        });
+        return button;
+      }),
+    );
+    if (hadFocus && !conceptList.contains(document.activeElement))
+      (conceptList.children[chosenConcept] as HTMLElement | undefined)?.focus();
+    const chosen = state?.urls[chosenConcept] ?? null;
+    conceptBar.hidden = !chosen;
+    if (chosen) conceptChosen.src = chosen;
+    conceptUse.disabled = busy || proposalRunning;
+    const note =
+      state?.error ||
+      (!usable && claudeReady
+        ? "No thumbnails yet. Make new ones to ask Claude."
+        : "");
+    conceptsNote.textContent = note;
+    conceptsNote.hidden = !note;
+  }
+
+  /**
+   * Draws the proposal's concepts one after another. It starts once per
+   * proposal (a failure is not retried by a redraw, only by opening the tab
+   * again) and never while a thumbnail is being saved.
+   */
+  async function renderConcepts(): Promise<void> {
+    const usable = usableProposal();
+    const attempt = generation;
+    if (!subject || !usable || busy || concepts?.id === usable.id) {
+      drawConcepts();
+      return;
+    }
+    const state = {
+      id: usable.id,
+      urls: usable.thumbnails.map((): string | null => null),
+      failed: usable.thumbnails.map(() => false),
+      error: "",
+    };
+    concepts = state;
+    chosenConcept = 0;
+    drawConcepts();
+    for (let index = 0; index < usable.thumbnails.length; index++) {
+      const reply = await window.desktop
+        .renderPublishThumbnail({
+          ...request(),
+          proposal_id: state.id,
+          concept_index: index,
+        })
+        .catch(() => null);
+      if (!subject || attempt !== generation || concepts !== state) return;
+      if (reply?.ok) state.urls[index] = reply.value.url;
+      else {
+        state.failed[index] = true;
+        if (!state.error)
+          state.error = reply
+            ? firstSentence(reply.message)
+            : "A thumbnail could not be drawn.";
+      }
+      if (state.failed[chosenConcept] && state.urls[index])
+        chosenConcept = index;
+      drawConcepts();
+    }
+  }
+
   function apply(reply: Reply | null, fallback: string): boolean {
     if (!reply?.ok) {
       fail(reply && !reply.ok ? reply.message : fallback);
@@ -351,6 +704,8 @@ export function setupPublishDialog(options: {
     if (subject && !kit && !busy && !errorText.textContent) await write();
     // An upload started earlier for this subject keeps showing its progress.
     if (subject && kit) void watchUpload(generation);
+    if (subject && kit) await loadClaude(generation);
+    if (subject && kit) draw();
   }
 
   /** The upload button becomes the cancel button while an upload runs. */
@@ -447,7 +802,11 @@ export function setupPublishDialog(options: {
 
   for (const tab of tabs)
     // Only the pane changes: redrawing would replace unsaved typing.
-    tab.addEventListener("click", () => showTab(tab.dataset.tab ?? "youtube"));
+    tab.addEventListener("click", () => {
+      // Opening the tab again tries the concepts that failed once more.
+      if (tab.dataset.tab === "thumbnails" && concepts?.error) concepts = null;
+      showTab(tab.dataset.tab ?? "youtube");
+    });
 
   for (const field of [titleInput, intro, redditTitle, redditBody])
     field.addEventListener("input", queueSave);
@@ -513,6 +872,35 @@ export function setupPublishDialog(options: {
       );
     })();
   });
+  ask.addEventListener("click", () => void askClaude());
+  conceptsNew.addEventListener("click", () => void askClaude());
+  askStop.addEventListener("click", () => void stopClaude());
+  conceptsStop.addEventListener("click", () => void stopClaude());
+  moreTitlesButton.addEventListener("click", () => {
+    titlesOpen = !titlesOpen;
+    drawClaude();
+  });
+  useDescription.addEventListener("click", () => void accept(["description"]));
+  useChapters.addEventListener("click", () => void accept(["chapters"]));
+  useTags.addEventListener("click", () => void accept(["tags"]));
+  titleInput.addEventListener("input", drawClaude);
+  conceptUse.addEventListener("click", () => {
+    void (async () => {
+      if (!subject || !(await save())) return;
+      const index = chosenConcept;
+      const drawn = concepts;
+      if (!drawn) return;
+      await run(
+        () =>
+          window.desktop.usePublishThumbnail({
+            ...request(),
+            proposal_id: drawn.id,
+            concept_index: index,
+          }),
+        "The thumbnail could not be saved.",
+      );
+    })();
+  });
   again.addEventListener("click", () => void write());
   copyAll.addEventListener("click", () => {
     void (async () => {
@@ -545,6 +933,8 @@ export function setupPublishDialog(options: {
     busy = false;
     window.clearTimeout(uploadPoll);
     uploadPoll = undefined;
+    window.clearTimeout(proposalPoll);
+    proposalPoll = undefined;
     uploading = false;
     upload.textContent = "Upload to YouTube";
     const opener = subject?.opener;
@@ -568,6 +958,16 @@ export function setupPublishDialog(options: {
       busy = false;
       uploading = false;
       window.clearTimeout(uploadPoll);
+      window.clearTimeout(proposalPoll);
+      proposalPoll = undefined;
+      claudeReady = false;
+      proposal = null;
+      proposalRunning = false;
+      titlesOpen = false;
+      concepts = null;
+      chosenConcept = 0;
+      conceptsNote.textContent = "";
+      claudeMessage(null);
       upload.textContent = "Upload to YouTube";
       heading.textContent =
         next.kind === "video" ? "Publish your video" : "Publish this short";

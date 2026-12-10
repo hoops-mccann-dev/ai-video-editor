@@ -665,17 +665,29 @@ class DesktopIpcContractTests(unittest.TestCase):
 
     def test_publish_thumbnail_render_channel(self):
         request = {'schema_version': '1.0', 'project_id': 'project-1', 'kind': 'video', 'subject_id': 'project-1',
-                   'concept_index': 1}
+                   'concept_index': 1, 'proposal_id': 'abc123'}
         view = {'concept_index': 1, 'width': 1280, 'height': 720, 'bytes': 250000,
                 'url': 'urushi://app/thumbnails/project-1/1/0a1b2c3d4e5f'}
         self.valid({'channel': 'publish:thumbnail-render', 'payload': request, 'response': {'ok': True, 'value': view}})
         self.valid({'channel': 'publish:thumbnail-render', 'payload': request, 'response': {'ok': False, 'message': 'x'}})
         for wrong in [dict(request, concept_index=3), dict(request, concept_index=-1), dict(request, kind='short'),
-                      dict(request, path='C:/x.jpg'), {k: v for k, v in request.items() if k != 'concept_index'}]:
+                      dict(request, path='C:/x.jpg'), {k: v for k, v in request.items() if k != 'concept_index'},
+                      {k: v for k, v in request.items() if k != 'proposal_id'}, dict(request, proposal_id='../x')]:
             self.invalid({'channel': 'publish:thumbnail-render', 'payload': wrong, 'response': {'ok': True, 'value': view}})
         for wrong in [dict(view, width=1920), dict(view, bytes=3 * 1024 * 1024), dict(view, url='C:/thumbs/1.jpg'),
                       dict(view, url='urushi://app/thumbnails/project-1/1/..'), dict(view, path='C:/x.jpg')]:
             self.invalid({'channel': 'publish:thumbnail-render', 'payload': request, 'response': {'ok': True, 'value': wrong}})
+
+    def test_publish_thumbnail_use_channel(self):
+        request = {'schema_version': '1.0', 'project_id': 'project-1', 'kind': 'video', 'subject_id': 'project-1',
+                   'concept_index': 2, 'proposal_id': 'abc123'}
+        saved = {'kit': None, 'folder': None, 'message': 'Thumbnail saved.'}
+        self.valid({'channel': 'publish:thumbnail-use', 'payload': request, 'response': {'ok': True, 'value': saved}})
+        self.valid({'channel': 'publish:thumbnail-use', 'payload': request, 'response': {'ok': False, 'message': 'x'}})
+        for wrong in [dict(request, concept_index=3), dict(request, kind='short'), dict(request, path='C:/x.jpg'),
+                      {k: v for k, v in request.items() if k != 'concept_index'},
+                      {k: v for k, v in request.items() if k != 'proposal_id'}]:
+            self.invalid({'channel': 'publish:thumbnail-use', 'payload': wrong, 'response': {'ok': True, 'value': saved}})
 
     def test_reddit_package_channels_never_post_and_carry_no_path(self):
         stored = json.loads((ROOT / 'docs/examples/reddit_communities.example.json').read_text(encoding='utf8'))

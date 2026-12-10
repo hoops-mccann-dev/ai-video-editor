@@ -5003,6 +5003,95 @@ button.short-preview:hover:not(:disabled) {
 .publish-thumb-box button {
   align-self: stretch;
 }
+.publish-claude {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+  align-items: center;
+}
+.publish-claude[hidden],
+.publish-claude button[hidden] {
+  display: none;
+}
+.publish-claude button.link-button,
+.publish-field-head button.link-button {
+  padding: var(--space-1) var(--space-2);
+}
+.publish-field-head {
+  display: flex;
+  gap: var(--space-3);
+  align-items: center;
+  justify-content: space-between;
+}
+.publish-field-head button[hidden] {
+  display: none;
+}
+.publish-concepts {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+}
+.publish-concepts:empty {
+  display: none;
+}
+button.publish-concept {
+  position: relative;
+  display: block;
+  padding: 0;
+  overflow: hidden;
+  aspect-ratio: 16 / 9;
+  background: #000;
+  border: 2px solid transparent;
+  border-radius: var(--radius);
+}
+button.publish-concept img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+button.publish-concept[aria-checked="true"] {
+  border-color: var(--accent);
+}
+button.publish-concept[aria-checked="true"]::after {
+  position: absolute;
+  top: var(--space-2);
+  right: var(--space-2);
+  display: grid;
+  width: 24px;
+  height: 24px;
+  color: #fff;
+  font-weight: 700;
+  background: var(--accent);
+  border-radius: 50%;
+  content: "✓";
+  place-items: center;
+}
+button.publish-concept .concept-waiting {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  color: #fff;
+  place-items: center;
+}
+.publish-concept-bar {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-3);
+  align-items: center;
+}
+.publish-concept-bar[hidden] {
+  display: none;
+}
+.publish-concept-bar img {
+  width: 128px;
+  height: 72px;
+  object-fit: cover;
+  border-radius: var(--radius);
+}
+.publish-concept-bar button {
+  margin-left: auto;
+}
 
 /* Magic Edit: the other ways to edit are always in view, as two cards. */
 .auto-edit-actions {

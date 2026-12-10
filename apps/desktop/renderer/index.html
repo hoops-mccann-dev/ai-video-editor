@@ -1792,6 +1792,15 @@
         >
           Posts
         </button>
+        <button
+          type="button"
+          id="publish-tab-thumbnails"
+          aria-pressed="false"
+          data-tab="thumbnails"
+          hidden
+        >
+          Thumbnails
+        </button>
       </div>
       <div id="publish-body" class="publish-body">
         <div id="publish-youtube" class="publish-pane" data-brand="youtube">
@@ -1815,15 +1824,73 @@
             <span id="publish-title-count" class="count-text"></span>
           </div>
           <div id="publish-ideas" class="publish-ideas"></div>
-          <label class="field-label" for="publish-intro">Description</label>
+          <div id="publish-claude" class="publish-claude" hidden>
+            <button type="button" id="publish-ask" class="link-button">
+              Ask Claude
+            </button>
+            <button
+              type="button"
+              id="publish-ask-stop"
+              class="link-button"
+              hidden
+            >
+              Stop
+            </button>
+            <button
+              type="button"
+              id="publish-more-titles"
+              class="link-button"
+              aria-expanded="false"
+              aria-controls="publish-claude-titles"
+              hidden
+            ></button>
+          </div>
+          <div
+            id="publish-claude-titles"
+            class="publish-ideas"
+            aria-label="Claude's title ideas"
+            hidden
+          ></div>
+          <p id="publish-claude-note" class="muted" role="status" hidden></p>
+          <div class="publish-field-head">
+            <label class="field-label" for="publish-intro">Description</label>
+            <button
+              type="button"
+              id="publish-use-description"
+              class="link-button"
+              hidden
+            >
+              Use Claude's
+            </button>
+          </div>
           <textarea id="publish-intro" rows="5" maxlength="4000"></textarea>
           <div id="publish-chapters-box" hidden>
-            <span class="field-label">Chapters</span>
+            <div class="publish-field-head">
+              <span class="field-label">Chapters</span>
+              <button
+                type="button"
+                id="publish-use-chapters"
+                class="link-button"
+                hidden
+              >
+                Use Claude's
+              </button>
+            </div>
             <ol id="publish-chapters" class="publish-chapters"></ol>
           </div>
           <div class="publish-lower">
             <div class="publish-tags-box">
-              <label class="field-label" for="publish-tag-input">Tags</label>
+              <div class="publish-field-head">
+                <label class="field-label" for="publish-tag-input">Tags</label>
+                <button
+                  type="button"
+                  id="publish-use-tags"
+                  class="link-button"
+                  hidden
+                >
+                  Use Claude's
+                </button>
+              </div>
               <div id="publish-tag-editor" class="tag-editor">
                 <span id="publish-tag-chips" class="tag-chips"></span>
                 <input
@@ -1847,6 +1914,43 @@
                 Save thumbnail
               </button>
             </div>
+          </div>
+        </div>
+        <div id="publish-thumbnails" class="publish-pane" hidden>
+          <div class="publish-field-head">
+            <strong id="publish-concepts-title">From your footage</strong>
+            <button type="button" id="publish-concepts-new" class="link-button">
+              Make new ones
+            </button>
+            <button
+              type="button"
+              id="publish-concepts-stop"
+              class="link-button"
+              hidden
+            >
+              Stop
+            </button>
+          </div>
+          <p
+            id="publish-concepts-status"
+            class="muted"
+            role="status"
+            hidden
+          ></p>
+          <div
+            id="publish-concepts"
+            class="publish-concepts"
+            role="radiogroup"
+            aria-labelledby="publish-concepts-title"
+          ></div>
+          <p id="publish-concepts-note" class="muted" role="status" hidden></p>
+          <div id="publish-concept-bar" class="publish-concept-bar" hidden>
+            <strong>Selected thumbnail</strong>
+            <img id="publish-concept-chosen" alt="" width="128" height="72" />
+            <span class="muted">1280 x 720, under 2 MB</span>
+            <button type="button" id="publish-concept-use" class="primary">
+              Use this thumbnail
+            </button>
           </div>
         </div>
         <div id="publish-posts" class="publish-pane" hidden>
