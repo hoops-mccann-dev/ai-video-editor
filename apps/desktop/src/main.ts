@@ -234,6 +234,12 @@ import { DesktopStemPreviews } from "./stem-previews.ts";
 import { CaptionSettingsStore } from "./caption-settings.ts";
 import { ProjectSettingsStore } from "./project-settings.ts";
 import { removeProjectSideFiles } from "./project-removal.ts";
+import { DesktopWaveforms } from "./waveforms.ts";
+import {
+  assertWaveformRequest,
+  waveformLimits,
+  type WaveformView,
+} from "../../../packages/domain/src/waveform-view.ts";
 import {
   assertSoundAddRequest,
   assertSoundRemoveRequest,
@@ -430,6 +436,7 @@ let recorder: DesktopRecorder | undefined;
 let obsBridge: ObsBridge | undefined;
 let playbackProxies: DesktopPlaybackProxies | undefined;
 let stemPreviews: DesktopStemPreviews | undefined;
+let waveforms: DesktopWaveforms | undefined;
 let shortClips: DesktopShortClips | undefined;
 let shortcutService: ShortcutService | undefined;
 app.on("will-quit", () => {
@@ -466,6 +473,7 @@ app.on("before-quit", (event) => {
       Promise.resolve().then(() => recorder?.close()),
       Promise.resolve().then(() => playbackProxies?.close()),
       Promise.resolve().then(() => stemPreviews?.close()),
+      Promise.resolve().then(() => waveforms?.close()),
       Promise.resolve().then(() => shortClips?.close()),
     ]).then(() => {
       servicesClosed = true;
@@ -1283,6 +1291,59 @@ async function start(): Promise<void> {
     }
     throw new UserFacingError("The draft changed. Try again.");
   };
+  register(channels.waveformGet, async (request) => {
+    assertWaveformRequest(request);
+    if (activeProjectId !== request.project_id)
+      throw new UserFacingError("Open this project first.");
+    const { project } = await drafts.snapshotWithProject(request.project_id);
+    const sources =
+      project.schema_version === "1.1" ? project.sources : [project.source];
+    const probes =
+      project.schema_version === "1.1"
+        ? project.source_probes
+        : [project.source_probe];
+    const index = sources.findIndex(
+      (source) => source.source_id === request.source_id,
+    );
+    if (index < 0)
+      throw new UserFacingError("This recording is not in the project.");
+    const source = sources[index]!;
+    const streams =
+      (probes[index] as { streams?: { codec_type?: unknown }[] }).streams ?? [];
+    const empty: WaveformView = {
+      schema_version: "1.0",
+      project_id: request.project_id,
+      source_id: request.source_id,
+      peaks_per_second: waveformLimits.peaksPerSecond,
+      count: 0,
+      peaks: "",
+    };
+    // A recording with separate sound files shows their mix; otherwise its
+    // own audio. Without audio there is nothing to draw.
+    const stems = await stemFiles(request.source_id);
+    if (!stems && !streams.some((stream) => stream.codec_type === "audio"))
+      return empty;
+    let summary;
+    try {
+      summary = await waveforms!.get(request.source_id, {
+        paths: stems
+          ? [stems.microphonePath, stems.computerSoundPath]
+          : [source.managed_path],
+        identity: source.sha256,
+      });
+    } catch {
+      throw new UserFacingError("The sound picture could not be made.");
+    }
+    return {
+      ...empty,
+      count: summary.count,
+      peaks: Buffer.from(
+        summary.data.buffer,
+        summary.data.byteOffset,
+        summary.data.byteLength,
+      ).toString("base64"),
+    };
+  });
   register(channels.soundsGet, async (request) => {
     assertSoundsRequest(request);
     return soundsView(request.project_id);
@@ -1959,6 +2020,10 @@ async function start(): Promise<void> {
     root: path.join(userData, "stem-previews"),
     stems: (sourceId) => stemFiles(sourceId),
   });
+  waveforms = new DesktopWaveforms({
+    ffmpeg: mediaExecutables.ffmpeg,
+    root: path.join(userData, "waveforms"),
+  });
   const playbackSources = async (projectId: string) => {
     const { project } = await drafts.snapshotWithProject(projectId);
     const sources =
@@ -2088,7 +2153,19 @@ async function start(): Promise<void> {
     // A recording with separate sound files plays them mixed at the
     // project's computer sound level; anything else plays as it is.
     const level = (await effectiveAudio(projectId)).computerSoundDb ?? 0;
-    return stemPreviews!.resolve(sourceId, resolved, level);
+    // Part gains of this recording go into the mixed copy in source time.
+    const gains = (
+      (await drafts.snapshot(projectId)).draft.timeline.gains ?? []
+    )
+      .filter((gain) => gain.source_id === sourceId)
+      .map((gain) => ({
+        startUs: gain.source_start_us,
+        endUs: gain.source_end_us,
+        gainDb: gain.gain_db,
+        rampIn: true,
+        rampOut: true,
+      }));
+    return stemPreviews!.resolve(sourceId, resolved, level, gains);
   };
   const activeExportProject = (projectId: string) => {
     if (activeProjectId !== projectId)

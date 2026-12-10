@@ -20,6 +20,7 @@ import {
 } from "./delivery-presets.ts";
 import { mixSoundLayers, type SoundMixLayer } from "./sound-mix.ts";
 import { mixStems, type StemMixRequest } from "./stem-mix.ts";
+import { applyGainSpans, type GainSpan } from "./gain-ranges.ts";
 import { fadeClipEdges, joinFadeFrames } from "./join-fade.ts";
 import { atempoChain } from "../../domain/src/speed.ts";
 import type { PresentationTiming } from "./presentation-timing.ts";
@@ -782,6 +783,13 @@ export interface ExportRequest {
    * audio. The recording needs audio.
    */
   stems?: StemMixRequest;
+  /**
+   * Louder or quieter parts of the recordings' audio, in output time. They
+   * apply to the assembled recording audio (voice and computer sound
+   * together) after cleanup and before music and effects; audio outside
+   * them is not touched. The recording needs audio.
+   */
+  gains?: readonly GainSpan[];
 }
 
 export interface ExportComposition {
@@ -1275,6 +1283,13 @@ export async function exportDraft(
       } else if (cleanup && (cleanup.normalize || cleanup.denoise)) {
         canonicalAudioSha256 = await clean(cleanup.normalize, cleanup.denoise);
       }
+      if (request.gains?.length)
+        canonicalAudioSha256 = await applyGainSpans({
+          audio,
+          audioPath,
+          sampleCount: plan.sampleCount,
+          spans: request.gains,
+        });
       // Music and effects go in after the speech has been cleaned, so they
       // keep their own level; the mix becomes the canonical audio.
       if (request.sounds?.layers.length)

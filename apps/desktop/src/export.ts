@@ -42,6 +42,11 @@ import {
   type ZoomInterval,
 } from "../../../packages/domain/src/zoom.ts";
 import {
+  gainIntervals,
+  windowGainIntervals,
+  type GainInterval,
+} from "../../../packages/domain/src/gain.ts";
+import {
   graphicIntervals,
   type GraphicInterval,
 } from "../../../packages/domain/src/graphics.ts";
@@ -187,6 +192,8 @@ interface Job {
   captions: { cues: CaptionCue[]; settings: CaptionSettings } | null;
   audio: AudioSettings;
   zooms: ZoomInterval[];
+  /** Louder or quieter parts of the recording audio, in output time. */
+  gains: GainInterval[];
   graphics: GraphicInterval[];
   /** Camera and screen arrangements in the exported output's own time. */
   layouts: LayoutInterval[];
@@ -268,6 +275,8 @@ export async function planDraft(
   snapshot: DraftProjectReadResult;
   /** The draft's zooms in the exported output's own time. */
   zooms: ZoomInterval[];
+  /** The draft's part gains in the exported output's own time. */
+  gains: GainInterval[];
   /** The draft's graphics in the exported output's own time. */
   graphics: GraphicInterval[];
   /** The draft's camera layouts in the exported output's own time. */
@@ -385,6 +394,16 @@ export async function planDraft(
       ),
     });
   }
+  const allGains = gainIntervals(snapshot.draft.timeline.gains ?? [], mapped);
+  const gains = window
+    ? windowGainIntervals(allGains, window.startUs, window.endUs).map(
+        (interval) => ({
+          ...interval,
+          startUs: Math.floor(interval.startUs / factor),
+          endUs: Math.floor(interval.endUs / factor),
+        }),
+      )
+    : allGains;
   // Sound layers are mixed into whole-draft exports; a picture or a short
   // clip of a window of the draft carries none.
   const sounds = window
@@ -398,6 +417,7 @@ export async function planDraft(
     plan: planExport(clips, exportSources),
     snapshot,
     zooms,
+    gains,
     graphics,
     layouts,
     sounds,
@@ -565,7 +585,7 @@ export class DesktopExports {
       this.fail(projectId, profile, error);
       return this.get(projectId);
     }
-    const { plan, snapshot, zooms, graphics, layouts, sounds } = draft;
+    const { plan, snapshot, zooms, gains, graphics, layouts, sounds } = draft;
     // The camera that goes with the layouts' recording, found before the
     // save dialog so a missing camera file stops the export early.
     let camera: Job["camera"] = null;
@@ -754,6 +774,7 @@ export class DesktopExports {
       audio,
       captions: captions && captions.cues.length ? captions : null,
       zooms,
+      gains,
       graphics,
       layouts,
       camera,
@@ -868,6 +889,7 @@ export class DesktopExports {
         joinFadeMs: 8,
         ...(job.sounds.length ? { sounds: { layers: job.sounds } } : {}),
         ...(job.stems ? { stems: job.stems } : {}),
+        ...(job.gains.length ? { gains: job.gains } : {}),
         ...composition(job, plan.format.video, graphics),
         onProgress: (progress) =>
           this.report(

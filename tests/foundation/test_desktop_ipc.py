@@ -1404,5 +1404,21 @@ class DesktopIpcContractTests(unittest.TestCase):
                     dict(view, layers=[dict(layer, timeline_range={'start_us': 5, 'end_us': 5, 'x': 1})])]:
             self.invalid({'channel': 'sounds:get', 'payload': request, 'response': {'ok': True, 'value': bad}})
 
+    def test_waveform_peaks_are_path_free_and_match_their_count(self):
+        request = {'schema_version': '1.0', 'project_id': 'project-1', 'source_id': 'source-1'}
+        peaks = 'AAECAwQF'
+        view = dict(request, peaks_per_second=100, count=3, peaks=peaks)
+        self.valid({'channel': 'waveform:get', 'payload': request, 'response': {'ok': True, 'value': view}})
+        self.valid({'channel': 'waveform:get', 'payload': request,
+                    'response': {'ok': True, 'value': dict(view, count=0, peaks='')}})
+        self.valid({'channel': 'waveform:get', 'payload': request,
+                    'response': {'ok': False, 'message': 'Open this project first.'}})
+        for bad in [dict(request, path='/x.wav'), dict(request, source_id='../x'),
+                    {'schema_version': '1.0', 'project_id': 'project-1'}]:
+            self.invalid({'channel': 'waveform:get', 'payload': bad, 'response': {'ok': True, 'value': view}})
+        for bad in [dict(view, peaks_per_second=50), dict(view, peaks='not base64!'),
+                    dict(view, count=-1), dict(view, path='/x'), dict(view, count=1441000)]:
+            self.invalid({'channel': 'waveform:get', 'payload': request, 'response': {'ok': True, 'value': bad}})
+
 if __name__ == '__main__':
     unittest.main()

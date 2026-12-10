@@ -1,6 +1,7 @@
 import { createHash } from "node:crypto";
 import { mkdir, readdir, rm, stat } from "node:fs/promises";
 import { join } from "node:path";
+import type { GainSpan } from "../../../packages/media-engine/src/gain-ranges.ts";
 import { createStemPreview } from "../../../packages/media-engine/src/preview-mix.ts";
 
 export interface StemPreviewFiles {
@@ -57,10 +58,18 @@ export class DesktopStemPreviews {
     sourceId: string,
     base: ResolvedPlayback,
     computerSoundDb: number,
+    gains: readonly GainSpan[] = [],
   ): Promise<ResolvedPlayback> {
     const info = await stat(base.path).catch(() => null);
     if (!info?.isFile()) return base;
-    const key = [sourceId, base.path, info.size, info.mtimeMs, computerSoundDb]
+    const key = [
+      sourceId,
+      base.path,
+      info.size,
+      info.mtimeMs,
+      computerSoundDb,
+      JSON.stringify(gains),
+    ]
       .map(String)
       .join("|");
     let entry = this.entries.get(sourceId);
@@ -68,7 +77,7 @@ export class DesktopStemPreviews {
       entry = {
         key,
         copy: this.queued(() =>
-          this.make(sourceId, base, info, computerSoundDb),
+          this.make(sourceId, base, info, computerSoundDb, gains),
         ).catch(() => null),
       };
       this.entries.set(sourceId, entry);
@@ -91,6 +100,7 @@ export class DesktopStemPreviews {
     base: ResolvedPlayback,
     info: { size: number; mtimeMs: number },
     computerSoundDb: number,
+    gains: readonly GainSpan[],
   ): Promise<string | null> {
     if (this.controller.signal.aborted) return null;
     const files = await this.stems(sourceId);
@@ -98,13 +108,14 @@ export class DesktopStemPreviews {
     const name = `${sourceId}-${createHash("sha256")
       .update(
         JSON.stringify([
-          2,
+          3,
           base.path,
           info.size,
           info.mtimeMs,
           files.microphonePath,
           files.computerSoundPath,
           computerSoundDb,
+          gains,
         ]),
       )
       .digest("hex")
@@ -122,6 +133,7 @@ export class DesktopStemPreviews {
           microphonePath: files.microphonePath,
           computerSoundPath: files.computerSoundPath,
           computerSoundDb,
+          gains,
           outputPath: output,
           staging,
           signal: this.controller.signal,

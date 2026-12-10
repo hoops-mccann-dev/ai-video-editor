@@ -30,6 +30,7 @@ import {
   assertGraphicEffects,
   type GraphicEffect,
 } from "./graphics.ts";
+import { assertGainRange, assertGainRanges, type GainRange } from "./gain.ts";
 import {
   assertSoundLayer,
   assertSoundLayers,
@@ -56,6 +57,8 @@ export type DraftTimeline = InitialProjectSnapshot["timeline"] & {
   layouts?: LayoutChange[];
   /** Music and sound effects mixed into the audio; absent means none. */
   sounds?: SoundLayer[];
+  /** Louder or quieter parts of the recordings' audio; absent means none. */
+  gains?: GainRange[];
   /**
    * Caption choices for this draft. Absent means the project's earlier
    * per-project choice (or the default) still applies.
@@ -181,6 +184,17 @@ export interface RemoveSoundIntent {
   sound_id: string;
 }
 
+/** Sets a part's gain (dB), or replaces the gain with the same id. */
+export interface SetGainIntent {
+  type: "set_gain";
+  gain: GainRange;
+}
+
+export interface RemoveGainIntent {
+  type: "remove_gain";
+  gain_id: string;
+}
+
 /** Replaces the draft's caption choices. */
 export interface SetCaptionsIntent {
   type: "set_captions";
@@ -217,6 +231,8 @@ export type DraftEditIntent =
   | RemoveLayoutIntent
   | SetSoundIntent
   | RemoveSoundIntent
+  | SetGainIntent
+  | RemoveGainIntent
   | SetSpeedIntent
   | SetZoomIntent
   | RemoveZoomIntent
@@ -494,6 +510,23 @@ export interface SoundOperationRecord {
   };
 }
 
+export interface GainOperationRecord {
+  schema_version: "1.0";
+  operation_id: string;
+  operation_type: "gain";
+  action: "set" | "remove";
+  gain_id: string;
+  /** The gain set, or null when removing. */
+  gain: GainRange | null;
+  before: GainRange[];
+  after: GainRange[];
+  inverse: {
+    type: "restore_gains";
+    gains: GainRange[];
+    expected_after_sha256: string;
+  };
+}
+
 export interface CaptionsOperationRecord {
   schema_version: "1.0";
   operation_id: string;
@@ -525,6 +558,7 @@ export type DraftOperationRecord =
   | CaptionsOperationRecord
   | AudioOperationRecord
   | SoundOperationRecord
+  | GainOperationRecord
   | GraphicOperationRecord
   | TransitionOperationRecord
   | LayoutOperationRecord
@@ -769,6 +803,7 @@ export function assertDraftTimeline(
       "transitions",
       "layouts",
       "sounds",
+      "gains",
       "captions",
       "audio",
     ],
@@ -785,6 +820,8 @@ export function assertDraftTimeline(
     assertLayoutChanges(value.layouts, baseline.clips);
   if (Object.hasOwn(value, "sounds"))
     assertSoundLayers(value.sounds, baseline.clips);
+  if (Object.hasOwn(value, "gains"))
+    assertGainRanges(value.gains, baseline.clips);
   if (Object.hasOwn(value, "transcript_edits"))
     assertTranscriptTextOverrides(
       value.transcript_edits,
@@ -1001,6 +1038,18 @@ export function assertApplyDraftTransactionRequest(
       if (value.operations.length !== 1) invalid();
       exact(operation, ["type", "sound_id"]);
       id(operation.sound_id);
+      continue;
+    }
+    if (operation?.type === "set_gain") {
+      if (value.operations.length !== 1) invalid();
+      exact(operation, ["type", "gain"]);
+      assertGainRange(operation.gain);
+      continue;
+    }
+    if (operation?.type === "remove_gain") {
+      if (value.operations.length !== 1) invalid();
+      exact(operation, ["type", "gain_id"]);
+      id(operation.gain_id);
       continue;
     }
     if (operation?.type === "set_zoom") {

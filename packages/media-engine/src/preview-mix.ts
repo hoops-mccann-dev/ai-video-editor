@@ -3,6 +3,7 @@ import { join } from "node:path";
 import { runProcess } from "./process.ts";
 import type { WorkingAudioFormat } from "./render.ts";
 import { mixStems } from "./stem-mix.ts";
+import { applyGainSpans, type GainSpan } from "./gain-ranges.ts";
 
 /**
  * A preview-only copy of a recording whose audio is the separate microphone
@@ -10,6 +11,9 @@ import { mixStems } from "./stem-mix.ts";
  * computer sound lowered under speech and set by its level. The video stream
  * is copied untouched; the audio is a lossy AAC track at preview quality and
  * is never used for analysis or export, which mix the stems themselves.
+ *
+ * Part gains (docs/15) are applied to the mix in source time, like the
+ * export applies them after its mix.
  *
  * The stems are time-aligned with the source from its first sample, so the
  * copy keeps the source's timing and preview positions map one to one.
@@ -33,6 +37,8 @@ export async function createStemPreview(options: {
   microphonePath: string;
   computerSoundPath: string;
   computerSoundDb: number;
+  /** Part gains of this source, in source time. */
+  gains?: readonly GainSpan[];
   outputPath: string;
   /** A private folder for the temporary raw audio; files are removed. */
   staging: string;
@@ -84,6 +90,13 @@ export async function createStemPreview(options: {
       computerSoundDb: options.computerSoundDb,
       ...signal,
     });
+    if (options.gains?.length)
+      await applyGainSpans({
+        audio,
+        audioPath: mixed,
+        sampleCount,
+        spans: options.gains,
+      });
     await runProcess({
       executable: options.ffmpeg,
       timeoutMs: 30 * 60_000,

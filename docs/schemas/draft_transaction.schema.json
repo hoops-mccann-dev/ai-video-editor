@@ -68,7 +68,8 @@
           { "$ref": "#/$defs/layout_operation" },
           { "$ref": "#/$defs/captions_operation" },
           { "$ref": "#/$defs/audio_operation" },
-          { "$ref": "#/$defs/sound_operation" }
+          { "$ref": "#/$defs/sound_operation" },
+          { "$ref": "#/$defs/gain_operation" }
         ]
       }
     },
@@ -202,6 +203,21 @@
         "properties": {
           "operations": {
             "contains": { "$ref": "#/$defs/sound_operation" }
+          }
+        },
+        "required": ["operations"]
+      },
+      "then": {
+        "properties": {
+          "operations": { "minItems": 1, "maxItems": 1 }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "operations": {
+            "contains": { "$ref": "#/$defs/gain_operation" }
           }
         },
         "required": ["operations"]
@@ -576,6 +592,37 @@
         }
       },
       "description": "Adds or replaces one sound layer (set) or removes one (remove, sound null). It is the only operation in its transaction; its inverse restores the previous layers and the clip map is unchanged."
+    },
+    "gain_operation": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["schema_version", "operation_id", "operation_type", "action", "gain_id", "gain", "before", "after", "inverse"],
+      "properties": {
+        "schema_version": { "const": "1.0" },
+        "operation_id": { "$ref": "#/$defs/id" },
+        "operation_type": { "const": "gain" },
+        "action": { "enum": ["set", "remove"] },
+        "gain_id": { "$ref": "#/$defs/id" },
+        "gain": {
+          "oneOf": [
+            { "$ref": "timeline.schema.json#/$defs/gain_range" },
+            { "type": "null" }
+          ]
+        },
+        "before": { "type": "array", "maxItems": 128, "items": { "$ref": "timeline.schema.json#/$defs/gain_range" } },
+        "after": { "type": "array", "maxItems": 128, "items": { "$ref": "timeline.schema.json#/$defs/gain_range" } },
+        "inverse": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["type", "gains", "expected_after_sha256"],
+          "properties": {
+            "type": { "const": "restore_gains" },
+            "gains": { "type": "array", "maxItems": 128, "items": { "$ref": "timeline.schema.json#/$defs/gain_range" } },
+            "expected_after_sha256": { "$ref": "#/$defs/hash" }
+          }
+        }
+      },
+      "description": "Sets a louder or quieter part of the recordings' audio (set) or removes one (remove, gain null). It is the only operation in its transaction; its inverse restores the previous gains and the clip map is unchanged."
     },
     "graphic_operation": {
       "type": "object",
