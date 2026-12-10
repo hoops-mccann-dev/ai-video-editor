@@ -504,7 +504,10 @@ async function waitFor<T>(
   done: (value: T) => boolean,
   label: string,
 ): Promise<T> {
-  for (let attempt = 0; attempt < 200; attempt++) {
+  // A time budget rather than a count: each fake Claude Code run is a real
+  // process start, which takes far longer when the machine is under load.
+  const deadline = Date.now() + 60_000;
+  while (Date.now() < deadline) {
     const value = await read();
     if (done(value)) return value;
     await delay(50);
