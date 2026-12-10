@@ -121,6 +121,12 @@ import type {
   ExportView,
 } from "../../../packages/domain/src/export-view.ts";
 import type {
+  FinishProjectRequest,
+  FinishRunRequest,
+  FinishStartRequest,
+  FinishView,
+} from "../../../packages/domain/src/finish-view.ts";
+import type {
   RenderQueueEnqueueRequest,
   RenderQueueJobRequest,
   RenderQueueRequest,
@@ -515,6 +521,13 @@ export interface DesktopBridge {
     request: PublishRequest,
   ): Promise<Reply<YoutubeUploadView>>;
   disconnectYoutube(request: PublishRequest): Promise<Reply<YoutubeUploadView>>;
+  /** Finish and publish (U-013): the explicit request; it never posts anything. */
+  startFinish(request: FinishStartRequest): Promise<Reply<FinishView>>;
+  getFinish(request: FinishProjectRequest): Promise<Reply<FinishView | null>>;
+  /** Starts the one PRIVATE upload a finished run prepared. */
+  approveFinish(request: FinishRunRequest): Promise<Reply<FinishView>>;
+  cancelFinish(request: FinishRunRequest): Promise<Reply<FinishView>>;
+  onFinishChanged(listener: (view: Reply<FinishView>) => void): () => void;
   /** The communities the person posts in (E3): the app never posts, it prepares packages. */
   getRedditCommunities(): Promise<Reply<RedditCommunityList>>;
   saveRedditCommunities(
@@ -724,6 +737,11 @@ export const channels = Object.freeze({
   publishYoutubeUpload: "publish:youtube-upload",
   publishYoutubeCancel: "publish:youtube-cancel",
   publishYoutubeDisconnect: "publish:youtube-disconnect",
+  finishStart: "finish:start",
+  finishGet: "finish:get",
+  finishApprove: "finish:approve",
+  finishCancel: "finish:cancel",
+  finishChanged: "finish:changed",
   redditCommunitiesGet: "reddit:communities-get",
   redditCommunitiesSave: "reddit:communities-save",
   redditPackages: "reddit:packages",

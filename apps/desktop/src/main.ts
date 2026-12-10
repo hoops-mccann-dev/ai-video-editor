@@ -20,8 +20,21 @@ import {
   type RecordingTestView,
 } from "../../../packages/domain/src/recording-test.ts";
 import { organizedFolder, Publisher, type ProjectFolder } from "./publish.ts";
-import { SecretVault, YoutubeAuth } from "./youtube-oauth.ts";
-import { YoutubeLedger } from "./youtube-upload.ts";
+import {
+  readYoutubeConfig,
+  SecretVault,
+  YoutubeAuth,
+} from "./youtube-oauth.ts";
+import { hashFile, YoutubeLedger } from "./youtube-upload.ts";
+import { FinishPipeline, sleepUnlessAborted } from "./finish.ts";
+import {
+  assertFinishProjectRequest,
+  assertFinishRunRequest,
+  assertFinishStartRequest,
+  assertFinishViewOrNull,
+  finishMessages,
+  type FinishView,
+} from "../../../packages/domain/src/finish-view.ts";
 import { RedditCommunityStore, RedditPackager } from "./reddit-communities.ts";
 import { YoutubePublisher } from "./youtube-publisher.ts";
 import {
@@ -438,6 +451,7 @@ let playbackProxies: DesktopPlaybackProxies | undefined;
 let stemPreviews: DesktopStemPreviews | undefined;
 let waveforms: DesktopWaveforms | undefined;
 let shortClips: DesktopShortClips | undefined;
+let finishPipeline: FinishPipeline | undefined;
 let shortcutService: ShortcutService | undefined;
 app.on("will-quit", () => {
   shortcutService?.release();
@@ -454,6 +468,7 @@ app.on("before-quit", (event) => {
       transcription ||
       exports ||
       renderQueue ||
+      finishPipeline ||
       recorder)
   ) {
     event.preventDefault();
@@ -465,6 +480,7 @@ app.on("before-quit", (event) => {
         .then(() => claudeBroker?.close()),
       Promise.resolve().then(() => transcription?.close()),
       Promise.resolve()
+        .then(() => finishPipeline?.close())
         .then(() => renderQueue?.close())
         .then(() => exports?.close()),
       Promise.resolve().then(() => recorder?.cancel()),
@@ -4030,6 +4046,191 @@ async function start(): Promise<void> {
   register(channels.redditOpenSubmit, async (request) => {
     assertRedditOpenRequest(request);
     return redditPackager.openSubmit(request.name);
+  });
+  // Finish and publish (U-013): one explicit request exports, writes the
+  // text, draws the thumbnail, renders the proposed Shorts and prepares a
+  // PRIVATE upload that waits for a separate approval. Nothing is posted.
+  const finishRequest = (projectId: string): PublishRequest => ({
+    schema_version: "1.0",
+    project_id: projectId,
+    kind: "video",
+    subject_id: projectId,
+  });
+  const finishLedger = new YoutubeLedger(path.join(userData, "publish"));
+  finishPipeline = await FinishPipeline.open({
+    file: path.join(userData, "finish-runs.json"),
+    queue: renderQueue!,
+    exportFolder: async (projectId) =>
+      ensureFolder((await projectRuntime.view(projectId)).name, "Video"),
+    claude: {
+      available: async (projectId) =>
+        !!claude &&
+        (await claude.settled()).status === "signed_in" &&
+        !claude.runKind(projectId),
+      startPublish: async (projectId) => {
+        const text = await publisher.runRequest(projectId);
+        await claude!.startPublishRun(projectId, publishRunRequest(text));
+      },
+      wait: async (projectId, signal) => {
+        const deadline = Date.now() + 20 * 60_000;
+        do await sleepUnlessAborted(500, signal);
+        while (
+          !signal.aborted &&
+          claude?.runKind(projectId) &&
+          Date.now() < deadline
+        );
+      },
+      interrupt: async (projectId) => {
+        if (claude?.runKind(projectId)) await claude.interruptThread(projectId);
+      },
+    },
+    publish: {
+      kit: async (projectId) =>
+        (await publisher.view(finishRequest(projectId))).kit,
+      baseline: (projectId) => publisher.baselineKit(finishRequest(projectId)),
+      draft: async (projectId) => {
+        await publisher.draft(finishRequest(projectId));
+      },
+      proposal: async (projectId) =>
+        (await publisher.proposalView(finishRequest(projectId), false))
+          .proposal,
+      accept: async (projectId, proposalId, fields) => {
+        await publisher.acceptProposal({
+          ...finishRequest(projectId),
+          proposal_id: proposalId,
+          fields,
+        });
+      },
+      hasThumbnail: async (projectId) => {
+        const project = await projectRuntime.view(projectId);
+        const file = path.join(
+          organizedFolder(app.getPath("videos"), project.name, "Thumbnails"),
+          "thumbnail.jpg",
+        );
+        return !!(await stat(file).catch(() => null))?.isFile();
+      },
+      thumbnailFromConcept: async (projectId, index) => {
+        const request = finishRequest(projectId);
+        await publisher.renderThumbnail({ ...request, concept_index: index });
+        const jpeg = await readFile(
+          await publisher.conceptFile(request, index),
+        );
+        await publisher.saveThumbnail(request, jpeg);
+      },
+    },
+    shorts: {
+      count: async (projectId) =>
+        (await shortClips!.view(projectId)).candidates.length,
+      render: async (projectId, signal, onProgress) => {
+        const options = {
+          format: "vertical",
+          framing: "fill",
+          position: 0.5,
+          captions: true,
+          title: false,
+          speed: 1,
+        } as const;
+        const folder = ensureFolder(
+          (await projectRuntime.view(projectId)).name,
+          "Shorts",
+        );
+        const targets = await shortClips!.queueTargets(
+          projectId,
+          folder,
+          options,
+        );
+        for (const [index, target] of targets.entries())
+          await shortClips!.renderQueued(
+            projectId,
+            { id: target.id, outputPath: target.outputPath },
+            options,
+            signal,
+            (fraction) => onProgress((index + fraction) / targets.length),
+          );
+        return targets.length;
+      },
+    },
+    upload: {
+      prepare: async (projectId, file) => {
+        const request = finishRequest(projectId);
+        if (!(await readYoutubeConfig(youtubeDirectory)))
+          return { ready: false, message: finishMessages.noUploadClient };
+        if (!(await youtube.status(request)).connected)
+          return { ready: false, message: finishMessages.notConnected };
+        if (!(await publisher.view(request)).kit)
+          return { ready: false, message: "Write the publishing text first." };
+        if (!(await stat(file).catch(() => null))?.isFile())
+          return { ready: false, message: "The exported video is gone." };
+        const earlier = await finishLedger.duplicate(
+          projectId,
+          projectId,
+          await hashFile(file, new AbortController().signal, () => undefined),
+        );
+        if (earlier)
+          return {
+            ready: false,
+            message: `This video is already on YouTube: ${earlier.url}`,
+          };
+        return { ready: true };
+      },
+      start: (projectId, file, choices) =>
+        youtube.start(finishRequest(projectId), choices, file),
+      status: (projectId) => youtube.status(finishRequest(projectId)),
+      cancel: async (projectId) => {
+        await youtube.cancel(finishRequest(projectId));
+      },
+    },
+    now: () => Date.now(),
+    sleep: sleepUnlessAborted,
+  });
+  finishPipeline.subscribe((view) => {
+    if (window && !window.isDestroyed())
+      window.webContents.send(channels.finishChanged, {
+        ok: true,
+        value: view,
+      });
+  });
+  const finishing = async (
+    projectId: string,
+    work: (pipeline: FinishPipeline) => Promise<FinishView | null>,
+  ) => {
+    if (activeProjectId !== projectId)
+      throw new UserFacingError("Open this project first.");
+    try {
+      const view = await work(finishPipeline!);
+      assertFinishViewOrNull(view);
+      return view;
+    } catch (error) {
+      throw error instanceof UserFacingError
+        ? error
+        : new UserFacingError(
+            error instanceof Error && error.message.length <= 300
+              ? error.message
+              : "Finishing could not start.",
+          );
+    }
+  };
+  register(channels.finishStart, async (request) => {
+    assertFinishStartRequest(request);
+    return finishing(request.project_id, (pipeline) => pipeline.start(request));
+  });
+  register(channels.finishGet, async (request) => {
+    assertFinishProjectRequest(request);
+    return finishing(request.project_id, async (pipeline) =>
+      pipeline.get(request.project_id),
+    );
+  });
+  register(channels.finishApprove, async (request) => {
+    assertFinishRunRequest(request);
+    return finishing(request.project_id, (pipeline) =>
+      pipeline.approve(request.project_id, request.run_id),
+    );
+  });
+  register(channels.finishCancel, async (request) => {
+    assertFinishRunRequest(request);
+    return finishing(request.project_id, (pipeline) =>
+      pipeline.cancel(request.project_id, request.run_id),
+    );
   });
   // D5: a read-only overview of tasks, takes, versions and deliverables,
   // assembled from the stores above; nothing is stored for it.

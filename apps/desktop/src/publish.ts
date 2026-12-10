@@ -285,6 +285,28 @@ export class Publisher {
     };
   }
 
+  /**
+   * The plain text written from the transcript, not saved: what an untouched
+   * kit looks like. The finish pipeline compares it with the saved text to
+   * tell which fields the person has changed.
+   */
+  async baselineKit(request: PublishRequest): Promise<PublishKit> {
+    const context = await this.options.context(request);
+    const previous = await this.read(request);
+    return draftKit({
+      kind: request.kind,
+      id: request.subject_id,
+      name: context.name,
+      durationUs: context.durationUs,
+      tone: request.tone ?? previous?.tone ?? publishTones[0]!,
+      words: context.words,
+      now: previous?.updatedAt ?? this.options.now(),
+      ...(request.kind === "video" && context.markers
+        ? { markers: context.markers }
+        : {}),
+    });
+  }
+
   /** Writes the text: with a connected model when there is one, plainly otherwise. */
   async draft(request: PublishRequest): Promise<PublishView> {
     const context = await this.options.context(request);

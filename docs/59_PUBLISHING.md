@@ -60,6 +60,10 @@ The app does not post to Reddit: Reddit requires its approval before a new app m
 
 Generated images are out of scope by the person's decision.
 
+## Finish and publish (U-013, backend)
+
+One explicit request, `finish:start`, runs the whole chain for the open project and stops before anything leaves the computer; see `docs/urushi/FINISH-AND-PUBLISH.md` for the state machine. Exports, publishing text, thumbnail and Shorts are made; the YouTube upload is only prepared, always as private, and starts with a separate `finish:approve`. Reddit gets its packages only. No Window UI yet (needs a design preview).
+
 ## Security and privacy
 
 - Every `publish:*` channel checks the sender, requires the request's project to be the open one, and validates its shape in preload and again in main (`assertPublishRequest`, `assertPublishSaveRequest`, `assertPublishThumbnailRequest`). Ids are `[A-Za-z0-9_-]` only, so a stored draft can never leave `userData/publish/<project>/`.

@@ -130,6 +130,8 @@ export class YoutubePublisher {
   async start(
     request: PublishRequest,
     choices: YoutubeUploadChoices | undefined,
+    /** A specific exported file (the finish pipeline's); otherwise the newest export. */
+    fileOverride?: string,
   ): Promise<YoutubeUploadView> {
     const key = this.key(request);
     if (this.active && this.busy())
@@ -146,7 +148,7 @@ export class YoutubePublisher {
     const fail = (message: string) => this.baseView(request, "failed", message);
     const kit = await this.options.kit(request);
     if (!kit) return fail("Write the text first.");
-    const file = await this.options.videoFile(request);
+    const file = fileOverride ?? (await this.options.videoFile(request));
     if (!file)
       return fail(
         request.kind === "video"

@@ -1327,6 +1327,35 @@ class DesktopIpcContractTests(unittest.TestCase):
                        done | {'path': '/tmp'}, job | {'state': 'bogus'}]:
             self.invalid({'channel': 'render-queue:get', 'payload': request, 'response': {'ok': True, 'value': {'jobs': [leaked]}}})
 
+    def test_finish_channels_are_private_only_and_carry_no_path(self):
+        base = {'schema_version': '1.0', 'project_id': 'project-1'}
+        start = base | {'presets': ['youtube_1080p', 'youtube_4k'], 'include_shorts': True}
+        run = base | {'run_id': 'fn-0123456789abcdef0123'}
+        stages = [{'id': i, 'status': 'done', 'note': None} for i in ['export', 'text', 'thumbnail', 'shorts', 'upload']]
+        view = {'run_id': 'fn-0123456789abcdef0123', 'project_id': 'project-1', 'state': 'awaiting_approval',
+                'stage': None, 'progress': 1, 'stages': stages, 'presets': ['youtube_1080p'],
+                'include_shorts': False, 'privacy': 'private', 'upload': None,
+                'message': 'Everything is ready. Approve to upload the video to YouTube as private.'}
+        uploaded = view | {'state': 'done', 'upload': {'state': 'done', 'progress': None, 'url': 'https://youtu.be/abcDEF123_-'}}
+        ok = {'ok': True, 'value': view}
+        self.valid({'channel': 'finish:start', 'payload': start, 'response': ok})
+        self.valid({'channel': 'finish:start', 'payload': start, 'response': {'ok': False, 'message': 'x'}})
+        for bad in [start | {'privacy': 'public'}, start | {'path': 'C:/x'}, start | {'presets': []},
+                    start | {'presets': ['lossless_master']}, start | {'presets': ['youtube_4k', 'youtube_4k']},
+                    start | {'include_shorts': 'yes'}]:
+            self.invalid({'channel': 'finish:start', 'payload': bad, 'response': ok})
+        self.valid({'channel': 'finish:get', 'payload': base, 'response': {'ok': True, 'value': None}})
+        self.valid({'channel': 'finish:get', 'payload': base, 'response': {'ok': True, 'value': uploaded}})
+        for channel in ['finish:approve', 'finish:cancel']:
+            self.valid({'channel': channel, 'payload': run, 'response': ok})
+            self.invalid({'channel': channel, 'payload': base, 'response': ok})
+            self.invalid({'channel': channel, 'payload': run | {'privacy': 'public'}, 'response': ok})
+        for leaked in [view | {'privacy': 'public'}, view | {'path': 'C:/Videos/x.mp4'},
+                       view | {'state': 'live'}, view | {'stages': stages[:4]},
+                       view | {'upload': {'state': 'done', 'progress': None, 'url': 'http://example.com/x'}},
+                       view | {'message': 'x' * 301}]:
+            self.invalid({'channel': 'finish:get', 'payload': base, 'response': {'ok': True, 'value': leaked}})
+
     def test_claude_channels_expose_no_credentials_paths_or_prices(self):
         thread = json.loads(
             (ROOT / 'docs/examples/desktop_ipc_claude.example.json').read_text(encoding='utf-8')
