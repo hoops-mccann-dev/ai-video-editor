@@ -1,6 +1,10 @@
 import { setupCodexSettings } from "./codex-settings.ts";
 import { setupShortcutsSettings } from "./shortcuts-settings.ts";
 import { acceleratorFromEvent } from "../../../packages/domain/src/shortcuts.ts";
+import {
+  nextMarker,
+  previousMarker,
+} from "../../../packages/domain/src/marker-lane.ts";
 import { iconElement, setupIcons } from "./icons.ts";
 import { setupBrandMark } from "./brand-mark.ts";
 import { setupTimelineStrip } from "./timeline-strip.ts";
@@ -123,6 +127,8 @@ const editActions = element("edit-actions"),
   splitClip = element<HTMLButtonElement>("split-clip"),
   undoEdit = element<HTMLButtonElement>("undo-edit"),
   redoEdit = element<HTMLButtonElement>("redo-edit"),
+  markerPrev = element<HTMLButtonElement>("marker-prev"),
+  markerNext = element<HTMLButtonElement>("marker-next"),
   markInButton = element<HTMLButtonElement>("mark-in"),
   markOutButton = element<HTMLButtonElement>("mark-out"),
   cutSelection = element("cut-selection"),
@@ -1630,7 +1636,21 @@ const timelineStrip = setupTimelineStrip({
     requestFrame(us);
   },
   time,
+  moved: (us, markers) => {
+    markerPrev.disabled = previousMarker(markers, us) === undefined;
+    markerNext.disabled = nextMarker(markers, us) === undefined;
+  },
 });
+for (const [button, find] of [
+  [markerPrev, previousMarker],
+  [markerNext, nextMarker],
+] as const)
+  button.addEventListener("click", () => {
+    const target = find(timelineStrip.markers(), Number(seek.value));
+    if (!target) return;
+    playback.stop();
+    requestFrame(target.timelineUs);
+  });
 const captions = setupCaptions({
   preview: canvas.parentElement!,
   changed: () => renderTimeline(),
@@ -2636,6 +2656,7 @@ addFootageButton.addEventListener("click", async () => {
   }
 });
 setupRecordPanel({
+  markShortcut: () => shortcutsSettings.map()["record.mark"],
   finished: async (media) => {
     routeGeneration++;
     await createProject(media);

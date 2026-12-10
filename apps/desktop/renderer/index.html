@@ -158,6 +158,12 @@
                     ></button>
                   </div>
                   <div id="timeline-strip" class="timeline-strip" hidden>
+                    <div
+                      class="timeline-markers"
+                      role="group"
+                      aria-label="Markers"
+                      hidden
+                    ></div>
                     <div class="timeline-ruler" aria-hidden="true"></div>
                     <div class="timeline-pins" aria-hidden="true"></div>
                     <div class="timeline-track" aria-hidden="true">
@@ -688,6 +694,24 @@
                   >
                     Redo
                   </button>
+                  <div class="marker-nav">
+                    <button
+                      id="marker-prev"
+                      class="tool"
+                      data-icon="marker-prev"
+                      aria-label="Previous marker"
+                      title="Previous marker"
+                      disabled
+                    ></button>
+                    <button
+                      id="marker-next"
+                      class="tool"
+                      data-icon="marker-next"
+                      aria-label="Next marker"
+                      title="Next marker"
+                      disabled
+                    ></button>
+                  </div>
                   <details id="edit-more" class="more">
                     <summary>More tools</summary>
                     <div class="range-actions">
@@ -2143,6 +2167,7 @@
         <div class="dialog-actions">
           <button type="button" id="record-pause" data-icon="pause">
             Pause</button
+          ><button type="button" id="record-mark" data-icon="flag">Mark</button
           ><button
             type="button"
             id="record-stop"
@@ -2152,6 +2177,7 @@
             Stop
           </button>
         </div>
+        <p id="record-mark-hint" class="muted" hidden></p>
       </div>
       <p id="record-error" role="alert" hidden></p>
     </dialog>

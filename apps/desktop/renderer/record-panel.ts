@@ -17,6 +17,7 @@ import {
   type RecordingFormatPreference,
 } from "../../../packages/domain/src/preferences.ts";
 import { iconElement } from "./icons.ts";
+import { showAccelerator } from "./shortcuts-settings.ts";
 import {
   initialQuality,
   meterFloorDb,
@@ -52,6 +53,8 @@ function clock(us: number): string {
  */
 export function setupRecordPanel(options: {
   finished: (media: MediaSummary) => Promise<void>;
+  /** The key bound to "Drop a marker while recording" (null when off). */
+  markShortcut: () => string | null;
 }): void {
   const dialog = element<HTMLDialogElement>("record-dialog");
   const openButton = element<HTMLButtonElement>("record-new");
@@ -167,6 +170,9 @@ export function setupRecordPanel(options: {
   const health = element("record-health");
   const pause = element<HTMLButtonElement>("record-pause");
   const stop = element<HTMLButtonElement>("record-stop");
+  const mark = element<HTMLButtonElement>("record-mark");
+  const markHint = element("record-mark-hint");
+  let markedTimer: number | undefined;
   const error = element("record-error");
   const areaWhole = element<HTMLButtonElement>("record-area-whole");
   const areaPart = element<HTMLButtonElement>("record-area-part");
@@ -1044,6 +1050,15 @@ export function setupRecordPanel(options: {
     const paused = view.status === "paused";
     pause.hidden = !(recording || paused);
     pause.disabled = busy;
+    // A marker can be dropped while recording or paused.
+    mark.hidden = !(recording || paused);
+    mark.disabled = busy;
+    const key = options.markShortcut();
+    mark.title = key
+      ? `Add a marker (${showAccelerator(key)})`
+      : "Add a marker";
+    markHint.hidden = mark.hidden || key === null;
+    markHint.textContent = key ? `${showAccelerator(key)} adds a marker` : "";
     pause.textContent = paused ? "Resume" : "Pause";
     pause.dataset.icon = paused ? "record" : "pause";
     stop.disabled = busy || !(recording || paused);
@@ -1160,6 +1175,8 @@ export function setupRecordPanel(options: {
     close.disabled = true;
     status.hidden = true;
     pause.hidden = true;
+    mark.hidden = true;
+    markHint.hidden = true;
     // Stop cancels the countdown before anything is captured.
     counting = true;
     stop.disabled = false;
@@ -1276,6 +1293,24 @@ export function setupRecordPanel(options: {
         reply && !reply.ok ? reply.message : "The recording did not respond.",
       );
     }
+  });
+  mark.addEventListener("click", async () => {
+    if (busy) return;
+    const reply = await window.desktop
+      .markRecording({ schema_version: "1.0" })
+      .catch(() => null);
+    if (reply?.ok) {
+      renderView(reply.value);
+      // A brief confirmation; the button keeps its place.
+      mark.textContent = "Marked";
+      window.clearTimeout(markedTimer);
+      markedTimer = window.setTimeout(() => {
+        mark.textContent = "Mark";
+      }, 1000);
+    } else
+      showError(
+        reply && !reply.ok ? reply.message : "The recording did not respond.",
+      );
   });
   const dismiss = () => {
     // Cancel while a test runs stops the test, not the dialog.
