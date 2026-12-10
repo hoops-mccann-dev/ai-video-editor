@@ -1075,6 +1075,86 @@ export const claudeOnlyMcpTools = [
     },
     annotations: planWrite,
   },
+  {
+    name: claudeOnlyToolNames[18],
+    description:
+      "Propose the publishing package for the finished video: title options, description, chapters, tags, posts and thumbnail concepts. It changes nothing and publishes nothing; the app checks it and the person accepts each part. Chapter start_us values are times in the finished edit (microseconds): the first must be 0, each at least 10 seconds after the one before and at least 10 seconds before the end, at least three or none, titles up to 80 characters; use sentence starts from edit.md or the candidates in the request. Titles: 1 to 5 options of at most 100 characters, the one you recommend first. description is the text above the chapters (the app adds the chapter list). Tags: at most 15, 30 characters each, no commas. posts may hold x (280), reddit_title with reddit_body, linkedin and discord. thumbnails: 2 or 3 concepts, each a frame_time_us of the edit that you have looked at with media_get_frames, overlay_text of at most 40 characters and an idea of what the picture shows; they only describe the picture, the app does not make an image from them. The answer lists any problems; fix them and call again.",
+    inputSchema: {
+      type: "object",
+      additionalProperties: false,
+      required: [
+        "schema_version",
+        "project_id",
+        "titles",
+        "description",
+        "chapters",
+        "tags",
+        "posts",
+        "thumbnails",
+      ],
+      properties: {
+        schema_version: { type: "string", const: "1.0" },
+        project_id: id,
+        titles: {
+          type: "array",
+          minItems: 1,
+          maxItems: 5,
+          items: { type: "string", minLength: 1, maxLength: 100 },
+        },
+        description: { type: "string", minLength: 1, maxLength: 4800 },
+        chapters: {
+          type: "array",
+          maxItems: 40,
+          items: {
+            type: "object",
+            additionalProperties: false,
+            required: ["start_us", "title"],
+            properties: {
+              start_us: { type: "integer", minimum: 0 },
+              title: { type: "string", minLength: 1, maxLength: 80 },
+            },
+          },
+        },
+        tags: {
+          type: "array",
+          maxItems: 15,
+          items: { type: "string", minLength: 1, maxLength: 30 },
+        },
+        posts: {
+          type: "object",
+          additionalProperties: false,
+          properties: {
+            x: { type: "string", minLength: 1, maxLength: 280 },
+            reddit_title: { type: "string", minLength: 1, maxLength: 300 },
+            reddit_body: { type: "string", minLength: 1, maxLength: 8000 },
+            linkedin: { type: "string", minLength: 1, maxLength: 3000 },
+            discord: { type: "string", minLength: 1, maxLength: 3000 },
+          },
+        },
+        thumbnails: {
+          type: "array",
+          minItems: 2,
+          maxItems: 3,
+          items: {
+            type: "object",
+            additionalProperties: false,
+            required: ["frame_time_us", "overlay_text", "idea"],
+            properties: {
+              frame_time_us: { type: "integer", minimum: 0 },
+              overlay_text: { type: "string", minLength: 1, maxLength: 40 },
+              idea: { type: "string", minLength: 1, maxLength: 160 },
+            },
+          },
+        },
+      },
+    },
+    annotations: {
+      readOnlyHint: false,
+      destructiveHint: false,
+      idempotentHint: true,
+      openWorldHint: false,
+    },
+  },
 ] as const;
 
 /** Every tool Claude's editor server lists. */

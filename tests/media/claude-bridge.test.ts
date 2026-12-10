@@ -221,7 +221,7 @@ test("turn arguments disable built-in tools, settings and prompts", () => {
   assert.equal(value("--session-id"), "11111111-2222-4333-8444-555555555555");
   assert.equal(value("--effort"), "high");
   assert.ok(!args.includes("--resume"));
-  assert.equal(claudeEditorTools.length, 40);
+  assert.equal(claudeEditorTools.length, 41);
   for (const name of [
     "zoom_set",
     "zoom_remove",
@@ -245,6 +245,7 @@ test("turn arguments disable built-in tools, settings and prompts", () => {
     "plan_shot_remove",
     "plan_shot_move",
     "plan_link_take",
+    "publish_propose",
   ])
     assert.ok(claudeEditorTools.includes(`mcp__ai_video_editor__${name}`));
   for (const name of claudeEditorTools)
@@ -1194,6 +1195,53 @@ test("a Plan run reports its kind and points to plan.md only when main wrote one
       "second plan run",
     );
     assert.ok((await prompts()).at(-1)!.includes(marker));
+  } finally {
+    await rm(root, {
+      recursive: true,
+      force: true,
+      maxRetries: 20,
+      retryDelay: 100,
+    });
+  }
+});
+
+test("a publishing run reports its kind and carries the playbook and the request", async () => {
+  const root = await mkdtemp(join(tmpdir(), "claude-publish-run-"));
+  const config = join(root, "claude", "claude-code");
+  const project = "project-publish-run-1";
+  try {
+    const claude = await harness(root);
+    await claude.check();
+    await claude.signIn();
+    await waitFor(
+      () => claude.get(),
+      (value) => value.status === "signed_in",
+      "sign-in",
+    );
+    await claude.openThread(project);
+    await writeFile(
+      join(config, "fake-scenario.json"),
+      JSON.stringify({ kind: "slow_reply" }),
+    );
+    await assert.rejects(() => claude.startPublishRun(project, "  "));
+    await claude.startPublishRun(project, "Write it. Chapter candidates: none");
+    assert.equal(claude.runKind(project), "publish");
+    await waitFor(
+      async () => claude.getThread(project),
+      (value) => value.status === "ready",
+      "publish run",
+    );
+    assert.equal(claude.runKind(project), null);
+    const logged = (await readFile(join(config, "fake-log.jsonl"), "utf8"))
+      .trim()
+      .split("\n")
+      .map((line) => JSON.parse(line) as { args: string[] })
+      .filter((entry) => entry.args.includes("--system-prompt"))
+      .at(-1)!;
+    assert.match(
+      logged.args[logged.args.indexOf("--system-prompt") + 1]!,
+      /# Writing the publishing package/u,
+    );
   } finally {
     await rm(root, {
       recursive: true,

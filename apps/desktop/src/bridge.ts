@@ -18,6 +18,10 @@ import type {
   ProjectPlan,
 } from "../../../packages/domain/src/project-plan.ts";
 import type {
+  PublishProposalAcceptRequest,
+  PublishProposalView,
+} from "../../../packages/domain/src/publish-proposal.ts";
+import type {
   PublishRequest,
   PublishSaveRequest,
   PublishThumbnailRequest,
@@ -446,6 +450,16 @@ export interface DesktopBridge {
     request: PublishThumbnailRequest,
   ): Promise<Reply<PublishView>>;
   openYoutube(request: PublishRequest): Promise<Reply<PublishView>>;
+  /** Claude writes a publishing package (D4): start the run, read it, accept fields. */
+  startPublishProposal(
+    request: PublishRequest,
+  ): Promise<Reply<PublishProposalView>>;
+  getPublishProposal(
+    request: PublishRequest,
+  ): Promise<Reply<PublishProposalView>>;
+  acceptPublishProposal(
+    request: PublishProposalAcceptRequest,
+  ): Promise<Reply<PublishProposalView>>;
   /** Direct upload to the person's own YouTube channel (needs their own Google client). */
   getYoutubeUpload(request: PublishRequest): Promise<Reply<YoutubeUploadView>>;
   startYoutubeUpload(
@@ -617,6 +631,9 @@ export const channels = Object.freeze({
   publishFolder: "publish:folder",
   publishThumbnail: "publish:thumbnail",
   publishStudio: "publish:studio",
+  publishProposeStart: "publish:propose-start",
+  publishProposal: "publish:proposal",
+  publishProposalAccept: "publish:proposal-accept",
   publishYoutubeStatus: "publish:youtube-status",
   publishYoutubeUpload: "publish:youtube-upload",
   publishYoutubeCancel: "publish:youtube-cancel",

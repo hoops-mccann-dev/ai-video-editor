@@ -1993,6 +1993,105 @@
       "required": ["channel", "response", "payload"],
       "properties": {
         "channel": {
+          "const": "publish:propose-start"
+        },
+        "response": {
+          "oneOf": [
+            {
+              "$ref": "#/$defs/error"
+            },
+            {
+              "type": "object",
+              "additionalProperties": false,
+              "required": ["ok", "value"],
+              "properties": {
+                "ok": {
+                  "const": true
+                },
+                "value": {
+                  "$ref": "#/$defs/publishProposalView"
+                }
+              }
+            }
+          ]
+        },
+        "payload": {
+          "$ref": "#/$defs/publishProposalRequest"
+        }
+      }
+    },
+    {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["channel", "response", "payload"],
+      "properties": {
+        "channel": {
+          "const": "publish:proposal"
+        },
+        "response": {
+          "oneOf": [
+            {
+              "$ref": "#/$defs/error"
+            },
+            {
+              "type": "object",
+              "additionalProperties": false,
+              "required": ["ok", "value"],
+              "properties": {
+                "ok": {
+                  "const": true
+                },
+                "value": {
+                  "$ref": "#/$defs/publishProposalView"
+                }
+              }
+            }
+          ]
+        },
+        "payload": {
+          "$ref": "#/$defs/publishProposalRequest"
+        }
+      }
+    },
+    {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["channel", "response", "payload"],
+      "properties": {
+        "channel": {
+          "const": "publish:proposal-accept"
+        },
+        "response": {
+          "oneOf": [
+            {
+              "$ref": "#/$defs/error"
+            },
+            {
+              "type": "object",
+              "additionalProperties": false,
+              "required": ["ok", "value"],
+              "properties": {
+                "ok": {
+                  "const": true
+                },
+                "value": {
+                  "$ref": "#/$defs/publishProposalView"
+                }
+              }
+            }
+          ]
+        },
+        "payload": {
+          "$ref": "#/$defs/publishProposalAcceptRequest"
+        }
+      }
+    },
+    {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["channel", "response", "payload"],
+      "properties": {
+        "channel": {
           "const": "publish:youtube-status"
         },
         "response": {
@@ -4104,6 +4203,294 @@
     }
   ],
   "$defs": {
+    "publishProposalRequest": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["schema_version", "project_id", "kind", "subject_id"],
+      "properties": {
+        "schema_version": {
+          "const": "1.0"
+        },
+        "project_id": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9_-]{1,80}$"
+        },
+        "kind": {
+          "const": "video"
+        },
+        "subject_id": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9_-]{1,80}$"
+        },
+        "tone": {
+          "enum": ["casual", "professional", "funny"]
+        }
+      }
+    },
+    "publishProposalAcceptRequest": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "schema_version",
+        "project_id",
+        "kind",
+        "subject_id",
+        "proposal_id",
+        "fields"
+      ],
+      "properties": {
+        "schema_version": {
+          "const": "1.0"
+        },
+        "project_id": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9_-]{1,80}$"
+        },
+        "kind": {
+          "const": "video"
+        },
+        "subject_id": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9_-]{1,80}$"
+        },
+        "tone": {
+          "enum": ["casual", "professional", "funny"]
+        },
+        "proposal_id": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9_-]{1,64}$"
+        },
+        "fields": {
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 9,
+          "uniqueItems": true,
+          "items": {
+            "enum": [
+              "title",
+              "description",
+              "chapters",
+              "tags",
+              "post_x",
+              "post_reddit",
+              "post_linkedin",
+              "post_discord",
+              "thumbnails"
+            ]
+          }
+        },
+        "title_index": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 4
+        }
+      }
+    },
+    "publishProposal": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "schema_version",
+        "id",
+        "created_at",
+        "duration_us",
+        "titles",
+        "description",
+        "chapters",
+        "tags",
+        "posts",
+        "thumbnails",
+        "accepted"
+      ],
+      "properties": {
+        "schema_version": {
+          "const": "1.0"
+        },
+        "id": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9_-]{1,64}$"
+        },
+        "created_at": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 40
+        },
+        "duration_us": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "titles": {
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 5,
+          "items": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 100
+          }
+        },
+        "description": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 4800
+        },
+        "chapters": {
+          "type": "array",
+          "maxItems": 40,
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["start_us", "title"],
+            "properties": {
+              "start_us": {
+                "type": "integer",
+                "minimum": 0
+              },
+              "title": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 80
+              }
+            }
+          }
+        },
+        "tags": {
+          "type": "array",
+          "maxItems": 15,
+          "items": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 30
+          }
+        },
+        "posts": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "x": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 280
+            },
+            "reddit_title": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 300
+            },
+            "reddit_body": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 8000
+            },
+            "linkedin": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 3000
+            },
+            "discord": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 3000
+            }
+          }
+        },
+        "thumbnails": {
+          "type": "array",
+          "minItems": 2,
+          "maxItems": 3,
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["frame_time_us", "overlay_text", "idea"],
+            "properties": {
+              "frame_time_us": {
+                "type": "integer",
+                "minimum": 0
+              },
+              "overlay_text": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 40
+              },
+              "idea": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 160
+              }
+            }
+          }
+        },
+        "accepted": {
+          "type": "array",
+          "uniqueItems": true,
+          "items": {
+            "enum": [
+              "title",
+              "description",
+              "chapters",
+              "tags",
+              "post_x",
+              "post_reddit",
+              "post_linkedin",
+              "post_discord",
+              "thumbnails"
+            ]
+          }
+        }
+      }
+    },
+    "publishProposalView": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["kit", "folder", "message", "proposal", "running"],
+      "properties": {
+        "kit": {
+          "anyOf": [
+            {
+              "type": "null"
+            },
+            {
+              "$ref": "#/$defs/publishKit"
+            }
+          ]
+        },
+        "folder": {
+          "anyOf": [
+            {
+              "type": "null"
+            },
+            {
+              "type": "string",
+              "maxLength": 1000
+            }
+          ]
+        },
+        "message": {
+          "anyOf": [
+            {
+              "type": "null"
+            },
+            {
+              "type": "string",
+              "maxLength": 300
+            }
+          ]
+        },
+        "proposal": {
+          "anyOf": [
+            {
+              "type": "null"
+            },
+            {
+              "$ref": "#/$defs/publishProposal"
+            }
+          ]
+        },
+        "running": {
+          "type": "boolean"
+        }
+      }
+    },
     "zoomEffect": {
       "description": "A zoom anchored to source time: it magnifies a point of the frame and follows cuts.",
       "type": "object",

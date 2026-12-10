@@ -225,3 +225,8 @@ The project plan (docs/urushi/D2-PLAN-STEP.md) is project data beside the draft:
 - `plan.link_take` proposes a link of a project take (whole, or `start_us` and `end_us` together) to a shot. It is stored as `proposed`; no tool keeps, chooses or unlinks a link, loads a template or restores a version: those stay with the person.
 
 Errors are `plan_rejected` with a plain sentence. The tools are not offered to Codex or the API providers and are refused during a full edit. The Claude inventory is forty tools (ADR 0018 addendum 2026-12-10).
+
+## Publishing proposal (Claude only, D4)
+
+`publish.propose` is offered to Claude only and raises its inventory to forty-one tools (Codex twenty-two, API providers twenty-one). Input: `schema_version`, `project_id`, `titles` (1 to 5, each at most 100 characters), `description`, `chapters` (`start_us` and `title`; the first at 0, each at least 10 seconds apart and before the end, at least three or none), `tags` (at most 15), `posts` (`x`, `reddit_title` with `reddit_body`, `linkedin`, `discord`, each optional) and `thumbnails` (2 or 3 of `frame_time_us`, `overlay_text` at most 40 characters, `idea`). It does not touch the draft. The answer is `accepted` and `problems` (plain sentences); a refused proposal stores nothing. A publishing run may call only the reading and looking tools and this one. See docs/59.
+

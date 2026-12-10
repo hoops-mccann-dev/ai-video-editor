@@ -570,6 +570,35 @@ class DesktopIpcContractTests(unittest.TestCase):
             self.invalid({'channel': 'publish:save', 'payload': dict(request, kit=dict(kit, posts=dict(kit['posts'], redditCommunities=[wrong]))),
                           'response': {'ok': True, 'value': view}})
 
+    def test_publish_proposal_channels(self):
+        request = {'schema_version': '1.0', 'project_id': 'project-1', 'kind': 'video', 'subject_id': 'project-1'}
+        proposal = {
+            'schema_version': '1.0', 'id': 'abc123', 'created_at': '2026-12-10T10:00:00.000Z', 'duration_us': 400000000,
+            'titles': ['A title', 'Another'], 'description': 'About it.',
+            'chapters': [{'start_us': 0, 'title': 'A'}, {'start_us': 60000000, 'title': 'B'}, {'start_us': 120000000, 'title': 'C'}],
+            'tags': ['hoi4'], 'posts': {'x': 'x', 'reddit_title': 'r', 'reddit_body': 'b'},
+            'thumbnails': [{'frame_time_us': 5000000, 'overlay_text': 'WOW', 'idea': 'Face'},
+                           {'frame_time_us': 90000000, 'overlay_text': 'Look', 'idea': 'Map'}],
+            'accepted': ['title'],
+        }
+        empty = {'kit': None, 'folder': None, 'message': None, 'proposal': None, 'running': True}
+        for channel in ['publish:propose-start', 'publish:proposal']:
+            for value in [empty, dict(empty, proposal=proposal, running=False)]:
+                self.valid({'channel': channel, 'payload': request, 'response': {'ok': True, 'value': value}})
+            self.valid({'channel': channel, 'payload': request, 'response': {'ok': False, 'message': 'x'}})
+            for wrong in [dict(request, kind='short'), dict(request, extra=1)]:
+                self.invalid({'channel': channel, 'payload': wrong, 'response': {'ok': True, 'value': empty}})
+            for wrong in [dict(proposal, chapters=[{'start_us': 0, 'title': 'A', 'extra': 1}]),
+                          dict(proposal, thumbnails=proposal['thumbnails'][:1]),
+                          dict(proposal, titles=['t' * 101]), dict(proposal, accepted=['publish'])]:
+                self.invalid({'channel': channel, 'payload': request,
+                              'response': {'ok': True, 'value': dict(empty, proposal=wrong)}})
+        accept = dict(request, proposal_id='abc123', fields=['title', 'chapters', 'thumbnails'], title_index=1)
+        self.valid({'channel': 'publish:proposal-accept', 'payload': accept, 'response': {'ok': True, 'value': empty}})
+        for wrong in [dict(accept, fields=[]), dict(accept, fields=['title', 'title']), dict(accept, fields=['upload']),
+                      dict(accept, title_index=5), dict(accept, kind='short'), request]:
+            self.invalid({'channel': 'publish:proposal-accept', 'payload': wrong, 'response': {'ok': True, 'value': empty}})
+
     def test_youtube_upload_channels(self):
         request = {'schema_version': '1.0', 'project_id': 'project-1', 'kind': 'video', 'subject_id': 'project-1'}
         receipt = {'video_id': 'abcDEF123_-', 'url': 'https://youtu.be/abcDEF123_-', 'title': 'Trailer',
