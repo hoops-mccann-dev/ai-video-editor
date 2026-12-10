@@ -1420,5 +1420,44 @@ class DesktopIpcContractTests(unittest.TestCase):
                     dict(view, count=-1), dict(view, path='/x'), dict(view, count=1441000)]:
             self.invalid({'channel': 'waveform:get', 'payload': request, 'response': {'ok': True, 'value': bad}})
 
+    def test_manual_gain_channels_carry_a_bounded_level_and_no_paths(self):
+        examples = {}
+        for name in ('manual_gain', 'manual_gain_remove'):
+            examples[name] = json.loads((ROOT / f'docs/examples/desktop_ipc_{name}.example.json').read_text(encoding='utf8'))
+            self.valid(examples[name])
+        setting = examples['manual_gain']
+        removal = examples['manual_gain_remove']
+        self.assertEqual(setting['response']['value']['gains'][0]['gain_db'], 4)
+        existing = deepcopy(setting)
+        existing['payload']['gainId'] = 'gain-3f2a9c0b8e1d4f6a9b2c7d1e0f3a4b5c'
+        existing['payload']['gainDb'] = -24
+        self.valid(existing)
+        for level in [12, 0.5, -0.5, 4.5]:
+            ok = deepcopy(setting)
+            ok['payload']['gainDb'] = level
+            self.valid(ok)
+        for level in [0, 12.5, -24.5, 1.25, '4', None]:
+            bad = deepcopy(setting)
+            bad['payload']['gainDb'] = level
+            self.invalid(bad)
+        for key, value in [('path', '/private/source.mp4'), ('gainId', '../x'), ('endUs', 0)]:
+            bad = deepcopy(setting)
+            bad['payload'][key] = value
+            self.invalid(bad)
+        missing = deepcopy(setting)
+        del missing['payload']['gainDb']
+        self.invalid(missing)
+        for key, value in [('gainId', None), ('gainId', '../x'), ('extra', True)]:
+            bad = deepcopy(removal)
+            bad['payload'][key] = value
+            self.invalid(bad)
+        # The draft view carries gains as validated timeline ranges.
+        overlong = deepcopy(setting)
+        overlong['response']['value']['gains'][0]['gain_db'] = 0
+        self.invalid(overlong)
+        extra = deepcopy(setting)
+        extra['response']['value']['gains'][0]['path'] = '/x'
+        self.invalid(extra)
+
 if __name__ == '__main__':
     unittest.main()

@@ -16,6 +16,12 @@ import {
   rulerTicks,
   stripCellTimes,
 } from "../../../packages/domain/src/timeline-strip.ts";
+import {
+  decodePeaks,
+  gainBands,
+  laneColumns,
+  type DecodedPeaks,
+} from "../../../packages/domain/src/waveform-lane.ts";
 
 /**
  * Proportional view of the draft timeline: one continuous bar coloured by
@@ -35,6 +41,8 @@ export function setupTimelineStrip(options: {
   time: (us: number) => string;
   /** Called with the playhead position and the markers on the timeline. */
   moved?: (us: number, markers: readonly TimelineMarker[]) => void;
+  /** Whether the audio lane (waveform and volume changes) is wanted. */
+  audio?: () => boolean;
 }): {
   render(
     project: ProjectView | undefined,
@@ -58,6 +66,9 @@ export function setupTimelineStrip(options: {
   const ruler = host.querySelector<HTMLElement>(".timeline-ruler")!;
   const lane = host.querySelector<HTMLElement>(".timeline-markers")!;
   const graphicLayer = host.querySelector<HTMLElement>(".timeline-graphics")!;
+  const audioLane = host.querySelector<HTMLElement>(".timeline-audio")!;
+  const wave = audioLane.querySelector<HTMLCanvasElement>(".timeline-wave")!;
+  const gainLayer = audioLane.querySelector<HTMLElement>(".timeline-gains")!;
   const pinLayer = host.querySelector<HTMLElement>(".timeline-pins")!;
   const head = host.querySelector<HTMLElement>(".timeline-playhead")!;
   const summary = host.querySelector<HTMLElement>(".timeline-summary")!;
@@ -71,6 +82,11 @@ export function setupTimelineStrip(options: {
   let thumbRun = 0;
   let thumbCells = 0;
   let resizeTimer: number | undefined;
+  // Peak summaries of the project's recordings (null: no audio), loaded
+  // once each while the audio lane is wanted.
+  let peaksProject: string | undefined;
+  const peaks = new Map<string, DecodedPeaks | null>();
+  const peaksAsked = new Set<string>();
 
   const minutes = (us: number): string => {
     const seconds = Math.round(us / 1_000_000);
@@ -278,6 +294,113 @@ export function setupTimelineStrip(options: {
     thumbs.classList.toggle("filled", nodes.length > 0);
   }
 
+  /**
+   * The audio lane: the waveform of the edit (cuts and speed applied, from
+   * the cached peak summaries) with the part-volume changes as tinted bands.
+   * It stays hidden without audio or outside the complete editor.
+   */
+  function drawAudio(): void {
+    const project = current;
+    const wanted = !!options.audio?.() && !!project?.clips;
+    const known = new Map<string, DecodedPeaks>();
+    for (const [id, summary] of peaks) if (summary) known.set(id, summary);
+    // The lane is measured while shown; it is hidden only when it has no
+    // audio to show.
+    audioLane.hidden = !wanted || known.size === 0;
+    const width = Math.floor(audioLane.getBoundingClientRect().width);
+    const columns =
+      !audioLane.hidden && width > 0 && project?.clips
+        ? laneColumns(
+            project.clips,
+            known,
+            project.timeline.durationUs,
+            Math.min(4096, width),
+          )
+        : null;
+    audioLane.hidden = !columns;
+    track.toggleAttribute("data-audio", !!columns);
+    if (!columns || !project?.clips) {
+      gainLayer.replaceChildren();
+      return;
+    }
+    const height = Math.max(
+      1,
+      Math.floor(audioLane.getBoundingClientRect().height),
+    );
+    const ratio = window.devicePixelRatio || 1;
+    wave.width = Math.round(width * ratio);
+    wave.height = Math.round(height * ratio);
+    const context = wave.getContext("2d");
+    if (context) {
+      context.clearRect(0, 0, wave.width, wave.height);
+      context.fillStyle = getComputedStyle(wave).color;
+      const middle = wave.height / 2;
+      const count = columns.length / 2;
+      const barWidth = wave.width / count;
+      for (let column = 0; column < count; column++) {
+        const low = columns[column * 2]!;
+        const high = columns[column * 2 + 1]!;
+        const top = middle - high * middle * 0.9;
+        const bottom = middle - low * middle * 0.9;
+        context.fillRect(
+          column * barWidth,
+          top,
+          Math.max(1, barWidth),
+          Math.max(ratio, bottom - top),
+        );
+      }
+    }
+    gainLayer.replaceChildren(
+      ...gainBands(
+        project.gains ?? [],
+        project.clips,
+        project.timeline.durationUs,
+      ).map((band) => {
+        const node = document.createElement("div");
+        node.className = "timeline-gain";
+        node.style.left = `${band.left * 100}%`;
+        node.style.width = `${band.width * 100}%`;
+        const label = document.createElement("span");
+        label.className = "timeline-gain-label";
+        label.textContent = band.label;
+        node.append(label);
+        return node;
+      }),
+    );
+  }
+
+  /** Loads the peaks the lane still needs, then draws it. */
+  async function loadAudio(project: ProjectView): Promise<void> {
+    if (!options.audio?.() || !project.clips || !window.desktop?.getWaveform)
+      return;
+    if (peaksProject !== project.id) {
+      peaksProject = project.id;
+      peaks.clear();
+      peaksAsked.clear();
+    }
+    const missing = [
+      ...new Set(project.clips.map((clip) => clip.sourceId)),
+    ].filter((id) => !peaksAsked.has(id));
+    for (const id of missing) peaksAsked.add(id);
+    await Promise.all(
+      missing.map(async (id) => {
+        let summary: DecodedPeaks | null = null;
+        try {
+          const reply = await window.desktop.getWaveform({
+            schema_version: "1.0",
+            project_id: project.id,
+            source_id: id,
+          });
+          if (reply.ok) summary = decodePeaks(reply.value);
+        } catch {
+          // The lane simply stays out when the summary cannot be had.
+        }
+        if (peaksProject === project.id) peaks.set(id, summary);
+      }),
+    );
+    if (missing.length && current?.id === project.id) drawAudio();
+  }
+
   // A resized strip gets the cell count that fits it, once it settles.
   new ResizeObserver(() => {
     if (!current?.clips || durationUs <= 0) return;
@@ -285,6 +408,7 @@ export function setupTimelineStrip(options: {
     resizeTimer = window.setTimeout(() => {
       drawRuler();
       drawMarkers();
+      drawAudio();
       const cells = stripCellTimes(
         durationUs,
         clips.getBoundingClientRect().width,
@@ -432,6 +556,8 @@ export function setupTimelineStrip(options: {
     );
     drawPins(zooms, graphics, captionStartUs);
     drawMarkers();
+    drawAudio();
+    void loadAudio(project);
     zoomLayer.replaceChildren(
       ...zooms.map((zoom) => {
         const bar = document.createElement("div");

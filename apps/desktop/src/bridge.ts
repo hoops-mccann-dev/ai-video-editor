@@ -155,6 +155,8 @@ import type {
   ManualRangeCutRequest,
   ManualZoomRequest,
   ManualZoomRemoveRequest,
+  ManualGainRequest,
+  ManualGainRemoveRequest,
   ManualSpeedRequest,
   ManualGraphicRequest,
   ManualGraphicRemoveRequest,
@@ -277,6 +279,10 @@ export interface DesktopBridge {
   ): Promise<Reply<CodexThreadView>>;
   getPlayback(request: PlaybackProjectRequest): Promise<Reply<PlaybackView>>;
   applyManualZoom(request: ManualZoomRequest): Promise<Reply<ProjectDraftView>>;
+  applyManualGain(request: ManualGainRequest): Promise<Reply<ProjectDraftView>>;
+  removeManualGain(
+    request: ManualGainRemoveRequest,
+  ): Promise<Reply<ProjectDraftView>>;
   applyManualGraphic(
     request: ManualGraphicRequest,
   ): Promise<Reply<ProjectDraftView>>;
@@ -576,6 +582,8 @@ export const channels = Object.freeze({
   playbackGet: "playback:get",
   projectManualZoom: "projects:manual-zoom",
   projectManualZoomRemove: "projects:manual-zoom-remove",
+  projectManualGain: "projects:manual-gain",
+  projectManualGainRemove: "projects:manual-gain-remove",
   projectManualSpeed: "projects:manual-speed",
   projectManualGraphic: "projects:manual-graphic",
   projectManualGraphicRemove: "projects:manual-graphic-remove",

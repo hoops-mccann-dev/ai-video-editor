@@ -171,6 +171,10 @@
                       <div class="timeline-clips"></div>
                       <div class="timeline-zooms"></div>
                       <div class="timeline-graphics"></div>
+                      <div class="timeline-audio" hidden>
+                        <canvas class="timeline-wave"></canvas>
+                        <div class="timeline-gains"></div>
+                      </div>
                       <div class="timeline-marks"></div>
                       <div class="timeline-playhead"></div>
                     </div>
@@ -571,6 +575,41 @@
                   class="transcript-edit-panel"
                   hidden
                 >
+                  <section
+                    id="gain-card"
+                    class="gain-card"
+                    aria-labelledby="gain-title"
+                    hidden
+                  >
+                    <h2 id="gain-title">Volume</h2>
+                    <p id="gain-part" class="gain-part"></p>
+                    <div class="gain-slider">
+                      <input
+                        id="gain-level"
+                        type="range"
+                        min="-24"
+                        max="12"
+                        step="0.5"
+                        value="0"
+                        aria-label="Volume change of the part, in decibels"
+                      />
+                      <output id="gain-value" for="gain-level">0 dB</output>
+                    </div>
+                    <div class="gain-scale" aria-hidden="true">
+                      <span>&minus;24 dB</span><span>+12 dB</span>
+                    </div>
+                    <button id="gain-set" class="primary" type="button">
+                      Set volume
+                    </button>
+                    <div id="gain-changes" class="gain-changes" hidden>
+                      <h3 id="gain-changes-title">Volume changes</h3>
+                      <ul
+                        id="gain-list"
+                        class="gain-list"
+                        aria-labelledby="gain-changes-title"
+                      ></ul>
+                    </div>
+                  </section>
                   <details id="transcript-edit-details">
                     <summary>Transcript</summary>
                     <label class="transcript-find" for="transcript-word-filter"
@@ -782,6 +821,17 @@
                           Remove zoom
                         </button>
                       </span>
+                      <button
+                        id="gain-tool"
+                        class="tool"
+                        type="button"
+                        data-icon="volume"
+                        aria-pressed="false"
+                        aria-controls="gain-card"
+                        title="Make a part louder or quieter"
+                      >
+                        Part volume
+                      </button>
                       <span id="transition-tools" class="transition-tools">
                         <select
                           id="transition-kind"

@@ -1,4 +1,5 @@
 import { assertZoomEffect, zoomLimits, type ZoomEffect } from "./zoom.ts";
+import { assertGainRange, gainLimits, type GainRange } from "./gain.ts";
 import {
   assertTransitionEffect,
   transitionKinds,
@@ -166,6 +167,8 @@ export interface ProjectDraftView {
   transitions?: TransitionEffect[];
   /** Camera and screen arrangements anchored to moments. */
   layouts?: LayoutChange[];
+  /** Part volume changes anchored to source time. */
+  gains?: GainRange[];
 }
 export interface ProjectDraftIntegrityView {
   draft: ProjectDraftView;
@@ -355,6 +358,33 @@ export interface ManualSpeedRequest {
   startUs: number;
   endUs: number;
   speed: number;
+}
+/**
+ * Sets a part's volume over output interval [startUs, endUs), which main
+ * maps to one source's time from the draft. With `gainId`, the existing
+ * change keeps its own source range and only its level changes.
+ */
+export interface ManualGainRequest {
+  schema_version: "1.0";
+  projectId: string;
+  draftId: string;
+  baseRevisionId: string;
+  expectedSequence: number;
+  expectedTimelineSha256: string;
+  gainId: string | null;
+  startUs: number;
+  endUs: number;
+  /** -24 to +12 dB in 0.5 steps, never 0. */
+  gainDb: number;
+}
+export interface ManualGainRemoveRequest {
+  schema_version: "1.0";
+  projectId: string;
+  draftId: string;
+  baseRevisionId: string;
+  expectedSequence: number;
+  expectedTimelineSha256: string;
+  gainId: string;
 }
 export interface ManualZoomRemoveRequest {
   schema_version: "1.0";
@@ -895,6 +925,51 @@ export function assertManualSpeedRequest(
   positive(value.endUs);
   if (value.startUs >= value.endUs || !isClipSpeed(value.speed)) invalid();
 }
+export function assertManualGainRequest(
+  value: unknown,
+): asserts value is ManualGainRequest {
+  exact(value, [
+    "schema_version",
+    "projectId",
+    "draftId",
+    "baseRevisionId",
+    "expectedSequence",
+    "expectedTimelineSha256",
+    "gainId",
+    "startUs",
+    "endUs",
+    "gainDb",
+  ]);
+  assertManualHead(value);
+  if (value.gainId !== null) opaqueId(value.gainId);
+  integer(value.startUs);
+  positive(value.endUs);
+  if (value.endUs - value.startUs < gainLimits.minDurationUs) invalid();
+  if (
+    typeof value.gainDb !== "number" ||
+    !Number.isFinite(value.gainDb) ||
+    value.gainDb === 0 ||
+    value.gainDb < gainLimits.minDb ||
+    value.gainDb > gainLimits.maxDb ||
+    Math.abs(value.gainDb * 2 - Math.round(value.gainDb * 2)) > 1e-9
+  )
+    invalid();
+}
+export function assertManualGainRemoveRequest(
+  value: unknown,
+): asserts value is ManualGainRemoveRequest {
+  exact(value, [
+    "schema_version",
+    "projectId",
+    "draftId",
+    "baseRevisionId",
+    "expectedSequence",
+    "expectedTimelineSha256",
+    "gainId",
+  ]);
+  assertManualHead(value);
+  opaqueId(value.gainId);
+}
 export function assertManualZoomRemoveRequest(
   value: unknown,
 ): asserts value is ManualZoomRemoveRequest {
@@ -1078,6 +1153,11 @@ export function assertProjectDraftView(
     typeof value === "object" &&
     !Array.isArray(value) &&
     Object.hasOwn(value, "layouts");
+  const hasGains =
+    value !== null &&
+    typeof value === "object" &&
+    !Array.isArray(value) &&
+    Object.hasOwn(value, "gains");
   exact(value, [
     "projectId",
     "draft",
@@ -1088,6 +1168,7 @@ export function assertProjectDraftView(
     ...(hasGraphics ? ["graphics"] : []),
     ...(hasTransitions ? ["transitions"] : []),
     ...(hasLayouts ? ["layouts"] : []),
+    ...(hasGains ? ["gains"] : []),
   ]);
   id(value.projectId);
   exact(value.draft, [
@@ -1186,6 +1267,22 @@ export function assertProjectDraftView(
   if (hasGraphics) assertViewGraphics(value.graphics);
   if (hasTransitions) assertViewTransitions(value.transitions);
   if (hasLayouts) assertViewLayouts(value.layouts);
+  if (hasGains) assertViewGains(value.gains);
+}
+function assertViewGains(value: unknown): void {
+  if (!Array.isArray(value) || value.length > gainLimits.maxGains) invalid();
+  for (const gain of value) assertGainRange(gain);
+  const gains = value as GainRange[];
+  if (new Set(gains.map((gain) => gain.gain_id)).size !== gains.length)
+    invalid();
+  for (const [index, gain] of gains.entries())
+    for (const other of gains.slice(index + 1))
+      if (
+        other.source_id === gain.source_id &&
+        gain.source_start_us < other.source_end_us &&
+        other.source_start_us < gain.source_end_us
+      )
+        invalid();
 }
 function assertViewLayouts(value: unknown): void {
   if (!Array.isArray(value) || value.length > layoutLimits.maxLayouts)
@@ -1288,6 +1385,11 @@ export function assertProjectView(
     typeof value === "object" &&
     !Array.isArray(value) &&
     Object.hasOwn(value, "layouts");
+  const hasGains =
+    value !== null &&
+    typeof value === "object" &&
+    !Array.isArray(value) &&
+    Object.hasOwn(value, "gains");
   const hasSeparateSounds =
     value !== null &&
     typeof value === "object" &&
@@ -1309,6 +1411,7 @@ export function assertProjectView(
     ...(hasGraphics ? ["graphics"] : []),
     ...(hasTransitions ? ["transitions"] : []),
     ...(hasLayouts ? ["layouts"] : []),
+    ...(hasGains ? ["gains"] : []),
   ]);
   id(value.id);
   id(value.revisionId);
@@ -1360,6 +1463,7 @@ export function assertProjectView(
     ...(hasGraphics ? { graphics: value.graphics } : {}),
     ...(hasTransitions ? { transitions: value.transitions } : {}),
     ...(hasLayouts ? { layouts: value.layouts } : {}),
+    ...(hasGains ? { gains: value.gains } : {}),
   };
   assertProjectDraftView(draftView);
   if (hasTranscriptEdits)

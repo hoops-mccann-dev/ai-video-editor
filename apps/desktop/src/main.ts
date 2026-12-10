@@ -129,6 +129,8 @@ import {
   assertManualRangeCutRequest,
   assertManualZoomRequest,
   assertManualZoomRemoveRequest,
+  assertManualGainRequest,
+  assertManualGainRemoveRequest,
   assertManualSpeedRequest,
   assertManualGraphicRequest,
   assertManualGraphicRemoveRequest,
@@ -355,6 +357,7 @@ import {
 import type { ProjectDraftNotice } from "./project-runtime.ts";
 import type { ClipSpeed } from "../../../packages/domain/src/speed.ts";
 import { zoomSourceRange } from "../../../packages/domain/src/zoom.ts";
+import { gainLimits } from "../../../packages/domain/src/gain.ts";
 import { graphicAnchor } from "../../../packages/domain/src/graphics.ts";
 import { cutAt } from "../../../packages/domain/src/transitions.ts";
 import { renderGraphicsTrack } from "./graphics-render.ts";
@@ -4436,6 +4439,115 @@ async function start(): Promise<void> {
             ? "Zooms cannot overlap. Choose a range outside the other zoom."
             : error.message,
         );
+      throw error;
+    }
+  });
+  register(channels.projectManualGain, async (request) => {
+    assertManualGainRequest(request);
+    if (activeProjectId !== request.projectId)
+      throw new UserFacingError("Open this project before editing it.");
+    const { draft } = await drafts.snapshotWithProject(request.projectId);
+    if (
+      draft.draft_sequence !== request.expectedSequence ||
+      draft.timeline_sha256 !== request.expectedTimelineSha256
+    )
+      throw new UserFacingError(
+        "The draft changed. Check the part and try again.",
+      );
+    // The same mapping as a zoom: an existing change keeps its own source
+    // range (including parts under cuts) and only its level changes.
+    const existing = request.gainId
+      ? draft.timeline.gains?.find((gain) => gain.gain_id === request.gainId)
+      : undefined;
+    if (request.gainId && !existing)
+      throw new UserFacingError(
+        "That volume change was removed. Add it again.",
+      );
+    const range =
+      existing ??
+      zoomSourceRange(draft.timeline.clips, request.startUs, request.endUs);
+    if (!range)
+      throw new UserFacingError(
+        "A volume change must stay within footage from one recording.",
+      );
+    if (range.source_end_us - range.source_start_us < gainLimits.minDurationUs)
+      throw new UserFacingError("Choose a longer part, at least 0.1 seconds.");
+    try {
+      const committed = await invokeWithProjectDraftRefresh({
+        toolName: "gain.set",
+        projectId: request.projectId,
+        activeProjectId: () => activeProjectId,
+        drafts,
+        notify: publishDraftNotice,
+        work: () =>
+          drafts.applyManual({
+            schema_version: "1.0",
+            request_id: randomUUID(),
+            project_id: request.projectId,
+            draft_id: request.draftId,
+            base_revision_id: request.baseRevisionId,
+            expected_sequence: request.expectedSequence,
+            expected_timeline_sha256: request.expectedTimelineSha256,
+            pass_group: { pass_group_id: randomUUID(), kind: "audio" },
+            reason: request.gainId
+              ? "Manual volume change."
+              : "Manual part volume.",
+            operations: [
+              {
+                type: "set_gain",
+                gain: {
+                  gain_id:
+                    request.gainId ??
+                    `gain-${randomUUID().replaceAll("-", "")}`,
+                  source_id: range.source_id,
+                  source_start_us: range.source_start_us,
+                  source_end_us: range.source_end_us,
+                  gain_db: request.gainDb,
+                },
+              },
+            ],
+          }),
+      });
+      return committedDraftView(committed);
+    } catch (error) {
+      if (error instanceof DraftTransactionError)
+        throw new UserFacingError(
+          error.code === "conflict"
+            ? "Volume changes cannot overlap. Choose a part outside the other change."
+            : error.message,
+        );
+      throw error;
+    }
+  });
+  register(channels.projectManualGainRemove, async (request) => {
+    assertManualGainRemoveRequest(request);
+    if (activeProjectId !== request.projectId)
+      throw new UserFacingError("Open this project before editing it.");
+    try {
+      const committed = await invokeWithProjectDraftRefresh({
+        toolName: "gain.remove",
+        projectId: request.projectId,
+        activeProjectId: () => activeProjectId,
+        drafts,
+        notify: publishDraftNotice,
+        work: () =>
+          drafts.applyManual({
+            schema_version: "1.0",
+            request_id: randomUUID(),
+            project_id: request.projectId,
+            draft_id: request.draftId,
+            base_revision_id: request.baseRevisionId,
+            expected_sequence: request.expectedSequence,
+            expected_timeline_sha256: request.expectedTimelineSha256,
+            pass_group: { pass_group_id: randomUUID(), kind: "audio" },
+            reason: "Remove volume change.",
+            operations: [{ type: "remove_gain", gain_id: request.gainId }],
+          }),
+      });
+      return committedDraftView(committed);
+    } catch (error) {
+      if (error instanceof DraftTransactionError)
+        throw new UserFacingError(error.message);
       throw error;
     }
   });

@@ -31,6 +31,7 @@ export function reconcileProjectDraft(
   delete next.graphics;
   delete next.transitions;
   delete next.layouts;
+  delete next.gains;
   return {
     status: "applied",
     value: {
@@ -44,6 +45,7 @@ export function reconcileProjectDraft(
       ...(changed.graphics ? { graphics: changed.graphics } : {}),
       ...(changed.transitions ? { transitions: changed.transitions } : {}),
       ...(changed.layouts ? { layouts: changed.layouts } : {}),
+      ...(changed.gains ? { gains: changed.gains } : {}),
       ...(changed.clips ? { clips: changed.clips } : {}),
     },
   };

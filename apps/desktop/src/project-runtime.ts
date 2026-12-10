@@ -93,6 +93,7 @@ export function committedDraftView(result: DraftReadResult): ProjectDraftView {
     graphics: structuredClone(draft.timeline.graphics ?? []),
     transitions: structuredClone(draft.timeline.transitions ?? []),
     layouts: structuredClone(draft.timeline.layouts ?? []),
+    gains: structuredClone(draft.timeline.gains ?? []),
   };
   assertProjectDraftView(value);
   return value;
@@ -129,6 +130,8 @@ export async function invokeWithProjectDraftRefresh<T>(options: {
     options.toolName === "audio.configure" ||
     options.toolName === "sound.set" ||
     options.toolName === "sound.remove" ||
+    options.toolName === "gain.set" ||
+    options.toolName === "gain.remove" ||
     options.toolName === "timeline.undo" ||
     options.toolName === "timeline.redo";
   try {
@@ -227,6 +230,7 @@ export class DesktopProjectRuntime {
       graphics: draft.graphics ?? [],
       transitions: draft.transitions ?? [],
       layouts: draft.layouts ?? [],
+      gains: draft.gains ?? [],
       ...(markers.length > 0 ? { markers } : {}),
       ...(separateSounds ? { separateSounds: true as const } : {}),
       ...(snapshot.schema_version === "1.1" ? { sources: summaries } : {}),

@@ -16,6 +16,7 @@ import { setupSoundPanel } from "./sound-panel.ts";
 import { setupSoundPreview } from "./sound-preview.ts";
 import { mediaRect, setupZoomPreview } from "./zoom-preview.ts";
 import { setupGraphicsPreview } from "./graphics-preview.ts";
+import { setupGainPanel } from "./gain-panel.ts";
 import { setupTransitionTools } from "./transition-tools.ts";
 import { setupCameraTools } from "./camera-tools.ts";
 import { setupCameraPreview } from "./camera-preview.ts";
@@ -158,6 +159,20 @@ const transitionTools = setupTransitionTools({
   busy: () => manualEditPending || navigating,
   time: (us) => time(us),
   run: (work, failure, seekUs) => runManualEdit(work, failure, seekUs),
+});
+const gainPanel = setupGainPanel({
+  position: () => Number(seek.value),
+  busy: () => manualEditPending || navigating,
+  run: (work, failure, seekUs) => runManualEdit(work, failure, seekUs),
+  seek: (us) => {
+    playback.stop();
+    requestFrame(us);
+  },
+  clearMarks: () => {
+    markHead = undefined;
+    markInUs = undefined;
+    markOutUs = undefined;
+  },
 });
 const cameraTools = setupCameraTools({
   root: element("camera-tools"),
@@ -1636,6 +1651,7 @@ const timelineStrip = setupTimelineStrip({
     requestFrame(us);
   },
   time,
+  audio: () => fullEditor,
   moved: (us, markers) => {
     markerPrev.disabled = previousMarker(markers, us) === undefined;
     markerNext.disabled = nextMarker(markers, us) === undefined;
@@ -1716,6 +1732,7 @@ function renderEditTools(): void {
     editActions.hidden = true;
     refineTools.hidden = true;
     didList.render(undefined, false);
+    gainPanel.render(undefined, {});
     popovers.closeAll();
     restoreRangeOpen = false;
     restoreHead = undefined;
@@ -1775,6 +1792,7 @@ function renderEditTools(): void {
   renderRefineTools(project, clip, interior);
   didList.render(project, !fullEditor);
   renderZoomTools(project, inUs, outUs);
+  gainPanel.render(project, { inUs, outUs });
   renderSpeedTools(project, inUs, outUs);
   transitionTools.render(project);
   cameraTools.render(project);
