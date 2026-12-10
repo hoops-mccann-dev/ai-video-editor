@@ -611,6 +611,20 @@ class DesktopIpcContractTests(unittest.TestCase):
                       dict(accept, title_index=5), dict(accept, kind='short'), request]:
             self.invalid({'channel': 'publish:proposal-accept', 'payload': wrong, 'response': {'ok': True, 'value': empty}})
 
+    def test_publish_thumbnail_render_channel(self):
+        request = {'schema_version': '1.0', 'project_id': 'project-1', 'kind': 'video', 'subject_id': 'project-1',
+                   'concept_index': 1}
+        view = {'concept_index': 1, 'width': 1280, 'height': 720, 'bytes': 250000,
+                'url': 'urushi://app/thumbnails/project-1/1/0a1b2c3d4e5f'}
+        self.valid({'channel': 'publish:thumbnail-render', 'payload': request, 'response': {'ok': True, 'value': view}})
+        self.valid({'channel': 'publish:thumbnail-render', 'payload': request, 'response': {'ok': False, 'message': 'x'}})
+        for wrong in [dict(request, concept_index=3), dict(request, concept_index=-1), dict(request, kind='short'),
+                      dict(request, path='C:/x.jpg'), {k: v for k, v in request.items() if k != 'concept_index'}]:
+            self.invalid({'channel': 'publish:thumbnail-render', 'payload': wrong, 'response': {'ok': True, 'value': view}})
+        for wrong in [dict(view, width=1920), dict(view, bytes=3 * 1024 * 1024), dict(view, url='C:/thumbs/1.jpg'),
+                      dict(view, url='urushi://app/thumbnails/project-1/1/..'), dict(view, path='C:/x.jpg')]:
+            self.invalid({'channel': 'publish:thumbnail-render', 'payload': request, 'response': {'ok': True, 'value': wrong}})
+
     def test_youtube_upload_channels(self):
         request = {'schema_version': '1.0', 'project_id': 'project-1', 'kind': 'video', 'subject_id': 'project-1'}
         receipt = {'video_id': 'abcDEF123_-', 'url': 'https://youtu.be/abcDEF123_-', 'title': 'Trailer',

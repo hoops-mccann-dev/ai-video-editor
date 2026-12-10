@@ -55,6 +55,8 @@ import {
   assertPublishProposalAcceptRequest,
   assertPublishProposalRequest,
   assertPublishProposalView,
+  assertPublishThumbnailRenderRequest,
+  assertPublishThumbnailRenderView,
 } from "../../../packages/domain/src/publish-proposal.ts";
 import {
   assertPublishRequest,
@@ -852,6 +854,14 @@ const bridge: DesktopBridge = {
       channels.publishProposalAccept,
       request,
       assertPublishProposalView,
+    );
+  },
+  renderPublishThumbnail: (request) => {
+    assertPublishThumbnailRenderRequest(request);
+    return invoke(
+      channels.publishThumbnailRender,
+      request,
+      assertPublishThumbnailRenderView,
     );
   },
   getYoutubeUpload: (request) => {

@@ -2239,6 +2239,39 @@
       "required": ["channel", "response", "payload"],
       "properties": {
         "channel": {
+          "const": "publish:thumbnail-render"
+        },
+        "response": {
+          "oneOf": [
+            {
+              "$ref": "#/$defs/error"
+            },
+            {
+              "type": "object",
+              "additionalProperties": false,
+              "required": ["ok", "value"],
+              "properties": {
+                "ok": {
+                  "const": true
+                },
+                "value": {
+                  "$ref": "#/$defs/publishThumbnailRenderView"
+                }
+              }
+            }
+          ]
+        },
+        "payload": {
+          "$ref": "#/$defs/publishThumbnailRenderRequest"
+        }
+      }
+    },
+    {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["channel", "response", "payload"],
+      "properties": {
+        "channel": {
           "const": "publish:youtube-status"
         },
         "response": {
@@ -4371,6 +4404,67 @@
         },
         "tone": {
           "enum": ["casual", "professional", "funny"]
+        }
+      }
+    },
+    "publishThumbnailRenderRequest": {
+      "description": "Renders one thumbnail concept (0-based) of the stored proposal to a 1280 by 720 JPEG in the project's Thumbnails folder.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "schema_version",
+        "project_id",
+        "kind",
+        "subject_id",
+        "concept_index"
+      ],
+      "properties": {
+        "schema_version": {
+          "const": "1.0"
+        },
+        "project_id": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9_-]{1,80}$"
+        },
+        "kind": {
+          "const": "video"
+        },
+        "subject_id": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9_-]{1,80}$"
+        },
+        "concept_index": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 2
+        }
+      }
+    },
+    "publishThumbnailRenderView": {
+      "description": "The rendered concept. The picture is served by main at url; no file path is returned.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["concept_index", "width", "height", "bytes", "url"],
+      "properties": {
+        "concept_index": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 2
+        },
+        "width": {
+          "const": 1280
+        },
+        "height": {
+          "const": 720
+        },
+        "bytes": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 2097152
+        },
+        "url": {
+          "type": "string",
+          "pattern": "^[a-z][a-z0-9-]*://app/thumbnails/[A-Za-z0-9_-]{1,80}/[0-2]/[a-z0-9]{1,16}$"
         }
       }
     },

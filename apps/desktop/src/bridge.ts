@@ -25,6 +25,8 @@ import type {
 import type {
   PublishProposalAcceptRequest,
   PublishProposalView,
+  PublishThumbnailRenderRequest,
+  PublishThumbnailRenderView,
 } from "../../../packages/domain/src/publish-proposal.ts";
 import type {
   PublishRequest,
@@ -465,6 +467,10 @@ export interface DesktopBridge {
   acceptPublishProposal(
     request: PublishProposalAcceptRequest,
   ): Promise<Reply<PublishProposalView>>;
+  /** Renders a proposal's thumbnail concept to a 1280x720 JPEG; the answer carries an app:// URL, never a path. */
+  renderPublishThumbnail(
+    request: PublishThumbnailRenderRequest,
+  ): Promise<Reply<PublishThumbnailRenderView>>;
   /** Direct upload to the person's own YouTube channel (needs their own Google client). */
   getYoutubeUpload(request: PublishRequest): Promise<Reply<YoutubeUploadView>>;
   startYoutubeUpload(
@@ -651,6 +657,7 @@ export const channels = Object.freeze({
   publishProposeStart: "publish:propose-start",
   publishProposal: "publish:proposal",
   publishProposalAccept: "publish:proposal-accept",
+  publishThumbnailRender: "publish:thumbnail-render",
   publishYoutubeStatus: "publish:youtube-status",
   publishYoutubeUpload: "publish:youtube-upload",
   publishYoutubeCancel: "publish:youtube-cancel",

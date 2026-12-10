@@ -256,6 +256,8 @@ import {
   assertPublishProposalAcceptRequest,
   assertPublishProposalRequest,
   assertPublishProposalView,
+  assertPublishThumbnailRenderRequest,
+  assertPublishThumbnailRenderView,
   type PublishProposalView,
 } from "../../../packages/domain/src/publish-proposal.ts";
 import {
@@ -330,6 +332,7 @@ import { graphicAnchor } from "../../../packages/domain/src/graphics.ts";
 import { cutAt } from "../../../packages/domain/src/transitions.ts";
 import { renderGraphicsTrack } from "./graphics-render.ts";
 import { renderDraftFrames } from "./frame-render.ts";
+import { renderConcept, ThumbnailRenderError } from "./thumbnail-render.ts";
 import { checkComposition } from "./composition-check.ts";
 import { toolCallTimeoutMs } from "../../../packages/codex-tools/src/frames.ts";
 
@@ -762,6 +765,40 @@ async function start(): Promise<void> {
         request,
         resolveSoundPreview,
       );
+    // A rendered thumbnail concept of the open project (the version segment
+    // only makes the picture load again after a new render).
+    const thumbnail =
+      /^\/thumbnails\/([A-Za-z0-9_-]{1,80})\/([0-2])\/[a-z0-9]{1,16}$/u.exec(
+        url.pathname,
+      );
+    if (
+      thumbnail &&
+      url.host === "app" &&
+      !url.search &&
+      request.method === "GET"
+    ) {
+      if (activeProjectId !== thumbnail[1])
+        return new Response("Not found", { status: 404 });
+      try {
+        const file = await publisher.conceptFile(
+          {
+            schema_version: "1.0",
+            project_id: thumbnail[1]!,
+            kind: "video",
+            subject_id: thumbnail[1]!,
+          },
+          Number(thumbnail[2]),
+        );
+        return new Response(new Uint8Array(await readFile(file)), {
+          headers: {
+            "Content-Type": "image/jpeg",
+            "Cache-Control": "no-store",
+          },
+        });
+      } catch {
+        return new Response("Not found", { status: 404 });
+      }
+    }
     const asset = assets.get(url.pathname);
     if (request.method !== "GET" || url.host !== "app" || url.search || !asset)
       return new Response("Not found", { status: 404 });
@@ -3575,6 +3612,21 @@ async function start(): Promise<void> {
       await shell.openExternal(url);
     },
     reveal: (target) => shell.showItemInFolder(target),
+    // A thumbnail concept: the edit's frame (same renderer as media.get_frames)
+    // with the overlay in the creator profile's display font and accent.
+    renderThumbnail: async ({ projectId, timeUs, text }) => {
+      const render = renderConcept({
+        frame: async (at) => {
+          const [frame] = await renderFramesForTool(projectId, [at], 1280);
+          if (!frame)
+            throw new UserFacingError("That frame could not be drawn.");
+          return frame;
+        },
+        style: async () => (await creatorProfiles.readIfAny())?.type ?? null,
+        ffmpeg: mediaExecutables.ffmpeg,
+      });
+      return render({ timeUs, text });
+    },
   });
   const publishing = async (
     request: unknown,
@@ -3651,6 +3703,34 @@ async function start(): Promise<void> {
   register(channels.publishProposalAccept, async (request) => {
     assertPublishProposalAcceptRequest(request);
     return proposing(request, () => publisher.acceptProposal(request));
+  });
+  // A proposal's thumbnail concept as a 1280x720 JPEG in the project's
+  // Thumbnails folder; the window gets an app:// address, never a path.
+  register(channels.publishThumbnailRender, async (request) => {
+    assertPublishThumbnailRenderRequest(request);
+    if (activeProjectId !== request.project_id)
+      throw new UserFacingError("Open this project first.");
+    const { concept_index: index, ...base } = request;
+    let rendered: { bytes: number; version: string };
+    try {
+      rendered = await publisher.renderThumbnail(request);
+    } catch (error) {
+      if (error instanceof UserFacingError) throw error;
+      throw new UserFacingError(
+        error instanceof Error && !(error instanceof ThumbnailRenderError)
+          ? error.message
+          : "The thumbnail could not be drawn.",
+      );
+    }
+    const value = {
+      concept_index: index,
+      width: 1280,
+      height: 720,
+      bytes: rendered.bytes,
+      url: `${appIdentity.urlScheme}://app/thumbnails/${base.project_id}/${index}/${rendered.version}`,
+    };
+    assertPublishThumbnailRenderView(value);
+    return value;
   });
   // Direct upload to the person's own YouTube channel (docs/59). The window
   // can only name a video or clip; the text, file and sign-in stay in main.

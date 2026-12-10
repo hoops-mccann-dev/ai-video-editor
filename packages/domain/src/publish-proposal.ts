@@ -517,3 +517,55 @@ export function assertPublishProposalView(
   assertPublishView(view);
   if (value.proposal !== null) assertPublishProposal(value.proposal);
 }
+
+/** Renders one thumbnail concept of the stored proposal (0-based index) to a 1280x720 JPEG. */
+export interface PublishThumbnailRenderRequest extends PublishRequest {
+  concept_index: number;
+}
+
+/** The rendered concept: the picture is served by main under `url`; no file path leaves main. */
+export interface PublishThumbnailRenderView {
+  concept_index: number;
+  width: 1280;
+  height: 720;
+  bytes: number;
+  url: string;
+}
+
+export function assertPublishThumbnailRenderRequest(
+  value: unknown,
+): asserts value is PublishThumbnailRenderRequest {
+  if (!plain(value)) throw new Error("Thumbnail render request invalid.");
+  const { concept_index: index, ...request } = value;
+  assertPublishProposalRequest(request);
+  if (
+    !Number.isSafeInteger(index) ||
+    (index as number) < 0 ||
+    (index as number) >= proposalLimits.thumbnails
+  )
+    throw new Error("Thumbnail render request invalid.");
+}
+
+export const thumbnailUrlPattern =
+  /^[a-z][a-z0-9-]*:\/\/app\/thumbnails\/[A-Za-z0-9_-]{1,80}\/[0-2]\/[a-z0-9]{1,16}$/u;
+
+export function assertPublishThumbnailRenderView(
+  value: unknown,
+): asserts value is PublishThumbnailRenderView {
+  if (
+    !plain(value) ||
+    Object.keys(value).sort().join() !==
+      "bytes,concept_index,height,url,width" ||
+    !Number.isSafeInteger(value.concept_index) ||
+    (value.concept_index as number) < 0 ||
+    (value.concept_index as number) >= proposalLimits.thumbnails ||
+    value.width !== 1280 ||
+    value.height !== 720 ||
+    !Number.isSafeInteger(value.bytes) ||
+    (value.bytes as number) < 1 ||
+    (value.bytes as number) > 2 * 1024 * 1024 ||
+    typeof value.url !== "string" ||
+    !thumbnailUrlPattern.test(value.url)
+  )
+    throw new Error("Thumbnail render result invalid.");
+}

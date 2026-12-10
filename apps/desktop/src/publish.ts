@@ -30,6 +30,7 @@ import {
   type PublishProposal,
   type PublishProposalAcceptRequest,
   type PublishProposalView,
+  type PublishThumbnailRenderRequest,
 } from "../../../packages/domain/src/publish-proposal.ts";
 
 /** A name that is safe as a folder or file name on Windows, macOS and Linux. */
@@ -94,6 +95,15 @@ export interface PublisherOptions {
   openPage(url: string): Promise<void>;
   /** Shows a file or folder in the system file manager. */
   reveal(path: string): void;
+  /**
+   * Renders a thumbnail concept: the edit's frame at an output time with the
+   * overlay words, as a 1280x720 JPEG (apps/desktop/src/thumbnail-render.ts).
+   */
+  renderThumbnail?(input: {
+    projectId: string;
+    timeUs: number;
+    text: string;
+  }): Promise<Uint8Array>;
 }
 
 const toneWords: Record<PublishTone, string> = {
@@ -491,6 +501,66 @@ export class Publisher {
     };
     await this.storeProposal(stored, projectId);
     return { accepted: true, problems: [] };
+  }
+
+  /** Where the rendered picture of a concept lives: the project's Thumbnails folder. */
+  async conceptFile(
+    request: PublishRequest,
+    conceptIndex: number,
+  ): Promise<string> {
+    const context = await this.options.context(request);
+    return path.join(
+      organizedFolder(this.options.videos(), context.projectName, "Thumbnails"),
+      `thumbnail-concept-${conceptIndex + 1}.jpg`,
+    );
+  }
+
+  /**
+   * Renders one thumbnail concept of the stored proposal to a JPEG beside the
+   * saved thumbnail (never over `thumbnail.jpg`, which the person chooses).
+   * The frame time must lie inside the edit as it is now.
+   */
+  async renderThumbnail(
+    request: PublishThumbnailRenderRequest,
+  ): Promise<{ bytes: number; version: string }> {
+    if (!this.options.renderThumbnail)
+      throw new Error("Thumbnails cannot be rendered here.");
+    const proposal = await this.readProposal(request.project_id);
+    const concept = proposal?.thumbnails[request.concept_index];
+    if (!proposal || !concept)
+      throw new Error("There is no such thumbnail concept. Ask Claude again.");
+    const context = await this.options.context(request);
+    if (context.durationUs !== proposal.duration_us)
+      throw new Error(
+        "The edit changed since this proposal. Ask Claude again.",
+      );
+    if (
+      !Number.isSafeInteger(concept.frame_time_us) ||
+      concept.frame_time_us < 0 ||
+      concept.frame_time_us >= context.durationUs
+    )
+      throw new Error("That frame is outside the edit.");
+    const jpeg = await this.options.renderThumbnail({
+      projectId: request.project_id,
+      timeUs: concept.frame_time_us,
+      text: concept.overlay_text,
+    });
+    const isJpeg =
+      jpeg.length > 4 &&
+      jpeg[0] === 0xff &&
+      jpeg[1] === 0xd8 &&
+      jpeg[2] === 0xff;
+    if (!isJpeg || jpeg.length > thumbnailLimits.bytes)
+      throw new Error("The thumbnail must be a JPEG under 2 MB.");
+    const target = await this.conceptFile(request, request.concept_index);
+    await mkdir(path.dirname(target), { recursive: true });
+    const staged = `${target}.tmp`;
+    await writeFile(staged, jpeg);
+    await rename(staged, target);
+    return {
+      bytes: jpeg.length,
+      version: createHash("sha256").update(jpeg).digest("hex").slice(0, 12),
+    };
   }
 
   /** The proposal waiting for the person (or none) beside the saved text. */
