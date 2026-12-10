@@ -1097,6 +1097,63 @@ dd {
   border-left: 0;
   transform: translateX(-100%);
 }
+/* Markers dropped while recording: a thin lane above the ruler. */
+.timeline-markers {
+  position: relative;
+  height: 16px;
+  margin: 0 4px;
+  font-size: 10px;
+  line-height: 16px;
+  color: var(--text-2);
+}
+.timeline-markers[hidden] {
+  display: none;
+}
+.timeline-marker {
+  position: absolute;
+  top: 0;
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  height: 16px;
+  padding: 0;
+  font: inherit;
+  color: inherit;
+  white-space: nowrap;
+  background: transparent;
+  border: 0;
+  border-radius: 3px;
+  cursor: pointer;
+  transform: translateX(-2px);
+}
+.timeline-marker:hover .timeline-marker-label {
+  color: var(--text);
+}
+.timeline-marker-flag {
+  flex: none;
+  width: 12px;
+  height: 12px;
+  color: var(--warning);
+  fill: none;
+  stroke: currentcolor;
+  stroke-width: 3;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+.timeline-marker.current .timeline-marker-flag {
+  fill: currentcolor;
+}
+.timeline-marker-label {
+  pointer-events: none;
+}
+.marker-nav {
+  display: flex;
+  gap: 2px;
+}
+.marker-nav .tool {
+  flex: 1 1 0;
+  justify-content: center;
+}
 .timeline-track {
   position: relative;
   height: 56px;
@@ -5127,6 +5184,10 @@ button.short-preview:hover:not(:disabled) {
 }
 #viewer[data-editor="full"] .edit-actions .tool:disabled {
   opacity: 0.45;
+}
+#viewer[data-editor="full"] .marker-nav .tool {
+  width: auto;
+  padding: 0;
 }
 #viewer[data-editor="full"] #edit-clip {
   align-self: flex-start;

@@ -4,6 +4,15 @@ import type { ZoomInterval } from "../../../packages/domain/src/zoom.ts";
 import type { LayoutInterval } from "../../../packages/domain/src/layouts.ts";
 import type { MediaFrame } from "../../../packages/domain/src/library.ts";
 import {
+  currentMarkerIndex,
+  fitMarkerLabels,
+  markerLabel,
+} from "../../../packages/domain/src/marker-lane.ts";
+import {
+  markersOnTimeline,
+  type TimelineMarker,
+} from "../../../packages/domain/src/recording-markers.ts";
+import {
   rulerTicks,
   stripCellTimes,
 } from "../../../packages/domain/src/timeline-strip.ts";
@@ -24,6 +33,8 @@ export function setupTimelineStrip(options: {
   host: HTMLElement;
   seek: (us: number) => void;
   time: (us: number) => string;
+  /** Called with the playhead position and the markers on the timeline. */
+  moved?: (us: number, markers: readonly TimelineMarker[]) => void;
 }): {
   render(
     project: ProjectView | undefined,
@@ -35,6 +46,8 @@ export function setupTimelineStrip(options: {
     captionStartUs?: number,
   ): void;
   playhead(us: number): void;
+  /** Markers still in the edit, in time order. */
+  markers(): readonly TimelineMarker[];
 } {
   const { host } = options;
   const track = host.querySelector<HTMLElement>(".timeline-track")!;
@@ -43,6 +56,7 @@ export function setupTimelineStrip(options: {
   const zoomLayer = host.querySelector<HTMLElement>(".timeline-zooms")!;
   const thumbs = host.querySelector<HTMLElement>(".timeline-thumbs")!;
   const ruler = host.querySelector<HTMLElement>(".timeline-ruler")!;
+  const lane = host.querySelector<HTMLElement>(".timeline-markers")!;
   const graphicLayer = host.querySelector<HTMLElement>(".timeline-graphics")!;
   const pinLayer = host.querySelector<HTMLElement>(".timeline-pins")!;
   const head = host.querySelector<HTMLElement>(".timeline-playhead")!;
@@ -50,6 +64,9 @@ export function setupTimelineStrip(options: {
   let durationUs = 0;
   let key = "";
   let current: ProjectView | undefined;
+  let placed: TimelineMarker[] = [];
+  let headUs = 0;
+  let shownIndex = -1;
   // The filmstrip of the current draft, and the cell count it was asked for.
   let thumbRun = 0;
   let thumbCells = 0;
@@ -138,6 +155,71 @@ export function setupTimelineStrip(options: {
     );
   }
 
+  const flagPath = "M6.5 20V4M6.5 5h11l-2.5 3.5 2.5 3.5h-11";
+  /**
+   * Markers dropped while recording, as flags above the ruler at the same
+   * positions. The one at or before the playhead is filled. The lane takes
+   * no room when no marker is in the edit.
+   */
+  function drawMarkers(): void {
+    lane.hidden = placed.length === 0;
+    if (placed.length === 0) {
+      lane.replaceChildren();
+      return;
+    }
+    const width = Math.max(1, lane.getBoundingClientRect().width);
+    const labels = placed.map((marker, index) =>
+      markerLabel(marker.note, index),
+    );
+    const fitted = fitMarkerLabels(
+      placed.map((marker, index) => ({
+        x: (marker.timelineUs / Math.max(1, durationUs)) * width,
+        label: labels[index]!,
+      })),
+      width,
+    );
+    const currentIndex = currentMarkerIndex(placed, headUs);
+    shownIndex = currentIndex;
+    lane.replaceChildren(
+      ...placed.map((marker, index) => {
+        const flag = document.createElement("button");
+        flag.type = "button";
+        flag.className = "timeline-marker";
+        flag.classList.toggle("current", index === currentIndex);
+        flag.style.left = `${(marker.timelineUs / Math.max(1, durationUs)) * 100}%`;
+        flag.setAttribute(
+          "aria-label",
+          `Go to ${labels[index]} at ${options.time(marker.timelineUs)}`,
+        );
+        flag.title = `${labels[index]} · ${options.time(marker.timelineUs)}`;
+        const svg = document.createElementNS(
+          "http://www.w3.org/2000/svg",
+          "svg",
+        );
+        svg.setAttribute("viewBox", "0 0 24 24");
+        svg.setAttribute("aria-hidden", "true");
+        svg.classList.add("timeline-marker-flag");
+        const path = document.createElementNS(
+          "http://www.w3.org/2000/svg",
+          "path",
+        );
+        path.setAttribute("d", flagPath);
+        svg.append(path);
+        flag.append(svg);
+        const text = fitted[index];
+        if (text) {
+          const label = document.createElement("span");
+          label.className = "timeline-marker-label";
+          label.setAttribute("aria-hidden", "true");
+          label.textContent = text;
+          flag.append(label);
+        }
+        flag.addEventListener("click", () => options.seek(marker.timelineUs));
+        return flag;
+      }),
+    );
+  }
+
   function pixels(frame: MediaFrame): ImageData {
     const binary = atob(frame.rgbaBase64);
     const bytes = new Uint8ClampedArray(binary.length);
@@ -202,6 +284,7 @@ export function setupTimelineStrip(options: {
     window.clearTimeout(resizeTimer);
     resizeTimer = window.setTimeout(() => {
       drawRuler();
+      drawMarkers();
       const cells = stripCellTimes(
         durationUs,
         clips.getBoundingClientRect().width,
@@ -212,6 +295,15 @@ export function setupTimelineStrip(options: {
 
   function playhead(us: number): void {
     head.style.left = `calc(4px + (100% - 8px) * ${durationUs > 0 ? Math.min(1, Math.max(0, us / durationUs)) : 0})`;
+    headUs = us;
+    // Only the filled flag changes as the playhead moves.
+    const index = currentMarkerIndex(placed, us);
+    if (index !== shownIndex) {
+      shownIndex = index;
+      for (const [at, flag] of [...lane.children].entries())
+        flag.classList.toggle("current", at === index);
+    }
+    options.moved?.(us, placed);
     if (!current?.clips) return;
     for (const [index, clip] of current.clips.entries()) {
       const block = clips.children[index];
@@ -234,8 +326,12 @@ export function setupTimelineStrip(options: {
   ): void {
     current = project;
     host.hidden = !project?.clips;
-    if (!project?.clips) return;
+    if (!project?.clips) {
+      placed = [];
+      return;
+    }
     durationUs = project.timeline.durationUs;
+    placed = markersOnTimeline(project.clips, project.markers ?? []);
     const nextKey = `${project.id}:${project.draft.sequence}:${project.draft.timelineSha256}`;
     if (nextKey !== key) {
       key = nextKey;
@@ -335,6 +431,7 @@ export function setupTimelineStrip(options: {
       }),
     );
     drawPins(zooms, graphics, captionStartUs);
+    drawMarkers();
     zoomLayer.replaceChildren(
       ...zooms.map((zoom) => {
         const bar = document.createElement("div");
@@ -347,5 +444,5 @@ export function setupTimelineStrip(options: {
     );
   }
 
-  return { render, playhead };
+  return { render, playhead, markers: () => placed };
 }
