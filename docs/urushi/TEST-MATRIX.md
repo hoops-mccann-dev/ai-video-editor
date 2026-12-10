@@ -25,6 +25,9 @@ What proves each capability, where it runs, and the latest result. Native tests 
 | Windows installer | Wine smoke | guest | 0.0.6 preview passes (2026-11-08); not Windows evidence. 2026-12-09 build of `635565c`-era source (`43063f8` tree): `ai-video-editor-0.0.1-win32-x64-setup.exe`, 261 MB, SHA-256 70b4f8ba...cd3031, with the engine; Wine smoke stopped for the game hold, rerun pending |
 | Test 5 seconds take, stem mix and ducking in edit/export, stem preview copy | `recording-test-take`, `stem-mix`, `audio-settings`, `stem-preview` media tests | host | 2026-12-10: pass (preview level follows the setting within 1 dB, ducking 11 dB, export hash unchanged). Native `recording` Test 5 seconds step and `stem-audio` not run yet. |
 | Creator profile (D1) and rough-cut default | `creator-profile`, `claude-workspace`, `api-thread` media tests; `test_desktop_ipc` | host | 2026-12-10: creator-profile 18/18, IPC OK. No native test yet. |
+| Markers UI (B2): lane, previous/next, Mark button | `marker-lane`, `timeline-strip`, `record-dialog` media tests; native `markers` | host; guest | 2026-12-10: host 31/31; native `markers.test.ts` written, not run. |
+| Relink folder search (C4), render queue (C5) | `relink`, `render-queue` (real tiny FFmpeg encodes, ffprobe), `youtube-presets`, `test_desktop_ipc` | host | 2026-12-10: relink 5/5, render-queue 7/7, IPC OK. No UI or native test yet. |
+| Recording for a plan shot, marker suggestions, Codex thread text | `plan-recording`, `desktop-codex` | host (synthetic capture) | 2026-12-10: 6/6 and 29/29. |
 | Plan step backend, template and assistant tools (D2, D3) | `project-plan`, `plan-template`, `plan-tools` media tests; `test_desktop_ipc`, `test_workflow_contracts` (schema and example) | host | 2026-12-10: plan, template and plan-tools tests 87/87 with the tool suites; 80 foundation tests OK. Real-CLI init with 40 Claude tools, UI and native test not yet. |
 
 ## Owner checkpoints
