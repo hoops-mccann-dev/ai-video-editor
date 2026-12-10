@@ -214,7 +214,7 @@ test("tool inventories: three shared actions, one Claude-only, no export or clea
       "app.start_edit_my_video",
     ),
   );
-  assert.deepEqual([...claudeOnlyToolNames].slice(-7), [
+  assert.deepEqual([...claudeOnlyToolNames].slice(-8), [
     "plan.get",
     "plan.set_text",
     "plan.note",
@@ -222,6 +222,7 @@ test("tool inventories: three shared actions, one Claude-only, no export or clea
     "plan.shot_remove",
     "plan.shot_move",
     "plan.link_take",
+    "publish.propose",
   ]);
   assert.equal(
     (codexVideoEditToolNames as readonly string[]).includes(
@@ -230,7 +231,7 @@ test("tool inventories: three shared actions, one Claude-only, no export or clea
     false,
   );
   assert.equal(codexVideoEditToolNames.length, 22);
-  assert.equal(claudeEditorToolNames.length, 40);
+  assert.equal(claudeEditorToolNames.length, 41);
   // The API providers get the shared list without the picture tool.
   assert.equal(
     codexVideoEditToolNames.filter((name) => name !== "media.get_frames")

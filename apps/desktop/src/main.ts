@@ -251,6 +251,13 @@ import { sweepPartialExports, sweepTemporaryFolders } from "./private-notes.ts";
 import { roughCutTools } from "./rough-cut-playbook.ts";
 import { shortsPickTools } from "./shorts-pick-playbook.ts";
 import { planRunTools } from "./plan-playbook.ts";
+import { publishRunRequest, publishRunTools } from "./publish-playbook.ts";
+import {
+  assertPublishProposalAcceptRequest,
+  assertPublishProposalRequest,
+  assertPublishProposalView,
+  type PublishProposalView,
+} from "../../../packages/domain/src/publish-proposal.ts";
 import {
   writeClaudeWorkspace,
   type WorkspaceTimeline,
@@ -2800,6 +2807,12 @@ async function start(): Promise<void> {
       !planRunTools.has(name as string)
     )
       throw new CodexVideoEditToolError("tool_not_available");
+    // The publishing run only reads, looks and proposes; it never edits.
+    if (
+      claude?.runKind(projectId) === "publish" &&
+      !publishRunTools.has(name as string)
+    )
+      throw new CodexVideoEditToolError("tool_not_available");
     // Choosing clips only reads, looks and proposes; it never edits.
     if (
       claude?.runKind(projectId) === "shorts_pick" &&
@@ -2841,6 +2854,7 @@ async function start(): Promise<void> {
           appActionsFor("claude"),
           markersForTool,
           planAssistant,
+          { propose: (id, proposal) => publisher.propose(id, proposal) },
         ).invoke(name, input),
       drafts,
       notify: publishDraftNotice,
@@ -3597,6 +3611,47 @@ async function start(): Promise<void> {
   register(channels.publishStudio, (request) =>
     publishing(request, (value) => publisher.openStudio(value)),
   );
+  // Claude's publishing package (D4): the run only proposes; the person
+  // accepts it field by field into the saved publish text.
+  const proposing = async (
+    request: unknown,
+    work: (value: PublishRequest) => Promise<PublishProposalView>,
+  ) => {
+    assertPublishProposalRequest(request);
+    if (activeProjectId !== request.project_id)
+      throw new UserFacingError("Open this project first.");
+    const view = await work(request);
+    assertPublishProposalView(view);
+    return view;
+  };
+  const publishRunning = (projectId: string) =>
+    claude?.runKind(projectId) === "publish";
+  register(channels.publishProposeStart, (request) =>
+    proposing(request, async (value) => {
+      if (!claude || (await claude.settled()).status !== "signed_in")
+        throw new UserFacingError("Sign in to Claude in Settings first.");
+      if (claude.runKind(value.project_id))
+        throw new UserFacingError("Claude is already working on this project.");
+      const text = await publisher.runRequest(value.project_id);
+      try {
+        await claude.startPublishRun(value.project_id, publishRunRequest(text));
+      } catch (error) {
+        throw error instanceof ClaudeUserError
+          ? new UserFacingError(error.message)
+          : error;
+      }
+      return publisher.proposalView(value, true);
+    }),
+  );
+  register(channels.publishProposal, (request) =>
+    proposing(request, (value) =>
+      publisher.proposalView(value, publishRunning(value.project_id)),
+    ),
+  );
+  register(channels.publishProposalAccept, async (request) => {
+    assertPublishProposalAcceptRequest(request);
+    return proposing(request, () => publisher.acceptProposal(request));
+  });
   // Direct upload to the person's own YouTube channel (docs/59). The window
   // can only name a video or clip; the text, file and sign-in stay in main.
   const youtubeDirectory = path.join(userData, "youtube");

@@ -62,6 +62,7 @@ const activityLabels: Record<string, { label: string; mutating: boolean }> = {
   plan_shot_remove: { label: "Removing a shot", mutating: false },
   plan_shot_move: { label: "Reordering the shot list", mutating: false },
   plan_link_take: { label: "Suggesting a take for a shot", mutating: false },
+  publish_propose: { label: "Writing the publishing package", mutating: false },
   timeline_undo: { label: "Undoing the last edit", mutating: true },
 };
 

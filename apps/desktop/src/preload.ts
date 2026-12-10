@@ -52,6 +52,11 @@ import {
 } from "../../../packages/domain/src/project-plan.ts";
 import { assertPreferences } from "../../../packages/domain/src/preferences.ts";
 import {
+  assertPublishProposalAcceptRequest,
+  assertPublishProposalRequest,
+  assertPublishProposalView,
+} from "../../../packages/domain/src/publish-proposal.ts";
+import {
   assertPublishRequest,
   assertPublishSaveRequest,
   assertPublishThumbnailRequest,
@@ -828,6 +833,26 @@ const bridge: DesktopBridge = {
   openYoutube: (request) => {
     assertPublishRequest(request);
     return invoke(channels.publishStudio, request, assertPublishView);
+  },
+  startPublishProposal: (request) => {
+    assertPublishProposalRequest(request);
+    return invoke(
+      channels.publishProposeStart,
+      request,
+      assertPublishProposalView,
+    );
+  },
+  getPublishProposal: (request) => {
+    assertPublishProposalRequest(request);
+    return invoke(channels.publishProposal, request, assertPublishProposalView);
+  },
+  acceptPublishProposal: (request) => {
+    assertPublishProposalAcceptRequest(request);
+    return invoke(
+      channels.publishProposalAccept,
+      request,
+      assertPublishProposalView,
+    );
   },
   getYoutubeUpload: (request) => {
     assertPublishRequest(request);

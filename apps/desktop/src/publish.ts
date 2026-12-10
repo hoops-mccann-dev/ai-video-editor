@@ -8,6 +8,7 @@ import {
   assertPublishKit,
   chapterLines,
   draftKit,
+  formatTimestamp,
   parseWrittenText,
   publishLimits,
   redditCommunityPosts,
@@ -22,6 +23,14 @@ import {
   type RedditCommunityProfile,
   type TranscriptSection,
 } from "../../../packages/domain/src/publish.ts";
+import {
+  applyProposalFields,
+  assertPublishProposal,
+  proposalProblems,
+  type PublishProposal,
+  type PublishProposalAcceptRequest,
+  type PublishProposalView,
+} from "../../../packages/domain/src/publish-proposal.ts";
 
 /** A name that is safe as a folder or file name on Windows, macOS and Linux. */
 export function safeFolderName(name: string): string {
@@ -378,6 +387,166 @@ export class Publisher {
       ...view,
       folder,
       message: `Thumbnail saved: ${path.join(folder, "thumbnail.jpg")}`,
+    };
+  }
+
+  /**
+   * The request that starts the publishing run: the edit's length and the
+   * chapter candidates (sentence starts and the person's markers, in edit
+   * time) so the model's chapters begin where a thought does.
+   */
+  async runRequest(projectId: string): Promise<string> {
+    const context = await this.options.context(this.videoRequest(projectId));
+    if (context.words.length === 0)
+      throw new Error("Transcribe the edit first; there are no words to read.");
+    const sections = transcriptSections(
+      context.words,
+      context.durationUs,
+      context.markers ?? [],
+    );
+    const lines = sections.map((section) => {
+      const words = section.text.replaceAll(/\s+/gu, " ").trim().slice(0, 70);
+      return `- ${formatTimestamp(section.startUs)} (start_us ${section.startUs}): ${
+        section.note ? `marker "${section.note}" - ` : ""
+      }${words}`;
+    });
+    const markers = (context.markers ?? []).map(
+      (marker) =>
+        `- ${formatTimestamp(marker.timeUs)} (${marker.timeUs}): ${marker.note ?? "marker without a note"}`,
+    );
+    return [
+      `The edit is ${context.durationUs} microseconds long (${formatTimestamp(context.durationUs)}).`,
+      "Chapter candidates (sentence starts, edit time):",
+      ...(lines.length > 0
+        ? lines
+        : ["- none found; use sentence starts from edit.md"]),
+      ...(markers.length > 0
+        ? [
+            "Markers the person dropped while recording (edit time):",
+            ...markers,
+          ]
+        : []),
+    ].join("\n");
+  }
+
+  private proposalFile(projectId: string): string {
+    return path.join(this.options.root, projectId, "video-proposal.json");
+  }
+
+  private async readProposal(
+    projectId: string,
+  ): Promise<PublishProposal | null> {
+    try {
+      const value: unknown = JSON.parse(
+        await readFile(this.proposalFile(projectId), "utf8"),
+      );
+      assertPublishProposal(value);
+      return value;
+    } catch {
+      return null;
+    }
+  }
+
+  private async storeProposal(proposal: PublishProposal, projectId: string) {
+    const target = this.proposalFile(projectId);
+    await mkdir(path.dirname(target), { recursive: true });
+    const staged = `${target}.tmp`;
+    await writeFile(staged, `${JSON.stringify(proposal)}\n`, "utf8");
+    await rename(staged, target);
+  }
+
+  private videoRequest(projectId: string): PublishRequest {
+    return {
+      schema_version: "1.0",
+      project_id: projectId,
+      kind: "video",
+      subject_id: projectId,
+    };
+  }
+
+  /**
+   * Keeps the publishing package Claude proposed for the finished video, once
+   * it holds against the edit (chapter times, limits). It replaces an earlier
+   * proposal, changes no publish text and publishes nothing: the answer lists
+   * the problems when it is refused so the run can correct them.
+   */
+  async propose(
+    projectId: string,
+    raw: unknown,
+  ): Promise<{ accepted: boolean; problems: string[] }> {
+    const context = await this.options.context(this.videoRequest(projectId));
+    const { problems, proposal } = proposalProblems(raw, context.durationUs);
+    if (!proposal) return { accepted: false, problems };
+    const now = this.options.now();
+    const stored: PublishProposal = {
+      schema_version: "1.0",
+      id: createHash("sha256")
+        .update(`${now}${JSON.stringify(proposal)}`)
+        .digest("hex")
+        .slice(0, 16),
+      created_at: now,
+      duration_us: context.durationUs,
+      ...proposal,
+      accepted: [],
+    };
+    await this.storeProposal(stored, projectId);
+    return { accepted: true, problems: [] };
+  }
+
+  /** The proposal waiting for the person (or none) beside the saved text. */
+  async proposalView(
+    request: PublishRequest,
+    running: boolean,
+  ): Promise<PublishProposalView> {
+    const view = await this.view(request);
+    return {
+      ...view,
+      proposal: await this.readProposal(request.project_id),
+      running,
+    };
+  }
+
+  /**
+   * Takes the chosen fields of the proposal into the publish text, the way
+   * an edit by the person would be saved (same limits, same files). A
+   * proposal for an edit that has since changed length is refused.
+   */
+  async acceptProposal(
+    request: PublishProposalAcceptRequest,
+  ): Promise<PublishProposalView> {
+    const { proposal_id, fields, title_index, ...base } = request;
+    const proposal = await this.readProposal(base.project_id);
+    if (!proposal || proposal.id !== proposal_id)
+      throw new Error("That proposal is no longer there. Ask Claude again.");
+    const context = await this.options.context(base);
+    if (context.durationUs !== proposal.duration_us)
+      throw new Error(
+        "The edit changed after this was proposed. Ask Claude again.",
+      );
+    const kit =
+      (await this.read(base)) ??
+      draftKit({
+        kind: "video",
+        id: base.subject_id,
+        name: context.name,
+        durationUs: context.durationUs,
+        tone: base.tone ?? publishTones[0]!,
+        words: context.words,
+        now: this.options.now(),
+        ...(context.markers ? { markers: context.markers } : {}),
+      });
+    const next = applyProposalFields(kit, proposal, fields, title_index ?? 0);
+    const saved = await this.save(base, next);
+    const updated: PublishProposal = {
+      ...proposal,
+      accepted: [...new Set([...proposal.accepted, ...fields])],
+    };
+    await this.storeProposal(updated, base.project_id);
+    return {
+      ...saved,
+      message: "Taken into your publish text. Check it, then copy or upload.",
+      proposal: updated,
+      running: false,
     };
   }
 

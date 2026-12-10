@@ -99,7 +99,7 @@ test("the plan tools belong to Claude's list only", () => {
   }
   assert.equal(
     claudeEditorToolNames.length,
-    codexVideoEditToolNames.length + 18,
+    codexVideoEditToolNames.length + 19,
   );
 });
 

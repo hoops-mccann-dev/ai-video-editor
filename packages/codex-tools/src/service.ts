@@ -113,6 +113,7 @@ export const claudeOnlyToolNames = [
   "plan.shot_remove",
   "plan.shot_move",
   "plan.link_take",
+  "publish.propose",
 ] as const;
 
 /**
@@ -220,6 +221,18 @@ export interface ShortsProposer {
       reasons: string[];
     }[],
   ): Promise<{ accepted: number; rejected: string[] }>;
+}
+
+/**
+ * Takes the publishing package Claude proposes for the finished video (D4),
+ * checks it against the edit and the publish limits and keeps it for the
+ * person to accept field by field. It publishes and uploads nothing.
+ */
+export interface PublishProposer {
+  propose(
+    projectId: string,
+    proposal: unknown,
+  ): Promise<{ accepted: boolean; problems: string[] }>;
 }
 
 /** A take of the project, as the plan assistant sees it. */
@@ -786,6 +799,7 @@ export class CodexVideoEditToolService {
   private readonly appActions: AppActions | undefined;
   private readonly markerReader: MarkerReader | undefined;
   private readonly planAssistant: PlanAssistant | undefined;
+  private readonly publishProposer: PublishProposer | undefined;
 
   constructor(
     activeProjectId: string,
@@ -803,6 +817,7 @@ export class CodexVideoEditToolService {
     appActions?: AppActions,
     markerReader?: MarkerReader,
     planAssistant?: PlanAssistant,
+    publishProposer?: PublishProposer,
   ) {
     if (!idPattern.test(activeProjectId)) reject("invalid_request");
     this.activeProjectId = activeProjectId;
@@ -820,6 +835,7 @@ export class CodexVideoEditToolService {
     this.appActions = appActions;
     this.markerReader = markerReader;
     this.planAssistant = planAssistant;
+    this.publishProposer = publishProposer;
   }
 
   private applier():
@@ -918,6 +934,8 @@ export class CodexVideoEditToolService {
           return await this.movePlanShot(input);
         case "plan.link_take":
           return await this.linkPlanTake(input);
+        case "publish.propose":
+          return await this.proposePublish(input);
         case "app.start_magic_edit":
           return await this.startMagicEdit(input);
         case "app.start_edit_my_video":
@@ -2803,6 +2821,49 @@ export class CodexVideoEditToolService {
         targets.length > 0
           ? `${targets.length} ${targets.length === 1 ? "place" : "places"} on screen where something changes. Zoom only at these, and only when a viewer needs to read or follow the detail; otherwise do not zoom.`
           : "Nothing on screen changes locally in this range, so there is nothing worth zooming to. Do not zoom here.",
+    };
+  }
+
+  /**
+   * Proposes the publishing package for the finished video. The shape is
+   * checked here; main checks the content against the edit (chapter times,
+   * lengths) and answers with the problems so the model can correct them.
+   * It never touches the draft and never publishes anything.
+   */
+  private async proposePublish(input: unknown): Promise<unknown> {
+    const request = exact(input, [
+      "schema_version",
+      "project_id",
+      "titles",
+      "description",
+      "chapters",
+      "tags",
+      "posts",
+      "thumbnails",
+    ]);
+    if (request.schema_version !== "1.0") reject("invalid_request");
+    assertActiveProject(request, this.activeProjectId);
+    if (!this.publishProposer) reject("tool_not_available");
+    const proposal = {
+      titles: request.titles,
+      description: request.description,
+      chapters: request.chapters,
+      tags: request.tags,
+      posts: request.posts,
+      thumbnails: request.thumbnails,
+    };
+    const result = await this.publishProposer.propose(
+      this.activeProjectId,
+      proposal,
+    );
+    return {
+      schema_version: "1.0",
+      project_id: this.activeProjectId,
+      accepted: result.accepted,
+      problems: result.problems,
+      summary: result.accepted
+        ? "The publishing package is saved as a proposal. The person accepts each part; nothing was published or uploaded."
+        : "The proposal was not kept. Fix the problems listed and call again.",
     };
   }
 

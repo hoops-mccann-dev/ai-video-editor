@@ -60,6 +60,11 @@ import {
   shortsPickPlaybook,
   shortsPickRequest,
 } from "./shorts-pick-playbook.ts";
+import {
+  publishPlaybook,
+  publishRunLabel,
+  publishRunMaxTurns,
+} from "./publish-playbook.ts";
 import type { MagicWandPreset } from "../../../packages/domain/src/magic-wand.ts";
 import { claudeEditorToolNames } from "../../../packages/codex-tools/src/service.ts";
 import type { CodexMcpRuntime } from "../../../packages/codex-tools/src/broker.ts";
@@ -202,7 +207,7 @@ const roughCutMaxTurns = 150;
 const shortsPickMaxTurns = 60;
 
 export type ClaudeRunKind =
-  "chat" | "full_edit" | "rough_cut" | "shorts_pick" | "plan";
+  "chat" | "full_edit" | "rough_cut" | "shorts_pick" | "plan" | "publish";
 const transactionIdPattern = /^[A-Za-z0-9][A-Za-z0-9._-]{1,127}$/u;
 
 export interface DesktopClaudeOptions {
@@ -1010,6 +1015,29 @@ export class DesktopClaude {
       maxTurns: planRunMaxTurns,
       fullEdit: false,
       kind: "plan",
+    });
+  }
+
+  /**
+   * Starts the publishing-package run (D4): reading, looking and one
+   * `publish.propose` call (main enforces the tools). `request` is built by
+   * main (it names the chapter candidates); nothing is published by the run.
+   */
+  async startPublishRun(
+    projectId: string,
+    request: string,
+  ): Promise<ClaudeThreadView> {
+    if (!request.trim() || request.length > 16 * 1024)
+      throw new ClaudeUserError("The publishing request could not be built.");
+    if (!this.sessions.has(projectId)) await this.openThread(projectId);
+    const session = this.readySession(projectId);
+    return this.startTurn(session, {
+      shown: publishRunLabel,
+      text: request,
+      systemPrompt: `${claudeEditorInstructions(projectId)}\n\n${publishPlaybook}`,
+      maxTurns: publishRunMaxTurns,
+      fullEdit: false,
+      kind: "publish",
     });
   }
 
