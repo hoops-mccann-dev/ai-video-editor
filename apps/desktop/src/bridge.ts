@@ -123,6 +123,10 @@ import type {
   RenderQueueView,
 } from "../../../packages/domain/src/render-queue-view.ts";
 import type {
+  ProjectOverviewRequest,
+  ProjectOverviewView,
+} from "../../../packages/domain/src/project-overview.ts";
+import type {
   EditSummaryProjectRequest,
   EditSummaryUndoRequest,
   EditSummaryView,
@@ -541,6 +545,10 @@ export interface DesktopBridge {
   ): Promise<Reply<LessonProposal[]>>;
   /** A new lesson proposal appeared. */
   onLessonProposal(listener: (proposal: LessonProposal) => void): () => void;
+  /** Read-only tasks, takes, versions and deliverables of a project (D5). */
+  getProjectOverview(
+    request: ProjectOverviewRequest,
+  ): Promise<Reply<ProjectOverviewView>>;
   /** A project's plan (D2); an empty one at revision 0 when none was saved. */
   getPlan(request: PlanGetRequest): Promise<Reply<ProjectPlan>>;
   /** Applies one change to the plan; a stale base revision is refused. */
@@ -726,6 +734,7 @@ export const channels = Object.freeze({
   creatorProfileLessonKeep: "creator-profile:lesson-keep",
   creatorProfileLessonDismiss: "creator-profile:lesson-dismiss",
   creatorProfileLessonProposed: "creator-profile:lesson-proposed",
+  projectOverview: "project:overview",
   planGet: "plan:get",
   planUpdate: "plan:update",
   planSuggestLinks: "plan:suggest-links",
