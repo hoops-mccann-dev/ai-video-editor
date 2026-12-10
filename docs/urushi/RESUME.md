@@ -9,6 +9,11 @@
 - **Next, guest (when free and nobody waits, never after 06:15):** Wine smoke; native recording (Test 5 seconds step), `stem-audio`; screenshot of the dialog against `record-check.png`; new native `markers.test.ts`; signed-in real-CLI init with the 41-tool inventory (`claude-connection --require-signed-in`); full `npm run check`.
 - **Not built yet:** render-queue list, relink folder-search control, lesson proposal card, Publish proposal view (each needs a preview); thumbnail concept view; D6 engine path for stacked shorts; D1 Settings section and D2 Plan screen (each needs a preview); native tests for D1, D2 and the preview mix.
 
+## Owner direction (2026-12-10, U-012 and U-013)
+
+- Checkpoint B is on hold until he says he is ready; do not raise it or prepare builds for it. The 0.0.7 installer and `checkpoint-b-steps.md` stay ready in `local-data/urushi-coordinator/`.
+- Urushi is an AI video editor first. Order: gates C and D (import, edit by instruction, captions, mix, export, a representative video with Shorts and metadata), then gate E publishing (official connections, safe test uploads, nothing to a live account until he says so), before more recording polish. Still last in line for slots and memory.
+
 ## Machine priority (owner, 2026-12-09 22:46)
 
 Urushi is last in line for this PC's resources and the owner's attention.
