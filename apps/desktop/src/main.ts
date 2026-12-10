@@ -12,6 +12,7 @@ import {
 import { organizedFolder, Publisher, type ProjectFolder } from "./publish.ts";
 import { SecretVault, YoutubeAuth } from "./youtube-oauth.ts";
 import { YoutubeLedger } from "./youtube-upload.ts";
+import { RedditCommunityStore, RedditPackager } from "./reddit-communities.ts";
 import { YoutubePublisher } from "./youtube-publisher.ts";
 import {
   assertYoutubeUploadRequest,
@@ -19,11 +20,16 @@ import {
   type YoutubeUploadView,
 } from "../../../packages/domain/src/youtube-upload.ts";
 import {
+  assertRedditCopyRequest,
+  assertRedditOpenRequest,
+  assertRedditPackageRequest,
+  assertRedditPackagesView,
+} from "../../../packages/domain/src/reddit-communities.ts";
+import {
   assertPublishRequest,
   assertPublishSaveRequest,
   assertPublishThumbnailRequest,
   assertPublishView,
-  parseCommunityProfiles,
   type PublishRequest,
   type PublishView,
 } from "../../../packages/domain/src/publish.ts";
@@ -3545,6 +3551,9 @@ async function start(): Promise<void> {
     return value;
   });
   // Publishing text for a finished video or a short clip (docs/59).
+  const redditCommunities = new RedditCommunityStore(
+    path.join(userData, "publish", "reddit-communities.json"),
+  );
   const publisher = new Publisher({
     root: path.join(userData, "publish"),
     videos: () => app.getPath("videos"),
@@ -3593,20 +3602,15 @@ async function start(): Promise<void> {
       }
       return null;
     },
-    communities: async () => {
-      try {
-        return parseCommunityProfiles(
-          JSON.parse(
-            await readFile(
-              path.join(userData, "publish", "reddit-communities.json"),
-              "utf8",
-            ),
-          ),
-        );
-      } catch {
-        return [];
-      }
-    },
+    communities: async () =>
+      (await redditCommunities.read()).communities.map((community) => ({
+        name: community.name,
+        flair: community.flair,
+        titlePrefix: community.title_template.endsWith("{title}")
+          ? community.title_template.slice(0, -"{title}".length).trim()
+          : "",
+        note: community.rules_note.replaceAll(/\s+/gu, " "),
+      })),
     now: () => new Date().toISOString(),
     copy: (text) => clipboard.writeText(text),
     openPage: async (url) => {
@@ -3814,6 +3818,51 @@ async function start(): Promise<void> {
   register(channels.publishYoutubeDisconnect, (request) =>
     youtubeWork(request, (value) => youtube.disconnect(value)),
   );
+  // Reddit post packages (E3, U-008): the app never posts. Copy uses the
+  // clipboard; open shows the community's submit page in the person's browser.
+  const redditPackager = new RedditPackager({
+    store: redditCommunities,
+    kit: async (projectId) =>
+      (
+        await publisher.view({
+          schema_version: "1.0",
+          project_id: projectId,
+          kind: "video",
+          subject_id: projectId,
+        })
+      ).kit,
+    videoUrl: async (projectId) =>
+      (
+        await new YoutubeLedger(path.join(userData, "publish")).latest(
+          projectId,
+          projectId,
+        )
+      )?.url ?? null,
+    copy: (text) => clipboard.writeText(text),
+    openPage: (url) => shell.openExternal(url),
+  });
+  register(channels.redditCommunitiesGet, async () => redditCommunities.read());
+  register(channels.redditCommunitiesSave, (request) =>
+    redditCommunities.save(request),
+  );
+  register(channels.redditPackages, async (request) => {
+    assertRedditPackageRequest(request);
+    if (activeProjectId !== request.project_id)
+      throw new UserFacingError("Open this project first.");
+    const view = await redditPackager.packages(request.project_id);
+    assertRedditPackagesView(view);
+    return view;
+  });
+  register(channels.redditCopy, async (request) => {
+    assertRedditCopyRequest(request);
+    if (activeProjectId !== request.project_id)
+      throw new UserFacingError("Open this project first.");
+    return redditPackager.copy(request.project_id, request.name, request.part);
+  });
+  register(channels.redditOpenSubmit, async (request) => {
+    assertRedditOpenRequest(request);
+    return redditPackager.openSubmit(request.name);
+  });
   register(channels.apiThreadGet, async (request) => {
     assertApiThreadProjectRequest(request);
     await activeCodexProject(request.project_id);

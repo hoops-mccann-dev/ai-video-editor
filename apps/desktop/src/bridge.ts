@@ -39,6 +39,13 @@ import type {
   YoutubeUploadView,
 } from "../../../packages/domain/src/youtube-upload.ts";
 import type {
+  RedditCommunityList,
+  RedditCopyRequest,
+  RedditOpenRequest,
+  RedditPackageRequest,
+  RedditPackagesView,
+} from "../../../packages/domain/src/reddit-communities.ts";
+import type {
   ShortcutId,
   ShortcutStatus,
 } from "../../../packages/domain/src/shortcuts.ts";
@@ -480,6 +487,20 @@ export interface DesktopBridge {
     request: PublishRequest,
   ): Promise<Reply<YoutubeUploadView>>;
   disconnectYoutube(request: PublishRequest): Promise<Reply<YoutubeUploadView>>;
+  /** The communities the person posts in (E3): the app never posts, it prepares packages. */
+  getRedditCommunities(): Promise<Reply<RedditCommunityList>>;
+  saveRedditCommunities(
+    value: RedditCommunityList,
+  ): Promise<Reply<RedditCommunityList>>;
+  getRedditPackages(
+    request: RedditPackageRequest,
+  ): Promise<Reply<RedditPackagesView>>;
+  copyRedditPackage(
+    request: RedditCopyRequest,
+  ): Promise<Reply<{ copied: true }>>;
+  openRedditSubmit(
+    request: RedditOpenRequest,
+  ): Promise<Reply<{ opened: true }>>;
   getPreferences(): Promise<Reply<Preferences>>;
   setPreferences(value: Preferences): Promise<Reply<Preferences>>;
   /** The creator profile (D1): local standards Magic Edit and the assistant read. */
@@ -662,6 +683,11 @@ export const channels = Object.freeze({
   publishYoutubeUpload: "publish:youtube-upload",
   publishYoutubeCancel: "publish:youtube-cancel",
   publishYoutubeDisconnect: "publish:youtube-disconnect",
+  redditCommunitiesGet: "reddit:communities-get",
+  redditCommunitiesSave: "reddit:communities-save",
+  redditPackages: "reddit:packages",
+  redditCopy: "reddit:copy",
+  redditOpenSubmit: "reddit:open-submit",
   shortcutStatus: "shortcuts:status",
   shortcutFired: "shortcuts:fired",
   preferencesGet: "preferences:get",

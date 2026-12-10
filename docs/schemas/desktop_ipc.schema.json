@@ -1630,10 +1630,7 @@
     {
       "type": "object",
       "additionalProperties": false,
-      "required": [
-        "channel",
-        "response"
-      ],
+      "required": ["channel", "response"],
       "properties": {
         "channel": {
           "const": "creator-profile:lesson-proposals"
@@ -1646,10 +1643,7 @@
             {
               "type": "object",
               "additionalProperties": false,
-              "required": [
-                "ok",
-                "value"
-              ],
+              "required": ["ok", "value"],
               "properties": {
                 "ok": {
                   "const": true
@@ -1670,11 +1664,7 @@
     {
       "type": "object",
       "additionalProperties": false,
-      "required": [
-        "channel",
-        "response",
-        "payload"
-      ],
+      "required": ["channel", "response", "payload"],
       "properties": {
         "channel": {
           "const": "creator-profile:lesson-keep"
@@ -1687,10 +1677,7 @@
             {
               "type": "object",
               "additionalProperties": false,
-              "required": [
-                "ok",
-                "value"
-              ],
+              "required": ["ok", "value"],
               "properties": {
                 "ok": {
                   "const": true
@@ -1705,9 +1692,7 @@
         "payload": {
           "type": "object",
           "additionalProperties": false,
-          "required": [
-            "id"
-          ],
+          "required": ["id"],
           "properties": {
             "id": {
               "$ref": "#/$defs/lessonProposalId"
@@ -1724,11 +1709,7 @@
     {
       "type": "object",
       "additionalProperties": false,
-      "required": [
-        "channel",
-        "response",
-        "payload"
-      ],
+      "required": ["channel", "response", "payload"],
       "properties": {
         "channel": {
           "const": "creator-profile:lesson-dismiss"
@@ -1741,10 +1722,7 @@
             {
               "type": "object",
               "additionalProperties": false,
-              "required": [
-                "ok",
-                "value"
-              ],
+              "required": ["ok", "value"],
               "properties": {
                 "ok": {
                   "const": true
@@ -1763,9 +1741,7 @@
         "payload": {
           "type": "object",
           "additionalProperties": false,
-          "required": [
-            "id"
-          ],
+          "required": ["id"],
           "properties": {
             "id": {
               "$ref": "#/$defs/lessonProposalId"
@@ -4380,6 +4356,182 @@
           ]
         }
       }
+    },
+    {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["channel", "response"],
+      "properties": {
+        "channel": {
+          "const": "reddit:communities-get"
+        },
+        "response": {
+          "oneOf": [
+            {
+              "$ref": "#/$defs/error"
+            },
+            {
+              "type": "object",
+              "additionalProperties": false,
+              "required": ["ok", "value"],
+              "properties": {
+                "ok": {
+                  "const": true
+                },
+                "value": {
+                  "$ref": "#/$defs/redditCommunities"
+                }
+              }
+            }
+          ]
+        }
+      }
+    },
+    {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["channel", "response", "payload"],
+      "properties": {
+        "channel": {
+          "const": "reddit:communities-save"
+        },
+        "response": {
+          "oneOf": [
+            {
+              "$ref": "#/$defs/error"
+            },
+            {
+              "type": "object",
+              "additionalProperties": false,
+              "required": ["ok", "value"],
+              "properties": {
+                "ok": {
+                  "const": true
+                },
+                "value": {
+                  "$ref": "#/$defs/redditCommunities"
+                }
+              }
+            }
+          ]
+        },
+        "payload": {
+          "$ref": "#/$defs/redditCommunities"
+        }
+      }
+    },
+    {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["channel", "response", "payload"],
+      "properties": {
+        "channel": {
+          "const": "reddit:packages"
+        },
+        "response": {
+          "oneOf": [
+            {
+              "$ref": "#/$defs/error"
+            },
+            {
+              "type": "object",
+              "additionalProperties": false,
+              "required": ["ok", "value"],
+              "properties": {
+                "ok": {
+                  "const": true
+                },
+                "value": {
+                  "$ref": "#/$defs/redditPackagesView"
+                }
+              }
+            }
+          ]
+        },
+        "payload": {
+          "$ref": "#/$defs/redditPackageRequest"
+        }
+      }
+    },
+    {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["channel", "response", "payload"],
+      "properties": {
+        "channel": {
+          "const": "reddit:copy"
+        },
+        "response": {
+          "oneOf": [
+            {
+              "$ref": "#/$defs/error"
+            },
+            {
+              "type": "object",
+              "additionalProperties": false,
+              "required": ["ok", "value"],
+              "properties": {
+                "ok": {
+                  "const": true
+                },
+                "value": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "required": ["copied"],
+                  "properties": {
+                    "copied": {
+                      "const": true
+                    }
+                  }
+                }
+              }
+            }
+          ]
+        },
+        "payload": {
+          "$ref": "#/$defs/redditCopyRequest"
+        }
+      }
+    },
+    {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["channel", "response", "payload"],
+      "properties": {
+        "channel": {
+          "const": "reddit:open-submit"
+        },
+        "response": {
+          "oneOf": [
+            {
+              "$ref": "#/$defs/error"
+            },
+            {
+              "type": "object",
+              "additionalProperties": false,
+              "required": ["ok", "value"],
+              "properties": {
+                "ok": {
+                  "const": true
+                },
+                "value": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "required": ["opened"],
+                  "properties": {
+                    "opened": {
+                      "const": true
+                    }
+                  }
+                }
+              }
+            }
+          ]
+        },
+        "payload": {
+          "$ref": "#/$defs/redditOpenRequest"
+        }
+      }
     }
   ],
   "$defs": {
@@ -6638,6 +6790,132 @@
         }
       }
     },
+    "redditCommunities": {
+      "$ref": "reddit_communities.schema.json"
+    },
+    "redditPackagesView": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["packages", "has_link", "message"],
+      "properties": {
+        "packages": {
+          "type": "array",
+          "maxItems": 12,
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "name",
+              "post_type",
+              "title",
+              "body",
+              "link",
+              "flair",
+              "checklist",
+              "submit_url"
+            ],
+            "properties": {
+              "name": {
+                "type": "string",
+                "pattern": "^r/[A-Za-z0-9_]{3,21}$"
+              },
+              "post_type": {
+                "enum": ["video", "link"]
+              },
+              "title": {
+                "type": "string",
+                "maxLength": 300
+              },
+              "body": {
+                "type": "string",
+                "maxLength": 8100
+              },
+              "link": {
+                "anyOf": [
+                  {
+                    "type": "null"
+                  },
+                  {
+                    "type": "string",
+                    "pattern": "^https://youtu\\.be/[A-Za-z0-9_-]{11}$"
+                  }
+                ]
+              },
+              "flair": {
+                "type": "string",
+                "maxLength": 64
+              },
+              "checklist": {
+                "type": "array",
+                "maxItems": 13,
+                "items": {
+                  "type": "string",
+                  "maxLength": 260
+                }
+              },
+              "submit_url": {
+                "type": "string",
+                "pattern": "^https://www\\.reddit\\.com/r/[A-Za-z0-9_]{3,21}/submit$"
+              }
+            }
+          }
+        },
+        "has_link": {
+          "type": "boolean"
+        },
+        "message": {
+          "anyOf": [
+            {
+              "type": "null"
+            },
+            {
+              "type": "string",
+              "maxLength": 300
+            }
+          ]
+        }
+      }
+    },
+    "redditPackageRequest": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["project_id"],
+      "properties": {
+        "project_id": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9_-]{1,80}$"
+        }
+      }
+    },
+    "redditCopyRequest": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["project_id", "name", "part"],
+      "properties": {
+        "project_id": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9_-]{1,80}$"
+        },
+        "name": {
+          "type": "string",
+          "pattern": "^r/[A-Za-z0-9_]{3,21}$"
+        },
+        "part": {
+          "enum": ["title", "body", "link", "checklist"]
+        }
+      }
+    },
+    "redditOpenRequest": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["name"],
+      "properties": {
+        "name": {
+          "type": "string",
+          "pattern": "^r/[A-Za-z0-9_]{3,21}$"
+        }
+      }
+    },
     "creatorProfile": {
       "$ref": "creator_profile.schema.json"
     },
@@ -6649,12 +6927,7 @@
       "description": "A lesson the app offers after the person undid an AI change. Held in memory only; stored in the creator profile only on Keep.",
       "type": "object",
       "additionalProperties": false,
-      "required": [
-        "id",
-        "description",
-        "text",
-        "source"
-      ],
+      "required": ["id", "description", "text", "source"],
       "properties": {
         "id": {
           "$ref": "#/$defs/lessonProposalId"

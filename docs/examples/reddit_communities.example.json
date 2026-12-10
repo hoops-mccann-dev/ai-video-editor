@@ -1,0 +1,21 @@
+{
+  "schema_version": "1.0",
+  "communities": [
+    {
+      "name": "r/example",
+      "title_template": "[Video] {title}",
+      "flair": "Showcase",
+      "post_type": "video",
+      "max_title_length": 100,
+      "rules_note": "No self-promotion on weekdays. Use the Showcase flair."
+    },
+    {
+      "name": "r/example_links",
+      "title_template": "{game}: {title}",
+      "flair": "",
+      "post_type": "link",
+      "max_title_length": 300,
+      "rules_note": ""
+    }
+  ]
+}
