@@ -43,11 +43,41 @@ export function presetsToQueue(
   return picked.length ? picked : [defaultChip(profile)];
 }
 
-/** Clips that were found and not discarded can be exported with a video. */
+/**
+ * Clips that were found, not discarded and still match the draft can be
+ * exported with a video; a stale set is refused by main, so it is not offered.
+ */
 export function hasKeptShorts(
   view: ShortClipsView | null | undefined,
 ): boolean {
-  return !!view && view.status !== "none" && view.candidates.length > 0;
+  return !!view && view.status === "ready" && view.candidates.length > 0;
+}
+
+/**
+ * What the primary Export does: the lossless master, or with one chip chosen
+ * that YouTube preset. With several chips it does nothing (blocked): the
+ * sizes go through Add to queue.
+ */
+export function exportChoice(
+  profile: ExportProfileChoice,
+  chosen: ReadonlySet<YoutubeProfile>,
+): { profile: ExportProfileChoice; blocked: boolean } {
+  if (profile !== "smaller_mp4") return { profile, blocked: false };
+  const presets = presetsToQueue(profile, chosen);
+  return presets.length === 1
+    ? { profile: presets[0]!, blocked: false }
+    : { profile, blocked: true };
+}
+
+/** Whether a row's Add again may include the clips. */
+export function againWithShorts(
+  job: Pick<RenderQueueJobView, "withClips" | "projectId">,
+  openProjectId: string | undefined,
+  view: ShortClipsView | null | undefined,
+): boolean {
+  return (
+    job.withClips && job.projectId === openProjectId && hasKeptShorts(view)
+  );
 }
 
 export type QueueIcon = "running" | "waiting" | "done" | "warning" | "stopped";

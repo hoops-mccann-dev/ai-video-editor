@@ -3,7 +3,9 @@ import test from "node:test";
 import type { RenderQueueJobView } from "../../packages/domain/src/render-queue-view.ts";
 import type { ShortClipsView } from "../../packages/domain/src/short-clips-view.ts";
 import {
+  againWithShorts,
   defaultChip,
+  exportChoice,
   hasActive,
   hasFinished,
   hasKeptShorts,
@@ -56,6 +58,44 @@ test("only found, undiscarded clips offer Also export the Shorts", () => {
   assert.equal(hasKeptShorts(view("none", 0)), false);
   assert.equal(hasKeptShorts(view("ready", 0)), false);
   assert.equal(hasKeptShorts(view("ready", 2)), true);
+  // Stale after a draft change: main refuses it, so it is not offered.
+  assert.equal(hasKeptShorts(view("stale", 2)), false);
+});
+
+test("Add again keeps the clips only for the open project with a fresh set", () => {
+  const view = (status: ShortClipsView["status"]) =>
+    ({ status, candidates: [{}] }) as unknown as ShortClipsView;
+  const withClips = { withClips: true, projectId: "project-1" };
+  assert.equal(againWithShorts(withClips, "project-1", view("ready")), true);
+  assert.equal(againWithShorts(withClips, "project-1", view("stale")), false);
+  assert.equal(againWithShorts(withClips, "project-1", view("none")), false);
+  assert.equal(againWithShorts(withClips, "project-2", view("ready")), false);
+  assert.equal(
+    againWithShorts(
+      { ...withClips, withClips: false },
+      "project-1",
+      view("ready"),
+    ),
+    false,
+  );
+});
+
+test("Export follows the chips: one chip is that preset, several are blocked", () => {
+  assert.deepEqual(
+    exportChoice("smaller_mp4", new Set<YoutubeProfile>(["youtube_1440p"])),
+    { profile: "youtube_1440p", blocked: false },
+  );
+  assert.equal(
+    exportChoice(
+      "smaller_mp4",
+      new Set<YoutubeProfile>(["youtube_1080p", "youtube_4k"]),
+    ).blocked,
+    true,
+  );
+  assert.deepEqual(exportChoice("lossless_master", new Set()), {
+    profile: "lossless_master",
+    blocked: false,
+  });
 });
 
 test("rows show the real state of each job", () => {

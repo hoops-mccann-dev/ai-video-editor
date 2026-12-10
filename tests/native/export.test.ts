@@ -383,8 +383,9 @@ try {
   await page.locator("#export-again").click();
   await expect(page.locator("#export-setup")).toBeVisible();
   await page.locator('[data-profile="smaller_mp4"]').click();
+  // One chip (1080p) is chosen, so Export makes that YouTube size.
   await expect(page.locator("#export-profile-note")).toContainText(
-    "Compressed",
+    "1920 × 1080",
   );
   const share = join(outputs, "Talk share.mp4");
   await savePath(electron, share);
@@ -395,10 +396,12 @@ try {
   );
   const shared = await decode(share, "yuv420p", "f32le");
   assert.equal(
-    shared.video.length / frameBytes,
+    shared.video.length / rawFrameBytes("yuv420p", 1920, 1080),
     exported.video.length / frameBytes,
   );
-  result.smallerMp4 = { frames: shared.video.length / frameBytes };
+  result.smallerMp4 = {
+    frames: shared.video.length / rawFrameBytes("yuv420p", 1920, 1080),
+  };
 
   step = "cancel";
   await page.locator("#export-again").click();
@@ -437,6 +440,11 @@ try {
   await expect(chip("1080p")).toHaveAttribute("aria-pressed", "true");
   await chip("1440p").click();
   await expect(chip("1440p")).toHaveAttribute("aria-pressed", "true");
+  // Two sizes: Export would be ambiguous, so it waits for one size.
+  await expect(page.locator("#export-start")).toBeDisabled();
+  await expect(page.locator("#export-profile-note")).toContainText(
+    "Several sizes",
+  );
   await page.locator("#export-enqueue").click();
   const rows = page.locator("#render-queue-list li");
   await expect(rows).toHaveCount(2, { timeout: 30_000 });

@@ -14,7 +14,9 @@ import type {
 
 import { iconElement } from "./icons.ts";
 import {
+  againWithShorts,
   defaultChip,
+  exportChoice,
   hasActive,
   hasFinished,
   hasKeptShorts,
@@ -100,6 +102,8 @@ export function setupExportPanel(options: {
   const chosen = new Set<YoutubeProfile>();
   let shorts: ShortClipsView | null = null;
   let queue: RenderQueueView = { jobs: [] };
+  let queueSeq = 0;
+  let queueBusy = false;
 
   /** The options currently chosen in the Clips step. */
   const clipOptions = () => ({
@@ -112,6 +116,8 @@ export function setupExportPanel(options: {
       element<HTMLSelectElement>("shorts-speed").value,
     ) as ShortSpeed,
   });
+
+  const queueRequest = () => ({ schema_version: "1.0" as const });
 
   const request = () => ({
     schema_version: "1.0" as const,
@@ -137,15 +143,21 @@ export function setupExportPanel(options: {
     element("export-setup").hidden = active || state === "completed";
     running.hidden = !active;
     done.hidden = state !== "completed";
-    note.textContent = profileNotes[profileSelect.value as ExportProfileChoice];
+    if (profileSelect.value === "smaller_mp4" && !chosen.size)
+      chosen.add(defaultChip(profileSelect.value as ExportProfileChoice));
+    const pick = exportChoice(
+      profileSelect.value as ExportProfileChoice,
+      chosen,
+    );
+    note.textContent = pick.blocked
+      ? "Several sizes are chosen. Add to queue exports them all, or keep one size for Export."
+      : profileNotes[pick.profile];
     // The button lives in the action bar; it shows while there is a choice to act on.
     startButton.hidden = active || state === "completed";
-    startButton.disabled = pending;
+    startButton.disabled = pending || pick.blocked;
     enqueueButton.hidden = startButton.hidden;
-    enqueueButton.disabled = pending;
+    enqueueButton.disabled = pending || queueBusy;
     const smaller = profileSelect.value === "smaller_mp4";
-    if (smaller && !chosen.size)
-      chosen.add(defaultChip(profileSelect.value as ExportProfileChoice));
     youtubeRow.hidden = !smaller;
     for (const chip of chips) {
       chip.setAttribute(
@@ -225,60 +237,105 @@ export function setupExportPanel(options: {
     stopped: "close",
   };
 
-  /** The queue's rows: one per job, from main's real state. */
+  interface RowParts {
+    item: HTMLLIElement;
+    signature: string;
+    bar: HTMLProgressElement | null;
+    percent: HTMLSpanElement | null;
+  }
+  const rowParts = new Map<string, RowParts>();
+  const actionLabels = {
+    cancel: ["Cancel", "Cancel"],
+    show: ["Show", "Show in folder"],
+    again: ["Add again", "Add again"],
+  } as const;
+
+  function buildRow(
+    row: ReturnType<typeof queueRows>[number],
+    signature: string,
+    againAllowed: boolean,
+  ): RowParts {
+    const item = document.createElement("li");
+    item.dataset.state = row.state;
+    item.dataset.id = row.id;
+    const icon = document.createElement("span");
+    icon.className = "queue-icon";
+    const name = queueIcons[row.icon];
+    if (name) icon.append(iconElement(name));
+    const label = document.createElement("span");
+    label.className = "queue-label";
+    label.textContent = row.label;
+    label.title = row.label;
+    const status = document.createElement("span");
+    status.className = "queue-status";
+    let bar: HTMLProgressElement | null = null;
+    let percent: HTMLSpanElement | null = null;
+    if (row.percent !== null) {
+      bar = document.createElement("progress");
+      bar.max = 100;
+      bar.setAttribute("aria-label", `${row.label} progress`);
+      percent = document.createElement("span");
+      status.append(bar, percent);
+    } else status.textContent = row.status;
+    item.append(icon, label, status);
+    if (row.action) {
+      const button = document.createElement("button");
+      button.type = "button";
+      button.className = "link-button";
+      button.dataset.action = row.action;
+      button.textContent = actionLabels[row.action][0];
+      button.setAttribute(
+        "aria-label",
+        `${actionLabels[row.action][1]}: ${row.label}`,
+      );
+      // A job of another project cannot be added again from here.
+      if (row.action === "again" && !againAllowed) button.disabled = true;
+      item.append(button);
+    }
+    return { item, signature, bar, percent };
+  }
+
+  /**
+   * The queue's rows: one per job, from main's real state. A row is rebuilt
+   * only when its state changes; progress ticks update the bar in place, so
+   * focus on a row's button survives.
+   */
   function paintQueue(): void {
     queueSection.hidden = !queue.jobs.length;
     cancelAllButton.hidden = !hasActive(queue.jobs);
     clearButton.hidden = !hasFinished(queue.jobs);
-    cancelAllButton.disabled = clearButton.disabled = pending;
-    queueRowsList.replaceChildren();
     const rows = queueRows(queue.jobs);
-    for (const row of rows) {
-      const item = document.createElement("li");
-      item.dataset.state = row.state;
-      item.dataset.id = row.id;
-      const icon = document.createElement("span");
-      icon.className = "queue-icon";
-      const name = queueIcons[row.icon];
-      if (name) icon.append(iconElement(name));
-      const label = document.createElement("span");
-      label.className = "queue-label";
-      label.textContent = row.label;
-      label.title = row.label;
-      const status = document.createElement("span");
-      status.className = "queue-status";
-      if (row.percent !== null) {
-        const bar = document.createElement("progress");
-        bar.max = 100;
-        bar.value = row.percent;
-        bar.setAttribute("aria-label", `${row.label} progress`);
-        const percent = document.createElement("span");
-        percent.textContent = `${row.percent}%`;
-        status.append(bar, percent);
-      } else status.textContent = row.status;
-      item.append(icon, label, status);
-      if (row.action) {
-        const button = document.createElement("button");
-        button.type = "button";
-        button.className = "link-button";
-        button.dataset.action = row.action;
-        button.disabled = pending;
-        button.textContent = {
-          cancel: "Cancel",
-          show: "Show",
-          again: "Add again",
-        }[row.action];
-        button.setAttribute(
-          "aria-label",
-          `${{ cancel: "Cancel", show: "Show in folder", again: "Add again" }[row.action]}: ${row.label}`,
-        );
-        item.append(button);
+    const keep = new Set(rows.map((row) => row.id));
+    for (const [id, parts] of rowParts)
+      if (!keep.has(id)) {
+        parts.item.remove();
+        rowParts.delete(id);
       }
-      queueRowsList.append(item);
-    }
+    rows.forEach((row, index) => {
+      const again = queue.jobs[index]!.projectId === project?.id;
+      const signature = `${row.state}|${row.label}|${again}`;
+      let parts = rowParts.get(row.id);
+      if (!parts || parts.signature !== signature) {
+        const built = buildRow(row, signature, again);
+        parts?.item.replaceWith(built.item);
+        rowParts.set(row.id, built);
+        parts = built;
+      }
+      if (parts.bar && row.percent !== null) {
+        parts.bar.value = row.percent;
+        parts.percent!.textContent = `${row.percent}%`;
+      }
+      if (queueRowsList.children[index] !== parts.item)
+        queueRowsList.insertBefore(
+          parts.item,
+          queueRowsList.children[index] ?? null,
+        );
+    });
   }
 
+  /** A view that main pushed or a read returned; it is the newest known. */
   function setQueue(next: RenderQueueView): void {
+    queueSeq++;
     queue = next;
     paintQueue();
   }
@@ -301,22 +358,32 @@ export function setupExportPanel(options: {
     paint();
   }
 
-  /** Runs one queue call; main answers with the whole list. */
+  /**
+   * Runs one queue call. The reply is applied only when no newer view was
+   * pushed meanwhile; a failure shows the action's own message.
+   */
   async function queueAct(
+    failure: string,
     work: () => Promise<
       { ok: true; value: RenderQueueView } | { ok: false; message?: string }
     >,
   ): Promise<void> {
-    if (pending) return;
-    pending = true;
+    if (queueBusy) return;
+    queueBusy = true;
     localError = null;
     paint();
+    const before = queueSeq;
     try {
       const reply = await work();
-      if (reply.ok) queue = reply.value;
-      else localError = reply.message ?? "The export could not be added.";
+      if (!reply.ok) localError = reply.message ?? failure;
+      else if (queueSeq === before) {
+        queue = reply.value;
+        paintQueue();
+      }
+    } catch {
+      localError = failure;
     } finally {
-      pending = false;
+      queueBusy = false;
       paint();
     }
   }
@@ -376,7 +443,7 @@ export function setupExportPanel(options: {
   enqueueButton.addEventListener(
     "click",
     () =>
-      void queueAct(() => {
+      void queueAct("The export could not be added.", () => {
         const profiles = presetsToQueue(
           profileSelect.value as ExportProfileChoice,
           chosen,
@@ -397,15 +464,15 @@ export function setupExportPanel(options: {
   cancelAllButton.addEventListener(
     "click",
     () =>
-      void queueAct(() =>
-        window.desktop.cancelAllRenders({ schema_version: "1.0" }),
+      void queueAct("The exports could not be cancelled.", () =>
+        window.desktop.cancelAllRenders(queueRequest()),
       ),
   );
   clearButton.addEventListener(
     "click",
     () =>
-      void queueAct(() =>
-        window.desktop.clearFinishedRenders({ schema_version: "1.0" }),
+      void queueAct("The list could not be cleared.", () =>
+        window.desktop.clearFinishedRenders(queueRequest()),
       ),
   );
   queueRowsList.addEventListener("click", (event) => {
@@ -417,11 +484,15 @@ export function setupExportPanel(options: {
     if (!button || !job) return;
     const base = { schema_version: "1.0" as const, job_id: job.id };
     if (button.dataset.action === "cancel")
-      void queueAct(() => window.desktop.cancelRender(base));
+      void queueAct("The export could not be cancelled.", () =>
+        window.desktop.cancelRender(base),
+      );
     else if (button.dataset.action === "show")
-      void queueAct(() => window.desktop.revealRender(base));
+      void queueAct("The file could not be shown.", () =>
+        window.desktop.revealRender(base),
+      );
     else if (button.dataset.action === "again")
-      void queueAct(() =>
+      void queueAct("The export could not be added.", () =>
         window.desktop.enqueueRenders({
           schema_version: "1.0",
           jobs: [
@@ -430,7 +501,10 @@ export function setupExportPanel(options: {
               project_id: job.projectId,
               profile: job.profile,
               loudness: job.loudness,
-              shorts: job.withClips ? clipOptions() : null,
+              // Clips only for the open project and a fresh set.
+              shorts: againWithShorts(job, project?.id, shorts)
+                ? clipOptions()
+                : null,
             },
           ],
         }),
@@ -446,7 +520,11 @@ export function setupExportPanel(options: {
       void act(() =>
         window.desktop.startExport({
           ...request(),
-          profile: profileSelect.value as ExportProfileChoice,
+          // One chosen size is that YouTube preset.
+          profile: exportChoice(
+            profileSelect.value as ExportProfileChoice,
+            chosen,
+          ).profile,
           loudness: loudness.value as ExportLoudnessChoice,
           // The clips are made with the options chosen in Clips.
           shorts:
@@ -479,6 +557,7 @@ export function setupExportPanel(options: {
       visible = show && !!next;
       if (changed) {
         viewProject = next?.id;
+        chosen.clear();
         view = undefined;
         shorts = null;
         localError = null;
