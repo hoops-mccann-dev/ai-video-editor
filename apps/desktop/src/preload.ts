@@ -129,6 +129,10 @@ import {
   assertRecordingView,
 } from "../../../packages/domain/src/recording-view.ts";
 import { assertRecordingMarkRequest } from "../../../packages/domain/src/recording-markers.ts";
+import {
+  assertObsConnectRequest,
+  assertObsView,
+} from "../../../packages/domain/src/obs-bridge.ts";
 import { assertRecordingTestView } from "../../../packages/domain/src/recording-test.ts";
 import {
   assertExportProjectRequest,
@@ -587,6 +591,20 @@ const bridge: DesktopBridge = {
   markRecording: (request) => {
     assertRecordingMarkRequest(request);
     return invoke(channels.recordingMark, request, assertRecordingView);
+  },
+  getObs: () => invoke(channels.obsStatus, undefined, assertObsView),
+  connectObs: (request) => {
+    assertObsConnectRequest(request);
+    return invoke(channels.obsConnect, request, assertObsView);
+  },
+  disconnectObs: () => invoke(channels.obsDisconnect, undefined, assertObsView),
+  startObs: () => invoke(channels.obsStart, undefined, assertObsView),
+  stopObs: () => invoke(channels.obsStop, undefined, assertObsView),
+  pauseObs: () => invoke(channels.obsPause, undefined, assertObsView),
+  resumeObs: () => invoke(channels.obsResume, undefined, assertObsView),
+  markObs: (request) => {
+    assertRecordingMarkRequest(request);
+    return invoke(channels.obsMark, request, assertObsView);
   },
   testRecording: (request) => {
     assertRecordingStartRequest(request);

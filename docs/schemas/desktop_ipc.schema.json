@@ -703,6 +703,109 @@
     {
       "type": "object",
       "additionalProperties": false,
+      "required": ["channel", "response"],
+      "properties": {
+        "channel": {
+          "enum": [
+            "obs:status",
+            "obs:disconnect",
+            "obs:start",
+            "obs:stop",
+            "obs:pause",
+            "obs:resume"
+          ]
+        },
+        "response": {
+          "oneOf": [
+            {
+              "$ref": "#/$defs/error"
+            },
+            {
+              "type": "object",
+              "additionalProperties": false,
+              "required": ["ok", "value"],
+              "properties": {
+                "ok": {
+                  "const": true
+                },
+                "value": {
+                  "$ref": "#/$defs/obsView"
+                }
+              }
+            }
+          ]
+        }
+      }
+    },
+    {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["channel", "payload", "response"],
+      "properties": {
+        "channel": {
+          "const": "obs:connect"
+        },
+        "payload": {
+          "$ref": "#/$defs/obsConnectRequest"
+        },
+        "response": {
+          "oneOf": [
+            {
+              "$ref": "#/$defs/error"
+            },
+            {
+              "type": "object",
+              "additionalProperties": false,
+              "required": ["ok", "value"],
+              "properties": {
+                "ok": {
+                  "const": true
+                },
+                "value": {
+                  "$ref": "#/$defs/obsView"
+                }
+              }
+            }
+          ]
+        }
+      }
+    },
+    {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["channel", "payload", "response"],
+      "properties": {
+        "channel": {
+          "const": "obs:mark"
+        },
+        "payload": {
+          "$ref": "#/$defs/recordingMarkRequest"
+        },
+        "response": {
+          "oneOf": [
+            {
+              "$ref": "#/$defs/error"
+            },
+            {
+              "type": "object",
+              "additionalProperties": false,
+              "required": ["ok", "value"],
+              "properties": {
+                "ok": {
+                  "const": true
+                },
+                "value": {
+                  "$ref": "#/$defs/obsView"
+                }
+              }
+            }
+          ]
+        }
+      }
+    },
+    {
+      "type": "object",
+      "additionalProperties": false,
       "required": ["channel", "payload", "response"],
       "properties": {
         "channel": {
@@ -5401,6 +5504,133 @@
         },
         "message": {
           "$ref": "#/$defs/recordingMessage"
+        }
+      }
+    },
+    "obsConnectRequest": {
+      "description": "Connect the optional OBS bridge. The host is always 127.0.0.1 and cannot be named. The password is the person's OBS WebSocket password; omitted to use the saved one.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["schema_version"],
+      "properties": {
+        "schema_version": {
+          "const": "1.0"
+        },
+        "port": {
+          "type": "integer",
+          "minimum": 1024,
+          "maximum": 65535
+        },
+        "password": {
+          "anyOf": [
+            {
+              "type": "null"
+            },
+            {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 256,
+              "pattern": "^[^\\u0000-\\u001f\\u007f]*$"
+            }
+          ]
+        },
+        "remember": {
+          "type": "boolean"
+        }
+      }
+    },
+    "obsView": {
+      "description": "The OBS bridge as the page sees it. The password is never in it.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "state",
+        "connected",
+        "port",
+        "password_saved",
+        "obs_version",
+        "markers",
+        "chapter_markers",
+        "imported",
+        "message"
+      ],
+      "properties": {
+        "state": {
+          "enum": ["off", "connecting", "ready", "recording", "paused", "saving"]
+        },
+        "connected": {
+          "type": "boolean"
+        },
+        "port": {
+          "type": "integer",
+          "minimum": 1024,
+          "maximum": 65535
+        },
+        "password_saved": {
+          "type": "boolean"
+        },
+        "obs_version": {
+          "anyOf": [
+            {
+              "type": "null"
+            },
+            {
+              "type": "string",
+              "maxLength": 40
+            }
+          ]
+        },
+        "markers": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 200
+        },
+        "chapter_markers": {
+          "enum": ["unknown", "embedded", "urushi_only"]
+        },
+        "imported": {
+          "anyOf": [
+            {
+              "type": "null"
+            },
+            {
+              "type": "object",
+              "additionalProperties": false,
+              "required": ["media_id", "name", "duration_us", "markers"],
+              "properties": {
+                "media_id": {
+                  "type": "string",
+                  "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$"
+                },
+                "name": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 260
+                },
+                "duration_us": {
+                  "type": "integer",
+                  "minimum": 0
+                },
+                "markers": {
+                  "type": "integer",
+                  "minimum": 0,
+                  "maximum": 200
+                }
+              }
+            }
+          ]
+        },
+        "message": {
+          "anyOf": [
+            {
+              "type": "null"
+            },
+            {
+              "type": "string",
+              "maxLength": 300,
+              "pattern": "^[^\\u0000-\\u001f\\u007f]*$"
+            }
+          ]
         }
       }
     },

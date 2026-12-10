@@ -2,6 +2,16 @@ import { DesktopCodex } from "./codex.ts";
 import { ShortcutService } from "./shortcuts.ts";
 import { RecordingExtras } from "./recording-extras.ts";
 import {
+  ObsBridge,
+  ObsError,
+} from "../../../packages/recorder/src/obs-bridge.ts";
+import {
+  assertObsConnectRequest,
+  assertObsView,
+  obsDefaultPort,
+} from "../../../packages/domain/src/obs-bridge.ts";
+import { obsRecordingImporter } from "./obs-import.ts";
+import {
   assertRecordingMarkRequest,
   markersOnTimeline,
 } from "../../../packages/domain/src/recording-markers.ts";
@@ -405,6 +415,8 @@ let resolveSoundPreview:
   | undefined;
 let servicesClosed = false;
 let recorder: DesktopRecorder | undefined;
+// The optional OBS bridge (B6); undefined until the handlers are set up.
+let obsBridge: ObsBridge | undefined;
 let playbackProxies: DesktopPlaybackProxies | undefined;
 let stemPreviews: DesktopStemPreviews | undefined;
 let shortClips: DesktopShortClips | undefined;
@@ -438,6 +450,7 @@ app.on("before-quit", (event) => {
         .then(() => renderQueue?.close())
         .then(() => exports?.close()),
       Promise.resolve().then(() => recorder?.cancel()),
+      Promise.resolve().then(() => obsBridge?.disconnect()),
       // The dialog's camera picture and level meters never outlive the app.
       Promise.resolve().then(() => recorder?.close()),
       Promise.resolve().then(() => playbackProxies?.close()),
@@ -868,7 +881,12 @@ async function start(): Promise<void> {
   shortcutService = new ShortcutService(globalShortcut, (id) => {
     // A marker is dropped by main itself, so it lands even when the window
     // is busy or hidden behind the game being recorded.
-    if (id === "record.mark") void recorder?.mark(null).catch(() => undefined);
+    // While an OBS recording is being kept, the mark goes to OBS (and its
+    // chapter); otherwise to Urushi's own take.
+    if (id === "record.mark") {
+      if (obsBridge?.active()) void obsBridge.mark(null).catch(() => undefined);
+      else void recorder?.mark(null).catch(() => undefined);
+    }
     if (!window || window.isDestroyed()) return;
     // Starting from another program brings the window forward first.
     if (id === "record.start") {
@@ -1791,6 +1809,74 @@ async function start(): Promise<void> {
     } finally {
       restoreAfterRecording();
     }
+  });
+  // The optional OBS bridge (B6). Off until the person connects; loopback
+  // only; the OBS WebSocket password is sealed like the YouTube token.
+  const obsVault = new SecretVault(path.join(userData, "obs"), safeStorage);
+  let obsSessionPassword: string | null = null;
+  const obs = new ObsBridge({
+    savedPassword: async () =>
+      obsSessionPassword ?? (await obsVault.get("obs-password")),
+    importRecording: obsRecordingImporter({
+      library,
+      extras: recordingExtras,
+    }),
+  });
+  obsBridge = obs;
+  const obsWork = async (work: () => Promise<unknown>) => {
+    try {
+      const value = await work();
+      assertObsView(value);
+      return value;
+    } catch (error) {
+      if (error instanceof ObsError) throw new UserFacingError(error.message);
+      throw error;
+    }
+  };
+  register(channels.obsStatus, async (request) => {
+    assertEmptyRequest(request);
+    return obsWork(() => obs.status());
+  });
+  register(channels.obsConnect, async (request) => {
+    assertObsConnectRequest(request);
+    return obsWork(async () => {
+      const view = await obs.connect({
+        port: request.port ?? obsDefaultPort,
+        password: request.password ?? null,
+      });
+      // A password is kept only after OBS accepted it.
+      if (request.password) {
+        obsSessionPassword = request.password;
+        if (request.remember)
+          await obsVault.set("obs-password", request.password);
+        return { ...view, password_saved: true };
+      }
+      return view;
+    });
+  });
+  register(channels.obsDisconnect, async (request) => {
+    assertEmptyRequest(request);
+    return obsWork(() => obs.disconnect());
+  });
+  register(channels.obsStart, async (request) => {
+    assertEmptyRequest(request);
+    return obsWork(() => obs.start());
+  });
+  register(channels.obsStop, async (request) => {
+    assertEmptyRequest(request);
+    return obsWork(() => obs.stop());
+  });
+  register(channels.obsPause, async (request) => {
+    assertEmptyRequest(request);
+    return obsWork(() => obs.pause());
+  });
+  register(channels.obsResume, async (request) => {
+    assertEmptyRequest(request);
+    return obsWork(() => obs.resume());
+  });
+  register(channels.obsMark, async (request) => {
+    assertRecordingMarkRequest(request);
+    return obsWork(() => obs.mark(request.note ?? null));
   });
   // Leftovers of an export or picture render that was interrupted last time.
   void sweepTemporaryFolders().catch(() => undefined);
