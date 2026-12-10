@@ -1323,6 +1323,8 @@ class DesktopIpcContractTests(unittest.TestCase):
         self.valid({'channel': 'render-queue:cancel', 'payload': request | {'job_id': 'rq-0123456789abcdef0123'},
                     'response': ok})
         self.invalid({'channel': 'render-queue:cancel', 'payload': request | {'job_id': '../x'}, 'response': ok})
+        self.valid({'channel': 'render-queue:reveal', 'payload': request | {'job_id': 'rq-0123456789abcdef0123'},
+                    'response': ok})
         for leaked in [done | {'fileName': '/tmp/out.mp4'}, done | {'folderName': 'C:\Videos'},
                        done | {'path': '/tmp'}, job | {'state': 'bogus'}]:
             self.invalid({'channel': 'render-queue:get', 'payload': request, 'response': {'ok': True, 'value': {'jobs': [leaked]}}})

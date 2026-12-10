@@ -45,6 +45,8 @@ export interface RenderQueueOptions {
   ) => Promise<RenderQueueOutcome>;
   /** The name of a folder for display, never its path. */
   folderLabel: (folder: string) => string;
+  /** Shows a finished file in its folder. */
+  reveal?: (file: string) => void;
 }
 
 interface Stored {
@@ -279,6 +281,14 @@ export class RenderQueue {
     this.controller?.abort();
     await this.persist();
     this.emit();
+    return this.get();
+  }
+
+  /** Shows a finished export in its folder; anything else is ignored. */
+  reveal(id: string): RenderQueueView {
+    const job = this.jobs.find((item) => item.id === id);
+    if (job?.state === "done" && job.fileName)
+      this.options.reveal?.(path.join(job.folder, job.fileName));
     return this.get();
   }
 

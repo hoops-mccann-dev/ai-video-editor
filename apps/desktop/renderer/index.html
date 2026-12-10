@@ -991,6 +991,7 @@
                         role="radio"
                         class="quality-card"
                         data-profile="youtube_1080p"
+                        hidden
                         aria-checked="false"
                       >
                         <strong>YouTube 1080p</strong>
@@ -1001,6 +1002,7 @@
                         role="radio"
                         class="quality-card"
                         data-profile="youtube_1440p"
+                        hidden
                         aria-checked="false"
                       >
                         <strong>YouTube 1440p</strong>
@@ -1011,6 +1013,7 @@
                         role="radio"
                         class="quality-card"
                         data-profile="youtube_4k"
+                        hidden
                         aria-checked="false"
                       >
                         <strong>YouTube 4K</strong>
@@ -1025,6 +1028,39 @@
                       <option value="youtube_4k">YouTube 4K</option>
                     </select>
                     <p id="export-profile-note"></p>
+                    <div
+                      id="export-youtube"
+                      class="export-youtube"
+                      role="group"
+                      aria-label="YouTube"
+                      hidden
+                    >
+                      <strong>YouTube</strong>
+                      <button
+                        type="button"
+                        class="export-chip"
+                        data-chip="youtube_1080p"
+                        aria-pressed="false"
+                      >
+                        1080p
+                      </button>
+                      <button
+                        type="button"
+                        class="export-chip"
+                        data-chip="youtube_1440p"
+                        aria-pressed="false"
+                      >
+                        1440p
+                      </button>
+                      <button
+                        type="button"
+                        class="export-chip"
+                        data-chip="youtube_4k"
+                        aria-pressed="false"
+                      >
+                        4K
+                      </button>
+                    </div>
                     <div class="export-options">
                       <label class="opt"
                         ><span>Loudness</span>
@@ -1034,9 +1070,13 @@
                           <option value="-14">-14 LUFS (YouTube)</option>
                         </select></label
                       >
-                      <label class="switch" for="export-with-clips"
+                      <label
+                        id="export-with-clips-label"
+                        class="switch"
+                        for="export-with-clips"
+                        hidden
                         ><input id="export-with-clips" type="checkbox" />Also
-                        render my clips</label
+                        export the Shorts</label
                       >
                     </div>
                   </div>
@@ -1069,6 +1109,31 @@
                     </button>
                   </div>
                   <p id="export-error" role="alert" hidden></p>
+                  <section
+                    id="render-queue"
+                    class="render-queue"
+                    aria-labelledby="render-queue-title"
+                    hidden
+                  >
+                    <div class="render-queue-head">
+                      <h3 id="render-queue-title">Queue</h3>
+                      <button
+                        id="render-queue-cancel-all"
+                        class="link-button"
+                        type="button"
+                      >
+                        Cancel all
+                      </button>
+                      <button
+                        id="render-queue-clear"
+                        class="link-button"
+                        type="button"
+                      >
+                        Clear finished
+                      </button>
+                    </div>
+                    <ul id="render-queue-list" class="render-queue-list"></ul>
+                  </section>
                 </section>
                 <section
                   id="done-actions"
@@ -1285,6 +1350,14 @@
                 Refine
               </button>
             </div>
+            <button
+              id="export-enqueue"
+              class="outline large"
+              type="button"
+              hidden
+            >
+              Add to queue
+            </button>
             <button
               id="export-start"
               class="primary large"
