@@ -812,7 +812,7 @@ async function start(): Promise<void> {
       if (activeProjectId !== thumbnail[1])
         return new Response("Not found", { status: 404 });
       try {
-        const file = await publisher.conceptFile(
+        const file = await publisher.drawnConceptFile(
           {
             schema_version: "1.0",
             project_id: thumbnail[1]!,
@@ -821,6 +821,7 @@ async function start(): Promise<void> {
           },
           Number(thumbnail[2]),
         );
+        if (!file) return new Response("Not found", { status: 404 });
         return new Response(new Uint8Array(await readFile(file)), {
           headers: {
             "Content-Type": "image/jpeg",
@@ -3910,7 +3911,17 @@ async function start(): Promise<void> {
     assertPublishThumbnailRenderRequest(request);
     if (activeProjectId !== request.project_id)
       throw new UserFacingError("Open this project first.");
-    const view = await publisher.useConcept(request);
+    let view: PublishView;
+    try {
+      view = await publisher.useConcept(request);
+    } catch (error) {
+      if (error instanceof UserFacingError) throw error;
+      throw new UserFacingError(
+        error instanceof Error
+          ? error.message
+          : "The thumbnail could not be saved.",
+      );
+    }
     assertPublishView(view);
     return view;
   });

@@ -102,6 +102,8 @@ export function setupPublishDialog(options: {
   const moreTitlesButton = element<HTMLButtonElement>("publish-more-titles");
   const claudeTitles = element("publish-claude-titles");
   const claudeNote = element("publish-claude-note");
+  const conceptsStatus = element("publish-concepts-status");
+  const conceptsStop = element<HTMLButtonElement>("publish-concepts-stop");
   const useDescription = element<HTMLButtonElement>("publish-use-description");
   const useChapters = element<HTMLButtonElement>("publish-use-chapters");
   const useTags = element<HTMLButtonElement>("publish-use-tags");
@@ -133,8 +135,13 @@ export function setupPublishDialog(options: {
   let proposalPoll: number | undefined;
   let titlesOpen = false;
   /** The rendered pictures of the proposal's concepts (app:// addresses). */
-  let conceptUrls: (string | null)[] = [];
-  let renderedFor: string | null = null;
+  /** Drawing state of the concepts of one proposal, kept until another arrives. */
+  let concepts: {
+    id: string;
+    urls: (string | null)[];
+    failed: boolean[];
+    error: string;
+  } | null = null;
   let chosenConcept = 0;
 
   const request = (): PublishRequest => ({
@@ -340,8 +347,10 @@ export function setupPublishDialog(options: {
   }
 
   function claudeMessage(text: string | null): void {
-    claudeNote.textContent = text ?? "";
-    claudeNote.hidden = !text;
+    for (const note of [claudeNote, conceptsStatus]) {
+      note.textContent = text ?? "";
+      note.hidden = !text;
+    }
   }
 
   /** What Claude can offer here: the actions, the title ideas and the per-field links. */
@@ -352,6 +361,7 @@ export function setupPublishDialog(options: {
     ask.hidden = !show;
     ask.disabled = busy || proposalRunning;
     askStop.hidden = !show || !proposalRunning;
+    conceptsStop.hidden = !show || !proposalRunning;
     const titles = usable ? moreTitles(usable, titleInput.value) : [];
     moreTitlesButton.hidden = titles.length === 0;
     moreTitlesButton.textContent = `${titles.length} more title ${
@@ -366,7 +376,7 @@ export function setupPublishDialog(options: {
         chip.className = "chip";
         chip.textContent = title;
         chip.setAttribute("aria-label", `Use Claude's title: ${title}`);
-        chip.disabled = busy;
+        chip.disabled = busy || proposalRunning;
         chip.addEventListener("click", () => {
           titlesOpen = false;
           void accept(["title"], index);
@@ -380,7 +390,7 @@ export function setupPublishDialog(options: {
       [useTags, "tags"],
     ] as const) {
       button.hidden = !offersField(usable, kit, field);
-      button.disabled = busy;
+      button.disabled = busy || proposalRunning;
     }
     if (proposal && !usable && kit)
       claudeMessage("The edit changed since this proposal. Ask Claude again.");
@@ -397,7 +407,7 @@ export function setupPublishDialog(options: {
     titleIndex?: number,
   ): Promise<void> {
     const current = usableProposal();
-    if (!subject || !current || busy) return;
+    if (!subject || !current || busy || proposalRunning) return;
     if (!(await save())) return;
     const attempt = generation;
     busy = true;
@@ -516,14 +526,17 @@ export function setupPublishDialog(options: {
 
   function drawConcepts(): void {
     const usable = usableProposal();
+    const state = usable && concepts?.id === usable.id ? concepts : null;
+    const hadFocus = conceptList.contains(document.activeElement);
     conceptList.replaceChildren(
-      ...conceptUrls.map((url, index) => {
+      ...(state?.urls ?? []).map((url, index) => {
         const overlay = usable?.thumbnails[index]?.overlay_text ?? "";
         const button = document.createElement("button");
         button.type = "button";
         button.className = "publish-concept";
         button.setAttribute("role", "radio");
         button.setAttribute("aria-checked", String(index === chosenConcept));
+        button.tabIndex = index === chosenConcept ? 0 : -1;
         button.setAttribute("aria-label", `Thumbnail ${index + 1}: ${overlay}`);
         if (url) {
           const picture = document.createElement("img");
@@ -533,56 +546,93 @@ export function setupPublishDialog(options: {
         } else {
           const waiting = document.createElement("span");
           waiting.className = "concept-waiting";
-          waiting.textContent = "Drawing…";
+          waiting.textContent = state?.failed[index]
+            ? "Could not be drawn"
+            : "Drawing…";
           button.append(waiting);
         }
         button.addEventListener("click", () => {
           chosenConcept = index;
           drawConcepts();
         });
+        button.addEventListener("keydown", (event) => {
+          const count = state?.urls.length ?? 0;
+          const step =
+            event.key === "ArrowRight" || event.key === "ArrowDown"
+              ? 1
+              : event.key === "ArrowLeft" || event.key === "ArrowUp"
+                ? -1
+                : 0;
+          if (step === 0 && event.key !== "Home" && event.key !== "End") return;
+          const next =
+            event.key === "Home"
+              ? 0
+              : event.key === "End"
+                ? count - 1
+                : (index + step + count) % count;
+          event.preventDefault();
+          chosenConcept = next;
+          drawConcepts();
+          (conceptList.children[next] as HTMLElement | undefined)?.focus();
+        });
         return button;
       }),
     );
-    const chosen = conceptUrls[chosenConcept] ?? null;
+    if (hadFocus && !conceptList.contains(document.activeElement))
+      (conceptList.children[chosenConcept] as HTMLElement | undefined)?.focus();
+    const chosen = state?.urls[chosenConcept] ?? null;
     conceptBar.hidden = !chosen;
     if (chosen) conceptChosen.src = chosen;
-    conceptUse.disabled = busy;
-    if (!usable && !conceptsNote.textContent)
-      conceptsNote.textContent = claudeReady
+    conceptUse.disabled = busy || proposalRunning;
+    const note =
+      state?.error ||
+      (!usable && claudeReady
         ? "No thumbnails yet. Make new ones to ask Claude."
-        : "";
-    conceptsNote.hidden = !conceptsNote.textContent;
+        : "");
+    conceptsNote.textContent = note;
+    conceptsNote.hidden = !note;
   }
 
-  /** Draws the proposal's concepts one after another when the tab opens or a new proposal arrives. */
+  /**
+   * Draws the proposal's concepts one after another. It starts once per
+   * proposal (a failure is not retried by a redraw, only by opening the tab
+   * again) and never while a thumbnail is being saved.
+   */
   async function renderConcepts(): Promise<void> {
     const usable = usableProposal();
     const attempt = generation;
-    if (!subject || !usable || renderedFor === usable.id) {
+    if (!subject || !usable || busy || concepts?.id === usable.id) {
       drawConcepts();
       return;
     }
-    renderedFor = usable.id;
+    const state = {
+      id: usable.id,
+      urls: usable.thumbnails.map((): string | null => null),
+      failed: usable.thumbnails.map(() => false),
+      error: "",
+    };
+    concepts = state;
     chosenConcept = 0;
-    conceptsNote.textContent = "";
-    conceptUrls = usable.thumbnails.map(() => null);
     drawConcepts();
     for (let index = 0; index < usable.thumbnails.length; index++) {
       const reply = await window.desktop
-        .renderPublishThumbnail({ ...request(), concept_index: index })
+        .renderPublishThumbnail({
+          ...request(),
+          proposal_id: state.id,
+          concept_index: index,
+        })
         .catch(() => null);
-      if (!subject || attempt !== generation || renderedFor !== usable.id)
-        return;
-      if (reply?.ok) conceptUrls[index] = reply.value.url;
+      if (!subject || attempt !== generation || concepts !== state) return;
+      if (reply?.ok) state.urls[index] = reply.value.url;
       else {
-        conceptsNote.textContent = reply
-          ? firstSentence(reply.message)
-          : "A thumbnail could not be drawn.";
-        renderedFor = null;
-        conceptUrls = conceptUrls.filter((url) => url !== null);
-        drawConcepts();
-        return;
+        state.failed[index] = true;
+        if (!state.error)
+          state.error = reply
+            ? firstSentence(reply.message)
+            : "A thumbnail could not be drawn.";
       }
+      if (state.failed[chosenConcept] && state.urls[index])
+        chosenConcept = index;
       drawConcepts();
     }
   }
@@ -752,7 +802,11 @@ export function setupPublishDialog(options: {
 
   for (const tab of tabs)
     // Only the pane changes: redrawing would replace unsaved typing.
-    tab.addEventListener("click", () => showTab(tab.dataset.tab ?? "youtube"));
+    tab.addEventListener("click", () => {
+      // Opening the tab again tries the concepts that failed once more.
+      if (tab.dataset.tab === "thumbnails" && concepts?.error) concepts = null;
+      showTab(tab.dataset.tab ?? "youtube");
+    });
 
   for (const field of [titleInput, intro, redditTitle, redditBody])
     field.addEventListener("input", queueSave);
@@ -821,6 +875,7 @@ export function setupPublishDialog(options: {
   ask.addEventListener("click", () => void askClaude());
   conceptsNew.addEventListener("click", () => void askClaude());
   askStop.addEventListener("click", () => void stopClaude());
+  conceptsStop.addEventListener("click", () => void stopClaude());
   moreTitlesButton.addEventListener("click", () => {
     titlesOpen = !titlesOpen;
     drawClaude();
@@ -833,10 +888,13 @@ export function setupPublishDialog(options: {
     void (async () => {
       if (!subject || !(await save())) return;
       const index = chosenConcept;
+      const drawn = concepts;
+      if (!drawn) return;
       await run(
         () =>
           window.desktop.usePublishThumbnail({
             ...request(),
+            proposal_id: drawn.id,
             concept_index: index,
           }),
         "The thumbnail could not be saved.",
@@ -906,8 +964,7 @@ export function setupPublishDialog(options: {
       proposal = null;
       proposalRunning = false;
       titlesOpen = false;
-      conceptUrls = [];
-      renderedFor = null;
+      concepts = null;
       chosenConcept = 0;
       conceptsNote.textContent = "";
       claudeMessage(null);

@@ -9,7 +9,8 @@
  * node tests/native/publish-proposal.test.ts <packaged-executable>
  */
 import assert from "node:assert/strict";
-import { mkdir, mkdtemp, readFile, writeFile } from "node:fs/promises";
+import { createHash } from "node:crypto";
+import { mkdir, mkdtemp, readdir, readFile, writeFile } from "node:fs/promises";
 import { join, resolve } from "node:path";
 import { _electron, expect } from "playwright/test";
 import type { ElectronApplication } from "playwright/test";
@@ -56,6 +57,10 @@ await runProcess({
   timeoutMs: 120_000,
   maxOutputBytes: 64 * 1024 * 1024,
 });
+
+const sourceHash = createHash("sha256")
+  .update(await readFile(sourcePath))
+  .digest("hex");
 
 let step = "launch";
 const result: Record<string, unknown> = { scope: "publish-proposal" };
@@ -182,17 +187,40 @@ try {
   await expect(concepts).toHaveCount(2);
   await concepts.nth(1).click();
   await expect(concepts.nth(1)).toHaveAttribute("aria-checked", "true");
+  // Arrow keys move the selection between the concepts (roving focus).
+  await concepts.nth(1).focus();
+  await page.keyboard.press("ArrowLeft");
+  await expect(concepts.nth(0)).toHaveAttribute("aria-checked", "true");
+  await expect(concepts.nth(0)).toBeFocused();
+  await page.keyboard.press("ArrowRight");
+  await expect(concepts.nth(1)).toHaveAttribute("aria-checked", "true");
   await expect(page.locator("#publish-concept-use")).toBeVisible({
     timeout: 120_000,
   });
   await page.screenshot({ path: join(evidence, "publish-thumbnails.png") });
   await page.locator("#publish-concept-use").click();
-  await expect(page.locator("#publish-folder")).toContainText("Thumbnails", {
-    timeout: 30_000,
-  });
+  // The reply names no folder; the file is looked for on disk instead.
+  await expect(page.locator("#publish-message")).toHaveText(
+    "Thumbnail saved.",
+    { timeout: 30_000 },
+  );
+  const videos = await electron.evaluate(({ app }) => app.getPath("videos"));
+  const found = (await readdir(videos, { recursive: true })).filter((entry) =>
+    /[\\/]Thumbnails[\\/]thumbnail\.jpg$/u.test(entry),
+  );
+  assert.equal(found.length, 1, "thumbnail.jpg was written");
+  const saved = await readFile(join(videos, found[0]!));
+  assert.deepEqual([...saved.subarray(0, 3)], [0xff, 0xd8, 0xff]);
+  result.thumbnailBytes = saved.length;
 
   step = "unchanged-source";
-  assert.ok((await readFile(sourcePath)).length > 0);
+  assert.equal(
+    createHash("sha256")
+      .update(await readFile(sourcePath))
+      .digest("hex"),
+    sourceHash,
+    "the source file is unchanged",
+  );
   result.step = "complete";
   await writeFile(
     join(evidence, "result.json"),

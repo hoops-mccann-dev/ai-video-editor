@@ -4770,7 +4770,8 @@
         "project_id",
         "kind",
         "subject_id",
-        "concept_index"
+        "concept_index",
+        "proposal_id"
       ],
       "properties": {
         "schema_version": {
@@ -4786,6 +4787,10 @@
         "subject_id": {
           "type": "string",
           "pattern": "^[A-Za-z0-9_-]{1,80}$"
+        },
+        "proposal_id": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9_-]{1,64}$"
         },
         "concept_index": {
           "type": "integer",

@@ -521,6 +521,8 @@ export function assertPublishProposalView(
 /** Renders one thumbnail concept of the stored proposal (0-based index) to a 1280x720 JPEG. */
 export interface PublishThumbnailRenderRequest extends PublishRequest {
   concept_index: number;
+  /** The proposal the concept belongs to; a picture of another proposal is refused. */
+  proposal_id: string;
 }
 
 /** The rendered concept: the picture is served by main under `url`; no file path leaves main. */
@@ -536,9 +538,11 @@ export function assertPublishThumbnailRenderRequest(
   value: unknown,
 ): asserts value is PublishThumbnailRenderRequest {
   if (!plain(value)) throw new Error("Thumbnail render request invalid.");
-  const { concept_index: index, ...request } = value;
+  const { concept_index: index, proposal_id: id, ...request } = value;
   assertPublishProposalRequest(request);
   if (
+    typeof id !== "string" ||
+    !proposalId.test(id) ||
     !Number.isSafeInteger(index) ||
     (index as number) < 0 ||
     (index as number) >= proposalLimits.thumbnails

@@ -59,16 +59,6 @@ export function firstSentence(text: string): string {
   return end ? flat.slice(0, end.index + 1) : flat;
 }
 
-/** The concepts that can be drawn: the proposal's, at most three, as indexes. */
-export function conceptIndexes(proposal: PublishProposal | null): number[] {
-  return proposal ? proposal.thumbnails.map((_, index) => index) : [];
-}
-
-/** The caption under a concept's picture: its overlay words. */
-export function conceptLabel(proposal: PublishProposal, index: number): string {
-  return proposal.thumbnails[index]?.overlay_text ?? "";
-}
-
 /** Which of two views of the same project carries a newer proposal. */
 export function isNewProposal(
   before: PublishProposal | null,

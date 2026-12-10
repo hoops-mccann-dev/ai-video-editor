@@ -572,24 +572,41 @@ test("typed IPC accepts only a video request and known fields", () => {
 test("a rendered concept becomes the upload thumbnail and nothing else does", async () => {
   const { root, videos, publisher, resize } = await fixture();
   try {
-    const use = (index: number) =>
-      publisher.useConcept({ ...video, concept_index: index });
-    await assert.rejects(use(0), /no such thumbnail concept/u);
+    const use = (index: number, id = "whatever") =>
+      publisher.useConcept({ ...video, concept_index: index, proposal_id: id });
+    await assert.rejects(use(0), /no longer there/u);
     await publisher.propose(projectId, good());
-    await assert.rejects(use(0), /not been drawn/u);
-    await assert.rejects(use(2), /no such thumbnail concept/u);
+    const id = (await publisher.proposalView(video, false)).proposal!.id;
+    await assert.rejects(use(0, id), /not been drawn/u);
+    await assert.rejects(use(2, id), /no such thumbnail concept/u);
+    await assert.rejects(use(0), /no longer there/u);
     const jpeg = Buffer.from([0xff, 0xd8, 0xff, 0xe0, 1, 2, 3, 4]);
     const concept = await publisher.conceptFile(video, 1);
     await mkdir(join(concept, ".."), { recursive: true });
     await writeFile(concept, jpeg);
-    const view = await use(1);
-    assert.match(view.message ?? "", /Thumbnail saved/u);
+    // A picture without its proposal's stamp is not used.
+    await assert.rejects(use(1, id), /not been drawn/u);
+    await writeFile(`${concept}.proposal`, id);
+    const view = await use(1, id);
+    // No path goes back to the window.
+    assert.deepEqual(view.folder, null);
+    assert.equal(view.message, "Thumbnail saved.");
     const saved = join(concept, "..", "thumbnail.jpg");
     assert.deepEqual(await readFile(saved), jpeg);
     assert.ok(saved.startsWith(videos));
+    // A new proposal makes the old picture stale: it is neither served nor used.
+    await publisher.propose(projectId, {
+      ...good(),
+      titles: ["A different title"],
+    });
+    const next = (await publisher.proposalView(video, false)).proposal!.id;
+    assert.notEqual(next, id);
+    await assert.rejects(use(1, id), /no longer there/u);
+    await assert.rejects(use(1, next), /not been drawn/u);
+    assert.equal(await publisher.drawnConceptFile(video, 1), null);
     // A changed edit makes the concept stale.
     resize(100 * second);
-    await assert.rejects(use(1), /edit changed/u);
+    await assert.rejects(use(1, next), /edit changed/u);
   } finally {
     await rm(root, { recursive: true, force: true });
   }
