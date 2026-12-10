@@ -2363,6 +2363,139 @@ test("sound layers are reversible draft edits that survive reopen", async () => 
   assert.deepEqual(await readFile(source), sourceBytes);
 });
 
+test("part gains are reversible draft edits that survive reopen", async () => {
+  const { projects, projectStore, baseline, source } = await fixture();
+  const sourceBytes = await readFile(source);
+  const store = new DraftTransactionStore(
+    projects,
+    projectStore,
+    dependencies(),
+  );
+  const initial = (await store.snapshot(baseline.project.project_id)).draft;
+  const gain = {
+    gain_id: "gain-001",
+    source_id: baseline.source.source_id,
+    source_start_us: 200_000,
+    source_end_us: 500_000,
+    gain_db: -6,
+  };
+  const pass = { pass_group_id: "pass-gain-001", kind: "audio" as const };
+  const added = await store.applyManual(
+    trim(initial, {
+      request_id: "request-gain-add-001",
+      pass_group: pass,
+      reason: "Quieter part.",
+      operations: [{ type: "set_gain", gain }],
+    }),
+  );
+  assert.equal(added.transaction.operations[0]?.operation_type, "gain");
+  assert.deepEqual(added.draft.timeline.gains, [gain]);
+  const second = await store.applyManual(
+    trim(added.draft, {
+      request_id: "request-gain-add-002",
+      pass_group: pass,
+      operations: [
+        {
+          type: "set_gain",
+          gain: {
+            ...gain,
+            gain_id: "gain-002",
+            source_start_us: 600_000,
+            source_end_us: 900_000,
+            gain_db: 4.5,
+          },
+        },
+      ],
+    }),
+  );
+  assert.deepEqual(
+    second.draft.timeline.gains?.map((item) => item.gain_id),
+    ["gain-001", "gain-002"],
+  );
+  // 0 dB, out of range, off-step, too short, overlapping, outside the
+  // source, unknown fields, an unchanged repeat and an unknown removal fail.
+  let attempt = 0;
+  for (const operation of [
+    { type: "set_gain" as const, gain: { ...gain, gain_db: 0 } },
+    { type: "set_gain" as const, gain: { ...gain, gain_db: 12.5 } },
+    { type: "set_gain" as const, gain: { ...gain, gain_db: -24.5 } },
+    { type: "set_gain" as const, gain: { ...gain, gain_db: 3.25 } },
+    {
+      type: "set_gain" as const,
+      gain: { ...gain, gain_id: "gain-003", source_end_us: 250_000 },
+    },
+    {
+      type: "set_gain" as const,
+      gain: { ...gain, gain_id: "gain-003", source_start_us: 400_000 },
+    },
+    {
+      type: "set_gain" as const,
+      gain: {
+        ...gain,
+        gain_id: "gain-003",
+        source_start_us: 800_000,
+        source_end_us: 9_000_000_000,
+      },
+    },
+    { type: "set_gain" as const, gain: { ...gain, extra: 1 } as never },
+    { type: "set_gain" as const, gain },
+    { type: "remove_gain" as const, gain_id: "gain-missing" },
+  ])
+    await assert.rejects(async () =>
+      store.applyManual(
+        trim(second.draft, {
+          request_id: `request-gain-bad-${++attempt}`,
+          pass_group: pass,
+          operations: [operation],
+        }),
+      ),
+    );
+  const changed = await store.applyManual(
+    trim(second.draft, {
+      request_id: "request-gain-change-001",
+      pass_group: pass,
+      operations: [{ type: "set_gain", gain: { ...gain, gain_db: -12 } }],
+    }),
+  );
+  assert.equal(changed.draft.timeline.gains?.[0]?.gain_db, -12);
+  const removed = await store.applyManual(
+    trim(changed.draft, {
+      request_id: "request-gain-remove-001",
+      pass_group: pass,
+      operations: [{ type: "remove_gain", gain_id: "gain-002" }],
+    }),
+  );
+  assert.deepEqual(
+    removed.draft.timeline.gains?.map((item) => item.gain_id),
+    ["gain-001"],
+  );
+  const undone = await store.undoManual(
+    undo(
+      removed.draft,
+      removed.transaction.transaction_id,
+      "request-gain-undo-001",
+    ),
+  );
+  assert.equal(undone.draft.timeline.gains?.length, 2);
+  const redone = await store.redoManual(
+    redo(
+      undone.draft,
+      undone.transaction.transaction_id,
+      "request-gain-redo-001",
+    ),
+  );
+  assert.deepEqual(
+    redone.draft.timeline.gains?.map((item) => item.gain_id),
+    ["gain-001"],
+  );
+  const reopened = await new DraftTransactionStore(
+    projects,
+    projectStore,
+  ).snapshot(baseline.project.project_id);
+  assert.deepEqual(reopened.draft, redone.draft);
+  assert.deepEqual(await readFile(source), sourceBytes);
+});
+
 test("caption and audio choices are undoable draft edits that survive reopen", async () => {
   const { projects, projectStore, baseline } = await fixture();
   const store = new DraftTransactionStore(

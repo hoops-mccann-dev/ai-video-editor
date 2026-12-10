@@ -45,6 +45,7 @@ import { assertZoomEffects } from "../../domain/src/zoom.ts";
 import { assertGraphicEffects } from "../../domain/src/graphics.ts";
 import { assertTransitionEffects } from "../../domain/src/transitions.ts";
 import { assertLayoutChanges } from "../../domain/src/layouts.ts";
+import { assertGainRanges } from "../../domain/src/gain.ts";
 import { assertSoundLayers } from "../../domain/src/sounds.ts";
 import { clipSpeed, sourceAt, speedLength } from "../../domain/src/speed.ts";
 
@@ -843,6 +844,48 @@ function prepareApply(
       });
       continue;
     }
+    if (intent.type === "set_gain" || intent.type === "remove_gain") {
+      if (request.operations.length !== 1) fail("invalid");
+      const beforeGains = structuredClone(timeline.gains ?? []);
+      const gainId =
+        intent.type === "set_gain" ? intent.gain.gain_id : intent.gain_id;
+      const exists = beforeGains.some((gain) => gain.gain_id === gainId);
+      if (intent.type === "remove_gain" && !exists) fail("conflict");
+      const afterGains = beforeGains.filter((gain) => gain.gain_id !== gainId);
+      if (intent.type === "set_gain")
+        afterGains.push(structuredClone(intent.gain));
+      afterGains.sort((a, b) => a.gain_id.localeCompare(b.gain_id));
+      try {
+        assertGainRanges(afterGains, baseline.timeline.clips);
+      } catch {
+        fail("conflict");
+      }
+      // Setting the same gain again changes nothing and is not a new edit.
+      if (
+        intent.type === "set_gain" &&
+        canonicalSha256(beforeGains) === canonicalSha256(afterGains)
+      )
+        fail("conflict");
+      if (afterGains.length) timeline.gains = afterGains;
+      else delete timeline.gains;
+      timeline.operation_ids.push(operationId);
+      records.push({
+        schema_version: "1.0",
+        operation_id: operationId,
+        operation_type: "gain",
+        action: intent.type === "set_gain" ? "set" : "remove",
+        gain_id: gainId,
+        gain: intent.type === "set_gain" ? structuredClone(intent.gain) : null,
+        before: beforeGains,
+        after: structuredClone(afterGains),
+        inverse: {
+          type: "restore_gains",
+          gains: beforeGains,
+          expected_after_sha256: canonicalSha256(afterGains),
+        },
+      });
+      continue;
+    }
     if (intent.type === "set_zoom" || intent.type === "remove_zoom") {
       if (request.operations.length !== 1) fail("invalid");
       const beforeZooms = structuredClone(timeline.zooms ?? []);
@@ -1464,116 +1507,127 @@ export class DraftTransactionStore {
               ? { type: "set_captions" as const, captions: operation.after }
               : operation.operation_type === "audio"
                 ? { type: "set_audio" as const, audio: operation.after }
-                : operation.operation_type === "sound"
-                  ? operation.action === "set" && operation.sound
-                    ? { type: "set_sound" as const, sound: operation.sound }
+                : operation.operation_type === "gain"
+                  ? operation.action === "set" && operation.gain
+                    ? { type: "set_gain" as const, gain: operation.gain }
                     : {
-                        type: "remove_sound" as const,
-                        sound_id: operation.sound_id,
+                        type: "remove_gain" as const,
+                        gain_id: operation.gain_id,
                       }
-                  : operation.operation_type === "layout"
-                    ? operation.action === "set" && operation.layout
-                      ? {
-                          type: "set_layout" as const,
-                          layout: operation.layout,
-                        }
+                  : operation.operation_type === "sound"
+                    ? operation.action === "set" && operation.sound
+                      ? { type: "set_sound" as const, sound: operation.sound }
                       : {
-                          type: "remove_layout" as const,
-                          layout_id: operation.layout_id,
+                          type: "remove_sound" as const,
+                          sound_id: operation.sound_id,
                         }
-                    : operation.operation_type === "transition"
-                      ? operation.action === "set" && operation.transition
+                    : operation.operation_type === "layout"
+                      ? operation.action === "set" && operation.layout
                         ? {
-                            type: "set_transition" as const,
-                            transition: operation.transition,
+                            type: "set_layout" as const,
+                            layout: operation.layout,
                           }
                         : {
-                            type: "remove_transition" as const,
-                            transition_id: operation.transition_id,
+                            type: "remove_layout" as const,
+                            layout_id: operation.layout_id,
                           }
-                      : operation.operation_type === "graphic"
-                        ? operation.action === "set" && operation.graphic
+                      : operation.operation_type === "transition"
+                        ? operation.action === "set" && operation.transition
                           ? {
-                              type: "set_graphic" as const,
-                              graphic: operation.graphic,
+                              type: "set_transition" as const,
+                              transition: operation.transition,
                             }
                           : {
-                              type: "remove_graphic" as const,
-                              graphic_id: operation.graphic_id,
+                              type: "remove_transition" as const,
+                              transition_id: operation.transition_id,
                             }
-                        : operation.operation_type === "speed"
-                          ? {
-                              type: "set_speed" as const,
-                              start_us: operation.start_us,
-                              end_us: operation.end_us,
-                              speed: operation.speed,
-                            }
-                          : operation.operation_type === "zoom"
-                            ? operation.action === "set" && operation.zoom
-                              ? {
-                                  type: "set_zoom" as const,
-                                  zoom: operation.zoom,
-                                }
-                              : {
-                                  type: "remove_zoom" as const,
-                                  zoom_id: operation.zoom_id,
-                                }
-                            : operation.operation_type === "split"
-                              ? {
-                                  type: "split" as const,
-                                  clip_id: operation.clip_id,
-                                  timeline_position_us:
-                                    operation.timeline_position_us,
-                                }
-                              : operation.operation_type === "ripple_delete"
+                        : operation.operation_type === "graphic"
+                          ? operation.action === "set" && operation.graphic
+                            ? {
+                                type: "set_graphic" as const,
+                                graphic: operation.graphic,
+                              }
+                            : {
+                                type: "remove_graphic" as const,
+                                graphic_id: operation.graphic_id,
+                              }
+                          : operation.operation_type === "speed"
+                            ? {
+                                type: "set_speed" as const,
+                                start_us: operation.start_us,
+                                end_us: operation.end_us,
+                                speed: operation.speed,
+                              }
+                            : operation.operation_type === "zoom"
+                              ? operation.action === "set" && operation.zoom
                                 ? {
-                                    type: "ripple_delete" as const,
-                                    start_us: operation.start_us,
-                                    end_us: operation.end_us,
+                                    type: "set_zoom" as const,
+                                    zoom: operation.zoom,
                                   }
-                                : operation.operation_type === "restore"
+                                : {
+                                    type: "remove_zoom" as const,
+                                    zoom_id: operation.zoom_id,
+                                  }
+                              : operation.operation_type === "split"
+                                ? {
+                                    type: "split" as const,
+                                    clip_id: operation.clip_id,
+                                    timeline_position_us:
+                                      operation.timeline_position_us,
+                                  }
+                                : operation.operation_type === "ripple_delete"
                                   ? {
-                                      type: "restore_range" as const,
-                                      source_id: operation.source_id,
-                                      source_start_us:
-                                        operation.source_start_us,
-                                      source_end_us: operation.source_end_us,
+                                      type: "ripple_delete" as const,
+                                      start_us: operation.start_us,
+                                      end_us: operation.end_us,
                                     }
-                                  : operation.operation_type ===
-                                      "transcript_cut"
+                                  : operation.operation_type === "restore"
                                     ? {
-                                        type: "transcript_cut" as const,
+                                        type: "restore_range" as const,
                                         source_id: operation.source_id,
-                                        transcript_id: operation.transcript_id,
-                                        start_word_id: operation.start_word_id,
-                                        end_word_id: operation.end_word_id,
                                         source_start_us:
                                           operation.source_start_us,
                                         source_end_us: operation.source_end_us,
-                                        start_us: operation.start_us,
-                                        end_us: operation.end_us,
                                       }
                                     : operation.operation_type ===
-                                        "transcript_edit"
+                                        "transcript_cut"
                                       ? {
-                                          type: "transcript_edit" as const,
+                                          type: "transcript_cut" as const,
                                           source_id: operation.source_id,
                                           transcript_id:
                                             operation.transcript_id,
-                                          word_id: operation.word_id,
-                                          original_text:
-                                            operation.original_text,
-                                          expected_text: operation.before_text,
-                                          replacement_text:
-                                            operation.after_text,
+                                          start_word_id:
+                                            operation.start_word_id,
+                                          end_word_id: operation.end_word_id,
+                                          source_start_us:
+                                            operation.source_start_us,
+                                          source_end_us:
+                                            operation.source_end_us,
+                                          start_us: operation.start_us,
+                                          end_us: operation.end_us,
                                         }
-                                      : {
-                                          type: "trim" as const,
-                                          clip_id: operation.clip_id,
-                                          edge: operation.edge,
-                                          timeline_position_us:
-                                            operation.timeline_position_us,
-                                        },
+                                      : operation.operation_type ===
+                                          "transcript_edit"
+                                        ? {
+                                            type: "transcript_edit" as const,
+                                            source_id: operation.source_id,
+                                            transcript_id:
+                                              operation.transcript_id,
+                                            word_id: operation.word_id,
+                                            original_text:
+                                              operation.original_text,
+                                            expected_text:
+                                              operation.before_text,
+                                            replacement_text:
+                                              operation.after_text,
+                                          }
+                                        : {
+                                            type: "trim" as const,
+                                            clip_id: operation.clip_id,
+                                            edge: operation.edge,
+                                            timeline_position_us:
+                                              operation.timeline_position_us,
+                                          },
           ),
         };
         assertApplyDraftTransactionRequest(request);

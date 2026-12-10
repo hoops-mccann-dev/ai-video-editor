@@ -51,10 +51,13 @@ export interface ShortEngineReport {
 export function engineLimit(options: {
   audioCleanup: boolean;
   separateSounds?: boolean;
+  /** The clip has part gains, which only the verified pipeline applies. */
+  partGains?: boolean;
 }): string | null {
   // Two-pass loudness measurement belongs to the verified export pipeline,
   // and so does the mix of a recording's separate sound files.
   if (options.separateSounds) return "separate sound files";
+  if (options.partGains) return "part gain";
   return options.audioCleanup ? "audio cleanup" : null;
 }
 

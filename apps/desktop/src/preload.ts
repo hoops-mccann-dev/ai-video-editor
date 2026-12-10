@@ -88,6 +88,10 @@ import {
   assertAudioSettingsUpdate,
 } from "../../../packages/domain/src/audio-settings.ts";
 import {
+  assertWaveformRequest,
+  assertWaveformView,
+} from "../../../packages/domain/src/waveform-view.ts";
+import {
   assertSoundAddRequest,
   assertSoundRemoveRequest,
   assertSoundUpdateRequest,
@@ -473,6 +477,10 @@ const bridge: DesktopBridge = {
   getSounds: (request) => {
     assertSoundsRequest(request);
     return invoke(channels.soundsGet, request, assertSoundsView);
+  },
+  getWaveform: (request) => {
+    assertWaveformRequest(request);
+    return invoke(channels.waveformGet, request, assertWaveformView);
   },
   addSound: (request) => {
     assertSoundAddRequest(request);

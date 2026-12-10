@@ -277,6 +277,12 @@
       "items": { "$ref": "#/$defs/sound_layer" },
       "description": "Draft music and sound effects mixed into the export audio (ADR 0023). Omitted when the draft has none."
     },
+    "gains": {
+      "type": "array",
+      "maxItems": 128,
+      "items": { "$ref": "#/$defs/gain_range" },
+      "description": "Louder or quieter parts of the recordings' audio (docs/15), anchored to source time. Omitted when the draft has none."
+    },
     "audio": {
       "$ref": "#/$defs/audio_settings",
       "description": "The draft's export audio treatment. Omitted until the first change, like captions."
@@ -323,6 +329,19 @@
           "maximum": 6
         }
       }
+    },
+    "gain_range": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["gain_id", "source_id", "source_start_us", "source_end_us", "gain_db"],
+      "properties": {
+        "gain_id": { "type": "string", "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]{1,127}$" },
+        "source_id": { "type": "string", "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]{1,127}$" },
+        "source_start_us": { "type": "integer", "minimum": 0 },
+        "source_end_us": { "type": "integer", "minimum": 100000 },
+        "gain_db": { "type": "number", "minimum": -24, "maximum": 12, "multipleOf": 0.5, "not": { "const": 0 } }
+      },
+      "description": "A louder or quieter stretch of one recording's audio (voice and computer sound together), at least 100 ms long, in 0.5 dB steps and never 0. Ranges of one source do not overlap. The edges ramp over 10 ms so the change does not click; audio outside is untouched."
     },
     "sound_layer": {
       "type": "object",

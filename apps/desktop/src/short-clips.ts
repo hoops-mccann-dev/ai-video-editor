@@ -423,7 +423,7 @@ export class DesktopShortClips {
     onProgress: (fraction: number) => void;
   }): Promise<void> {
     const { projectId, candidate, words, options, signal } = input;
-    const { plan, zooms, graphics } = await planDraft(
+    const { plan, zooms, gains, graphics } = await planDraft(
       this.options.drafts,
       this.options.ffprobe ?? "ffprobe",
       projectId,
@@ -562,6 +562,7 @@ export class DesktopShortClips {
         !engineLimit({
           audioCleanup: audioCleanup.normalize || audioCleanup.denoise,
           separateSounds: stems !== null,
+          partGains: gains.length > 0,
         })
       ) {
         try {
@@ -611,6 +612,7 @@ export class DesktopShortClips {
           signal,
           audioCleanup,
           ...(stems ? { stems } : {}),
+          ...(gains.length ? { gains } : {}),
           compose: {
             // Zooms apply to the full frame first, then graphics are drawn,
             // then the frame is reframed.

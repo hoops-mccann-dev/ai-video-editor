@@ -4143,6 +4143,39 @@
       "required": ["channel", "payload", "response"],
       "properties": {
         "channel": {
+          "const": "waveform:get"
+        },
+        "payload": {
+          "$ref": "#/$defs/waveformRequest"
+        },
+        "response": {
+          "oneOf": [
+            {
+              "$ref": "#/$defs/error"
+            },
+            {
+              "type": "object",
+              "additionalProperties": false,
+              "required": ["ok", "value"],
+              "properties": {
+                "ok": {
+                  "const": true
+                },
+                "value": {
+                  "$ref": "#/$defs/waveformView"
+                }
+              }
+            }
+          ]
+        }
+      }
+    },
+    {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["channel", "payload", "response"],
+      "properties": {
+        "channel": {
           "enum": ["sounds:get", "sounds:add", "sounds:update", "sounds:remove"]
         },
         "payload": {
@@ -9411,6 +9444,56 @@
         }
       },
       "description": "Starts a full AI edit, or a polish run after a finished one. The brief is the user's description of the video, not instructions to the app."
+    },
+    "waveformRequest": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["schema_version", "project_id", "source_id"],
+      "properties": {
+        "schema_version": {
+          "const": "1.0"
+        },
+        "project_id": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]{1,127}$"
+        },
+        "source_id": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]{1,127}$"
+        }
+      }
+    },
+    "waveformView": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["schema_version", "project_id", "source_id", "peaks_per_second", "count", "peaks"],
+      "properties": {
+        "schema_version": {
+          "const": "1.0"
+        },
+        "project_id": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]{1,127}$"
+        },
+        "source_id": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]{1,127}$"
+        },
+        "peaks_per_second": {
+          "const": 100
+        },
+        "count": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 1440000
+        },
+        "peaks": {
+          "type": "string",
+          "maxLength": 3840000,
+          "pattern": "^(?:[A-Za-z0-9+/]{4})*(?:[A-Za-z0-9+/]{2}==|[A-Za-z0-9+/]{3}=)?$",
+          "description": "Base64 of count pairs of signed bytes (lowest and highest sample per 1/100 second, -128..127 of full scale); length is ceil(2*count/3)*4."
+        }
+      }
     },
     "soundsRequest": {
       "type": "object",

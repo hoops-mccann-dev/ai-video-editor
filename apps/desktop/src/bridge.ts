@@ -58,6 +58,10 @@ import type {
   AudioSettingsUpdate,
 } from "../../../packages/domain/src/audio-settings.ts";
 import type {
+  WaveformRequest,
+  WaveformView,
+} from "../../../packages/domain/src/waveform-view.ts";
+import type {
   SoundAddRequest,
   SoundRemoveRequest,
   SoundUpdateRequest,
@@ -292,6 +296,8 @@ export interface DesktopBridge {
   ): Promise<Reply<AudioSettings>>;
   setAudioSettings(request: AudioSettingsUpdate): Promise<Reply<AudioSettings>>;
   getSounds(request: SoundsRequest): Promise<Reply<SoundsView>>;
+  /** Cached peak summary of a recording's audio for the timeline lane. */
+  getWaveform(request: WaveformRequest): Promise<Reply<WaveformView>>;
   /** Opens a file dialog; resolves with the unchanged view when cancelled. */
   addSound(request: SoundAddRequest): Promise<Reply<SoundsView>>;
   updateSound(request: SoundUpdateRequest): Promise<Reply<SoundsView>>;
@@ -537,6 +543,7 @@ export const channels = Object.freeze({
   audioGet: "audio:get",
   audioSet: "audio:set",
   soundsGet: "sounds:get",
+  waveformGet: "waveform:get",
   soundsAdd: "sounds:add",
   soundsUpdate: "sounds:update",
   soundsRemove: "sounds:remove",
