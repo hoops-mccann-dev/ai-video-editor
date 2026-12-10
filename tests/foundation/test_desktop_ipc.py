@@ -677,6 +677,16 @@ class DesktopIpcContractTests(unittest.TestCase):
                       dict(view, url='urushi://app/thumbnails/project-1/1/..'), dict(view, path='C:/x.jpg')]:
             self.invalid({'channel': 'publish:thumbnail-render', 'payload': request, 'response': {'ok': True, 'value': wrong}})
 
+    def test_publish_thumbnail_use_channel(self):
+        request = {'schema_version': '1.0', 'project_id': 'project-1', 'kind': 'video', 'subject_id': 'project-1',
+                   'concept_index': 2}
+        saved = {'kit': None, 'folder': 'C:/Videos/Urushi/Trailer/Thumbnails', 'message': 'Thumbnail saved.'}
+        self.valid({'channel': 'publish:thumbnail-use', 'payload': request, 'response': {'ok': True, 'value': saved}})
+        self.valid({'channel': 'publish:thumbnail-use', 'payload': request, 'response': {'ok': False, 'message': 'x'}})
+        for wrong in [dict(request, concept_index=3), dict(request, kind='short'), dict(request, path='C:/x.jpg'),
+                      {k: v for k, v in request.items() if k != 'concept_index'}]:
+            self.invalid({'channel': 'publish:thumbnail-use', 'payload': wrong, 'response': {'ok': True, 'value': saved}})
+
     def test_reddit_package_channels_never_post_and_carry_no_path(self):
         stored = json.loads((ROOT / 'docs/examples/reddit_communities.example.json').read_text(encoding='utf8'))
         Draft202012Validator(

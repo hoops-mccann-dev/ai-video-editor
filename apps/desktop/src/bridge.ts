@@ -506,6 +506,10 @@ export interface DesktopBridge {
   renderPublishThumbnail(
     request: PublishThumbnailRenderRequest,
   ): Promise<Reply<PublishThumbnailRenderView>>;
+  /** Makes a rendered concept the video's upload thumbnail (`thumbnail.jpg`). */
+  usePublishThumbnail(
+    request: PublishThumbnailRenderRequest,
+  ): Promise<Reply<PublishView>>;
   /** Direct upload to the person's own YouTube channel (needs their own Google client). */
   getYoutubeUpload(request: PublishRequest): Promise<Reply<YoutubeUploadView>>;
   startYoutubeUpload(
@@ -720,6 +724,7 @@ export const channels = Object.freeze({
   publishProposal: "publish:proposal",
   publishProposalAccept: "publish:proposal-accept",
   publishThumbnailRender: "publish:thumbnail-render",
+  publishThumbnailUse: "publish:thumbnail-use",
   publishYoutubeStatus: "publish:youtube-status",
   publishYoutubeUpload: "publish:youtube-upload",
   publishYoutubeCancel: "publish:youtube-cancel",

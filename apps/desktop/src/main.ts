@@ -3905,6 +3905,15 @@ async function start(): Promise<void> {
     assertPublishThumbnailRenderView(value);
     return value;
   });
+  // The person chose a rendered concept: it becomes the upload thumbnail.
+  register(channels.publishThumbnailUse, async (request) => {
+    assertPublishThumbnailRenderRequest(request);
+    if (activeProjectId !== request.project_id)
+      throw new UserFacingError("Open this project first.");
+    const view = await publisher.useConcept(request);
+    assertPublishView(view);
+    return view;
+  });
   // Direct upload to the person's own YouTube channel (docs/59). The window
   // can only name a video or clip; the text, file and sign-in stay in main.
   const youtubeDirectory = path.join(userData, "youtube");

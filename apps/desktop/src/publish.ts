@@ -571,6 +571,33 @@ export class Publisher {
   }
 
   /**
+   * Makes a rendered concept the video's upload thumbnail: its picture is
+   * copied (through the same checks as any saved thumbnail) to
+   * `thumbnail.jpg`. The concept must belong to the stored proposal and the
+   * edit must still be the one it was made for.
+   */
+  async useConcept(
+    request: PublishThumbnailRenderRequest,
+  ): Promise<PublishView> {
+    const { concept_index: index, ...base } = request;
+    const proposal = await this.readProposal(base.project_id);
+    if (!proposal?.thumbnails[index])
+      throw new Error("There is no such thumbnail concept. Ask Claude again.");
+    const context = await this.options.context(base);
+    if (context.durationUs !== proposal.duration_us)
+      throw new Error(
+        "The edit changed since this proposal. Ask Claude again.",
+      );
+    let jpeg: Buffer;
+    try {
+      jpeg = await readFile(await this.conceptFile(base, index));
+    } catch {
+      throw new Error("That thumbnail has not been drawn yet.");
+    }
+    return this.saveThumbnail(base, jpeg);
+  }
+
+  /**
    * The thumbnails saved for the project's video, for the project overview:
    * names, sizes and times only, never the folder.
    */

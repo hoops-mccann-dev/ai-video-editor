@@ -1,5 +1,12 @@
 import assert from "node:assert/strict";
-import { mkdir, mkdtemp, readdir, rm } from "node:fs/promises";
+import {
+  mkdir,
+  mkdtemp,
+  readdir,
+  readFile,
+  rm,
+  writeFile,
+} from "node:fs/promises";
 import { join, resolve } from "node:path";
 import test from "node:test";
 import { Publisher } from "../../apps/desktop/src/publish.ts";
@@ -560,4 +567,30 @@ test("typed IPC accepts only a video request and known fields", () => {
     { ...accept, path: "C:/x" },
   ])
     assert.throws(() => assertPublishProposalAcceptRequest(wrong));
+});
+
+test("a rendered concept becomes the upload thumbnail and nothing else does", async () => {
+  const { root, videos, publisher, resize } = await fixture();
+  try {
+    const use = (index: number) =>
+      publisher.useConcept({ ...video, concept_index: index });
+    await assert.rejects(use(0), /no such thumbnail concept/u);
+    await publisher.propose(projectId, good());
+    await assert.rejects(use(0), /not been drawn/u);
+    await assert.rejects(use(2), /no such thumbnail concept/u);
+    const jpeg = Buffer.from([0xff, 0xd8, 0xff, 0xe0, 1, 2, 3, 4]);
+    const concept = await publisher.conceptFile(video, 1);
+    await mkdir(join(concept, ".."), { recursive: true });
+    await writeFile(concept, jpeg);
+    const view = await use(1);
+    assert.match(view.message ?? "", /Thumbnail saved/u);
+    const saved = join(concept, "..", "thumbnail.jpg");
+    assert.deepEqual(await readFile(saved), jpeg);
+    assert.ok(saved.startsWith(videos));
+    // A changed edit makes the concept stale.
+    resize(100 * second);
+    await assert.rejects(use(1), /edit changed/u);
+  } finally {
+    await rm(root, { recursive: true, force: true });
+  }
 });

@@ -923,6 +923,10 @@ const bridge: DesktopBridge = {
       assertPublishThumbnailRenderView,
     );
   },
+  usePublishThumbnail: (request) => {
+    assertPublishThumbnailRenderRequest(request);
+    return invoke(channels.publishThumbnailUse, request, assertPublishView);
+  },
   getYoutubeUpload: (request) => {
     assertPublishRequest(request);
     return invoke(
