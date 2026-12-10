@@ -69,6 +69,13 @@ import {
   assertYoutubeUploadView,
 } from "../../../packages/domain/src/youtube-upload.ts";
 import {
+  assertRedditCommunityList,
+  assertRedditCopyRequest,
+  assertRedditOpenRequest,
+  assertRedditPackageRequest,
+  assertRedditPackagesView,
+} from "../../../packages/domain/src/reddit-communities.ts";
+import {
   assertShortcutStatus,
   isShortcutId,
 } from "../../../packages/domain/src/shortcuts.ts";
@@ -191,6 +198,28 @@ import {
   assertCodexThreadSendRequest,
   assertCodexThreadView,
 } from "../../../packages/domain/src/codex-thread-view.ts";
+
+function assertCopied(value: unknown): void {
+  const result = value as { copied?: unknown };
+  if (
+    !result ||
+    typeof result !== "object" ||
+    Object.keys(result).join() !== "copied" ||
+    result.copied !== true
+  )
+    throw new Error("Invalid copy result");
+}
+
+function assertOpened(value: unknown): void {
+  const result = value as { opened?: unknown };
+  if (
+    !result ||
+    typeof result !== "object" ||
+    Object.keys(result).join() !== "opened" ||
+    result.opened !== true
+  )
+    throw new Error("Invalid open result");
+}
 
 async function invoke<T>(
   channel: string,
@@ -895,6 +924,28 @@ const bridge: DesktopBridge = {
       request,
       assertYoutubeUploadView,
     );
+  },
+  getRedditCommunities: () =>
+    invoke(channels.redditCommunitiesGet, undefined, assertRedditCommunityList),
+  saveRedditCommunities: (value) => {
+    assertRedditCommunityList(value);
+    return invoke(
+      channels.redditCommunitiesSave,
+      value,
+      assertRedditCommunityList,
+    );
+  },
+  getRedditPackages: (request) => {
+    assertRedditPackageRequest(request);
+    return invoke(channels.redditPackages, request, assertRedditPackagesView);
+  },
+  copyRedditPackage: (request) => {
+    assertRedditCopyRequest(request);
+    return invoke(channels.redditCopy, request, assertCopied);
+  },
+  openRedditSubmit: (request) => {
+    assertRedditOpenRequest(request);
+    return invoke(channels.redditOpenSubmit, request, assertOpened);
   },
   getShortcutStatus: () =>
     invoke(channels.shortcutStatus, undefined, assertShortcutStatus),

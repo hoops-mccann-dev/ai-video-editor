@@ -625,6 +625,47 @@ class DesktopIpcContractTests(unittest.TestCase):
                       dict(view, url='urushi://app/thumbnails/project-1/1/..'), dict(view, path='C:/x.jpg')]:
             self.invalid({'channel': 'publish:thumbnail-render', 'payload': request, 'response': {'ok': True, 'value': wrong}})
 
+    def test_reddit_package_channels_never_post_and_carry_no_path(self):
+        stored = json.loads((ROOT / 'docs/examples/reddit_communities.example.json').read_text(encoding='utf8'))
+        Draft202012Validator(
+            json.loads((ROOT / 'docs/schemas/reddit_communities.schema.json').read_text(encoding='utf8'))
+        ).validate(stored)
+        self.valid({'channel': 'reddit:communities-get', 'response': {'ok': True, 'value': stored}})
+        self.valid({'channel': 'reddit:communities-save', 'payload': stored, 'response': {'ok': True, 'value': stored}})
+        self.valid({'channel': 'reddit:communities-save', 'payload': stored, 'response': {'ok': False, 'message': 'x'}})
+        community = stored['communities'][0]
+        for wrong in [dict(community, name='r/ab'), dict(community, name='r/a-b'), dict(community, title_template='no title'),
+                      dict(community, title_template='{title} {oops}'), dict(community, max_title_length=301),
+                      dict(community, post_type='text'), dict(community, extra=1)]:
+            self.invalid({'channel': 'reddit:communities-save', 'payload': dict(stored, communities=[wrong]),
+                          'response': {'ok': True, 'value': stored}})
+        self.invalid({'channel': 'reddit:communities-save', 'payload': dict(stored, communities=[community] * 13),
+                      'response': {'ok': True, 'value': stored}})
+        package = {'name': 'r/example', 'post_type': 'video', 'title': '[Video] Trailer', 'body': 'Text',
+                   'link': 'https://youtu.be/abcDEF123_-', 'flair': 'Showcase', 'checklist': ['Read the rules.'],
+                   'submit_url': 'https://www.reddit.com/r/example/submit'}
+        view = {'packages': [package, dict(package, link=None)], 'has_link': True, 'message': None}
+        request = {'project_id': 'project-1'}
+        self.valid({'channel': 'reddit:packages', 'payload': request, 'response': {'ok': True, 'value': view}})
+        for wrong in [dict(package, submit_url='https://evil.example/r/example/submit'),
+                      dict(package, link='https://evil.example/x'), dict(package, title='x' * 301),
+                      dict(package, extra=1)]:
+            self.invalid({'channel': 'reddit:packages', 'payload': request,
+                          'response': {'ok': True, 'value': dict(view, packages=[wrong])}})
+        self.invalid({'channel': 'reddit:packages', 'payload': dict(request, project_id='../x'),
+                      'response': {'ok': True, 'value': view}})
+        copy = {'project_id': 'project-1', 'name': 'r/example', 'part': 'title'}
+        self.valid({'channel': 'reddit:copy', 'payload': copy, 'response': {'ok': True, 'value': {'copied': True}}})
+        for wrong in [dict(copy, part='all'), dict(copy, name='example'), dict(copy, text='x'), dict(copy, name='r/a/b')]:
+            self.invalid({'channel': 'reddit:copy', 'payload': wrong, 'response': {'ok': True, 'value': {'copied': True}}})
+        # Opening takes only a community name: the page never sends a URL.
+        self.valid({'channel': 'reddit:open-submit', 'payload': {'name': 'r/example'},
+                    'response': {'ok': True, 'value': {'opened': True}}})
+        for wrong in [{'name': 'https://www.reddit.com/r/example/submit'}, {'name': 'r/example', 'url': 'https://x'},
+                      {'name': 'r/ex ample'}]:
+            self.invalid({'channel': 'reddit:open-submit', 'payload': wrong,
+                          'response': {'ok': True, 'value': {'opened': True}}})
+
     def test_youtube_upload_channels(self):
         request = {'schema_version': '1.0', 'project_id': 'project-1', 'kind': 'video', 'subject_id': 'project-1'}
         receipt = {'video_id': 'abcDEF123_-', 'url': 'https://youtu.be/abcDEF123_-', 'title': 'Trailer',

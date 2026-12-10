@@ -1,0 +1,45 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://ai-video-editor.local/schemas/reddit_communities.schema.json",
+  "title": "Reddit communities",
+  "description": "The communities the person posts in (E3, U-008, docs/59). Stored atomically as publish/reddit-communities.json in the main-owned userData directory; never in a project folder, a log or Git. The app never posts to Reddit: each community gets a ready post package (title from the format, flair, the person's own rules note as a checklist) that the person copies and posts by hand. title_template must contain {title} and may contain {game} (the project's name); no other placeholder is allowed. A title longer than max_title_length shortens only the video's own title. post_type video means title, body and the video link; link means title and the link alone.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["schema_version", "communities"],
+  "properties": {
+    "schema_version": { "const": "1.0" },
+    "communities": {
+      "type": "array",
+      "maxItems": 12,
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "name",
+          "title_template",
+          "flair",
+          "post_type",
+          "max_title_length",
+          "rules_note"
+        ],
+        "properties": {
+          "name": { "type": "string", "pattern": "^r/[A-Za-z0-9_]{3,21}$" },
+          "title_template": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 200,
+            "pattern": "^(?=.*\\{title\\})(?:[^{}]|\\{title\\}|\\{game\\})*$"
+          },
+          "flair": { "type": "string", "maxLength": 64 },
+          "post_type": { "enum": ["video", "link"] },
+          "max_title_length": {
+            "type": "integer",
+            "minimum": 20,
+            "maximum": 300
+          },
+          "rules_note": { "type": "string", "maxLength": 500 }
+        }
+      }
+    }
+  }
+}
