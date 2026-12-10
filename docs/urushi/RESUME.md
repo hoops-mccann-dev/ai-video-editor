@@ -9,6 +9,10 @@
 - **Next, guest (when free and nobody waits, never after 06:15):** Wine smoke; native recording (Test 5 seconds step), `stem-audio`; screenshot of the dialog against `record-check.png`; new native `markers.test.ts`; signed-in real-CLI init with the 41-tool inventory (`claude-connection --require-signed-in`); full `npm run check`.
 - **Not built yet:** render-queue list, relink folder-search control, lesson proposal card, Publish proposal view (each needs a preview); thumbnail concept view; D6 engine path for stacked shorts; D1 Settings section and D2 Plan screen (each needs a preview); native tests for D1, D2 and the preview mix.
 
+## Reporting (2026-12-10 afternoon)
+
+Report finished deliverables with their record, real blockers or questions for the maintainer to the new main coordinator `local_c48afbf0-2921-49eb-b4ce-91617601ad1f` (replaces `local_a1bd9d4b`). Machine matters (memory, disk, slots, holds) go to the machine-watch session `local_4cb4f8ad-1adb-4d94-bc8d-712f488e5b16`. No guest run before `C:\zlog\zb_applied.marker` exists. Next three (U-013): C2 real-footage guest run; screens for the AI path from previews (Opus reviewers, D-318); one-step finish-and-publish backend waiting for his single approval.
+
 ## Owner direction (2026-12-10, U-012 and U-013)
 
 - Checkpoint B is on hold until he says he is ready; do not raise it or prepare builds for it. The 0.0.7 installer and `checkpoint-b-steps.md` stay ready in `local-data/urushi-coordinator/`.
