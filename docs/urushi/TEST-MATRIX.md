@@ -29,6 +29,7 @@ What proves each capability, where it runs, and the latest result. Native tests 
 | Relink folder search (C4), render queue (C5) | `relink`, `render-queue` (real tiny FFmpeg encodes, ffprobe), `youtube-presets`, `test_desktop_ipc` | host | 2026-12-10: relink 5/5, render-queue 7/7, IPC OK. No UI or native test yet. |
 | Recording for a plan shot, marker suggestions, Codex thread text | `plan-recording`, `desktop-codex` | host (synthetic capture) | 2026-12-10: 6/6 and 29/29. |
 | Lesson proposals (D1), Claude publishing package (D4) | `lesson-proposals`, `publish-proposal`, `claude-bridge`, `test_desktop_ipc` | host | 2026-12-10: 9/9, 12/12, inventory tests at 41; IPC OK. Real-CLI init with 41 tools and a real publish run not yet. |
+| Thumbnail concepts (D4), stacked shorts (D6) | `thumbnail-render`, `short-camera` (synthetic sources, real FFmpeg) | host | 2026-12-10: 6/6 and 6/6. No real footage, packaged app or native run. |
 | Plan step backend, template and assistant tools (D2, D3) | `project-plan`, `plan-template`, `plan-tools` media tests; `test_desktop_ipc`, `test_workflow_contracts` (schema and example) | host | 2026-12-10: plan, template and plan-tools tests 87/87 with the tool suites; 80 foundation tests OK. Real-CLI init with 40 Claude tools, UI and native test not yet. |
 
 ## Owner checkpoints
