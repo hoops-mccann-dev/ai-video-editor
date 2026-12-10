@@ -173,7 +173,7 @@ export function assertShortClipRequest(
 function assertExportOptions(request: Record<string, unknown>): void {
   if (
     !["vertical", "square", "landscape"].includes(request.format as string) ||
-    !["fit", "fill"].includes(request.framing as string) ||
+    !["fit", "fill", "stack"].includes(request.framing as string) ||
     typeof request.position !== "number" ||
     !Number.isFinite(request.position) ||
     request.position < 0 ||

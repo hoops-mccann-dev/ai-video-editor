@@ -802,6 +802,12 @@ export interface ExportComposition {
   };
   /** Filters applied after the graphics (e.g. reframing a short). */
   after?: string;
+  /**
+   * A finished picture with exactly one frame per output frame, drawn at
+   * (x, y) over the frames after `after` and before the captions (the camera
+   * half of a stacked short).
+   */
+  panel?: { path: string; x: number; y: number };
   ass?: string;
   width: number;
   height: number;
@@ -1500,6 +1506,15 @@ export async function exportDraft(
         chains.push(`[${label}]${composition.after}[after]`);
         label = "after";
       }
+      const panel = composition.panel;
+      if (panel) {
+        const input = (graphics?.segments.length ?? 0) + 1;
+        chains.push(
+          `[${input}:v]setpts=PTS-STARTPTS[panel]`,
+          `[${label}][panel]overlay=${panel.x}:${panel.y}:format=auto:eof_action=pass[paneled]`,
+        );
+        label = "paneled";
+      }
       chains.push(
         `[${label}]${composition.ass !== undefined ? "ass=overlay.ass," : ""}${
           target.pixelFormat.startsWith("yuv") &&
@@ -1531,6 +1546,7 @@ export async function exportDraft(
               "-i",
               segment.path,
             ]) ?? []),
+            ...(composition.panel ? ["-i", composition.panel.path] : []),
             "-filter_complex_threads",
             String(compositorThreads(graphics?.segments.length ?? 0)),
             // A relative name avoids filter-argument escaping of full paths.
