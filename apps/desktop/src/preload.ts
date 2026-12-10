@@ -123,6 +123,12 @@ import {
   assertExportView,
 } from "../../../packages/domain/src/export-view.ts";
 import {
+  assertRenderQueueEnqueueRequest,
+  assertRenderQueueJobRequest,
+  assertRenderQueueRequest,
+  assertRenderQueueView,
+} from "../../../packages/domain/src/render-queue-view.ts";
+import {
   assertProjectDraftView,
   assertProjectDraftIntegrityView,
   assertProjectFrameRequest,
@@ -758,6 +764,40 @@ const bridge: DesktopBridge = {
     ipcRenderer.on(channels.projectStageChanged, receive);
     return () =>
       ipcRenderer.removeListener(channels.projectStageChanged, receive);
+  },
+  getRenderQueue: (request) => {
+    assertRenderQueueRequest(request);
+    return invoke(channels.renderQueueGet, request, assertRenderQueueView);
+  },
+  enqueueRenders: (request) => {
+    assertRenderQueueEnqueueRequest(request);
+    return invoke(channels.renderQueueEnqueue, request, assertRenderQueueView);
+  },
+  cancelRender: (request) => {
+    assertRenderQueueJobRequest(request);
+    return invoke(channels.renderQueueCancel, request, assertRenderQueueView);
+  },
+  cancelAllRenders: (request) => {
+    assertRenderQueueRequest(request);
+    return invoke(
+      channels.renderQueueCancelAll,
+      request,
+      assertRenderQueueView,
+    );
+  },
+  clearFinishedRenders: (request) => {
+    assertRenderQueueRequest(request);
+    return invoke(channels.renderQueueClear, request, assertRenderQueueView);
+  },
+  onRenderQueueChanged: (listener) => {
+    if (typeof listener !== "function")
+      throw new Error("Invalid render queue listener");
+    const receive = (_event: Electron.IpcRendererEvent, value: unknown) => {
+      listener(reply(value, assertRenderQueueView));
+    };
+    ipcRenderer.on(channels.renderQueueChanged, receive);
+    return () =>
+      ipcRenderer.removeListener(channels.renderQueueChanged, receive);
   },
   getPublish: (request) => {
     assertPublishRequest(request);
