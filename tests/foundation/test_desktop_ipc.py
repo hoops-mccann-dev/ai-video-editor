@@ -666,6 +666,36 @@ class DesktopIpcContractTests(unittest.TestCase):
             self.invalid({'channel': 'reddit:open-submit', 'payload': wrong,
                           'response': {'ok': True, 'value': {'opened': True}}})
 
+    def test_obs_bridge_channels(self):
+        view = {'state': 'recording', 'connected': True, 'port': 4455, 'password_saved': True,
+                'obs_version': '32.2.1', 'markers': 2, 'chapter_markers': 'urushi_only',
+                'imported': None, 'message': None}
+        imported = {'media_id': '3b241101-e2bb-4255-8caf-4136c566a962', 'name': 'obs.mkv',
+                    'duration_us': 5000000, 'markers': 2}
+        for channel in ['obs:status', 'obs:disconnect', 'obs:start', 'obs:stop', 'obs:pause', 'obs:resume']:
+            for value in [view, dict(view, state='off', connected=False, obs_version=None),
+                          dict(view, state='ready', imported=imported, message='Done.')]:
+                self.valid({'channel': channel, 'response': {'ok': True, 'value': value}})
+            self.valid({'channel': channel, 'response': {'ok': False, 'message': 'x'}})
+            for wrong in [dict(view, state='idle'), dict(view, password='secret'), dict(view, port=80),
+                          dict(view, markers=201), dict(view, chapter_markers='yes'),
+                          dict(view, imported=dict(imported, path='C:/x.mkv')),
+                          dict(view, imported=dict(imported, media_id='x')), dict(view, message='m' * 301)]:
+                self.invalid({'channel': channel, 'response': {'ok': True, 'value': wrong}})
+        for good in [{'schema_version': '1.0'}, {'schema_version': '1.0', 'port': 4456},
+                     {'schema_version': '1.0', 'password': None, 'remember': True},
+                     {'schema_version': '1.0', 'port': 4455, 'password': 'p' * 256, 'remember': False}]:
+            self.valid({'channel': 'obs:connect', 'payload': good, 'response': {'ok': True, 'value': view}})
+        for wrong in [{}, {'schema_version': '1.0', 'host': '192.168.1.5'}, {'schema_version': '1.0', 'port': 80},
+                      {'schema_version': '1.0', 'port': 70000}, {'schema_version': '1.0', 'port': '4455'},
+                      {'schema_version': '1.0', 'password': ''}, {'schema_version': '1.0', 'password': 'p' * 257},
+                      {'schema_version': '1.0', 'password': 'a\x00b'}, {'schema_version': '1.0', 'remember': 'yes'}]:
+            self.invalid({'channel': 'obs:connect', 'payload': wrong, 'response': {'ok': True, 'value': view}})
+        for good in [{'schema_version': '1.0'}, {'schema_version': '1.0', 'note': 'Mistake'}]:
+            self.valid({'channel': 'obs:mark', 'payload': good, 'response': {'ok': True, 'value': view}})
+        for wrong in [{}, {'schema_version': '1.0', 'note': 'x' * 201}, {'schema_version': '1.0', 'time_us': 1}]:
+            self.invalid({'channel': 'obs:mark', 'payload': wrong, 'response': {'ok': True, 'value': view}})
+
     def test_youtube_upload_channels(self):
         request = {'schema_version': '1.0', 'project_id': 'project-1', 'kind': 'video', 'subject_id': 'project-1'}
         receipt = {'video_id': 'abcDEF123_-', 'url': 'https://youtu.be/abcDEF123_-', 'title': 'Trailer',

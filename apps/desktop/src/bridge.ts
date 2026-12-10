@@ -106,6 +106,10 @@ import type {
   RecordingView,
 } from "../../../packages/domain/src/recording-view.ts";
 import type { RecordingMarkRequest } from "../../../packages/domain/src/recording-markers.ts";
+import type {
+  ObsConnectRequest,
+  ObsView,
+} from "../../../packages/domain/src/obs-bridge.ts";
 import type { RecordingTestView } from "../../../packages/domain/src/recording-test.ts";
 import type {
   ExportProjectRequest,
@@ -353,6 +357,20 @@ export interface DesktopBridge {
    */
   markRecording(request: RecordingMarkRequest): Promise<Reply<RecordingView>>;
   /**
+   * The optional OBS bridge (B6, docs/urushi/B6-OBS-BRIDGE.md): the person's
+   * own OBS on this computer through obs-websocket v5. Off until connected;
+   * the host is always 127.0.0.1 and the password never comes back in a view.
+   */
+  getObs(): Promise<Reply<ObsView>>;
+  connectObs(request: ObsConnectRequest): Promise<Reply<ObsView>>;
+  disconnectObs(): Promise<Reply<ObsView>>;
+  startObs(): Promise<Reply<ObsView>>;
+  /** Stops OBS's recording and returns once the finished file is imported. */
+  stopObs(): Promise<Reply<ObsView>>;
+  pauseObs(): Promise<Reply<ObsView>>;
+  resumeObs(): Promise<Reply<ObsView>>;
+  markObs(request: RecordingMarkRequest): Promise<Reply<ObsView>>;
+  /**
    * Records a five-second test take with exactly these settings, measures it
    * and returns the one-line result; `take_id` names the copy the page plays
    * from `recording-test/<take_id>/preview`. The test is refused like a real
@@ -585,6 +603,14 @@ export const channels = Object.freeze({
   recordingRecover: "recording:recover",
   recordingDiscardInterrupted: "recording:discard-interrupted",
   recordingMark: "recording:mark",
+  obsStatus: "obs:status",
+  obsConnect: "obs:connect",
+  obsDisconnect: "obs:disconnect",
+  obsStart: "obs:start",
+  obsStop: "obs:stop",
+  obsPause: "obs:pause",
+  obsResume: "obs:resume",
+  obsMark: "obs:mark",
   recordingTest: "recording:test",
   recordingTestClear: "recording:test-clear",
   recordingPause: "recording:pause",
