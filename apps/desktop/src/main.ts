@@ -67,6 +67,7 @@ import { PreferencesStore } from "./preferences.ts";
 import { CreatorProfileStore } from "./creator-profile.ts";
 import { ProjectPlanStore } from "./project-plan.ts";
 import { DesktopPlanAssistant } from "./plan-assistant.ts";
+import { planShotsFor } from "./plan-recording.ts";
 import { DesktopTranscriptionManager } from "./transcription.ts";
 import { ProjectStore } from "../../../packages/project-store/src/store.ts";
 import {
@@ -132,6 +133,7 @@ import {
   assertPlanGetRequest,
   assertPlanUpdateRequest,
   renderProjectPlan,
+  suggestMarkerLinks,
 } from "../../../packages/domain/src/project-plan.ts";
 import {
   assertTranscriptionJobRequest,
@@ -924,6 +926,32 @@ async function start(): Promise<void> {
     assertPlanUpdateRequest(request);
     return planWork(() => projectPlans.update(request));
   });
+  // Read-only: markers whose note names a shot, offered as links (U-011).
+  register(channels.planSuggestLinks, async (request) => {
+    assertPlanGetRequest(request);
+    return planWork(async () => {
+      const plan = await projectPlans.get(request);
+      if (plan.shots.length === 0) return { suggestions: [] };
+      const { project } = await drafts.snapshotWithProject(request.project_id);
+      const sources =
+        project.schema_version === "1.1" ? project.sources : [project.source];
+      const markers = await recordingExtras.markersFor(
+        sources.map((source) => source.source_id),
+      );
+      return {
+        suggestions: suggestMarkerLinks(
+          plan,
+          sources.map((source) => ({
+            source_id: source.source_id,
+            duration_us: source.duration_us,
+            markers: markers
+              .filter((marker) => marker.sourceId === source.source_id)
+              .map((marker) => ({ time_us: marker.timeUs, note: marker.note })),
+          })),
+        ),
+      };
+    });
+  });
   // The project's music and sound effects: copied in, hashed, never changed.
   const soundAssets = new SoundAssetStore(projectRoot, (file, signal) =>
     probeSoundFile(file, {
@@ -1451,6 +1479,8 @@ async function start(): Promise<void> {
     onCamera: (screenMediaId, cameraMediaId) =>
       cameraLinks.rememberPending(screenMediaId, cameraMediaId),
     onCapture: (mediaId, capture) => recordingExtras.keep(mediaId, capture),
+    // "Recording for" a shot of the active project's plan (D2).
+    planShots: planShotsFor(projectPlans, () => activeProjectId ?? null),
     displays: () =>
       screen.getAllDisplays().map((display, index) => {
         // Capture uses physical pixels; Windows maps per-monitor DPI itself.
@@ -2063,11 +2093,32 @@ async function start(): Promise<void> {
     invokeCodexTool,
   );
   const mcpRuntime = mcpBroker.runtime(process.execPath, await editingScript);
+  // The creator profile and the plan as text. Codex fixes its instructions
+  // when a conversation opens, so only a newly opened thread gets them.
+  const planTextFor = (projectId: string) =>
+    planAssistant.view(projectId).then(({ plan, takes }) =>
+      renderProjectPlan(
+        plan,
+        takes.map((take) => ({
+          id: take.source_id,
+          name: take.name,
+          duration_us: take.duration_us,
+        })),
+      ),
+    );
   codex = new DesktopCodex(
     process.resourcesPath,
     userData,
     (url) => shell.openExternal(url),
-    { mcpRuntime, dynamicToolInvoker: invokeCodexTool },
+    {
+      mcpRuntime,
+      dynamicToolInvoker: invokeCodexTool,
+      creatorProfileText: async () => {
+        const profile = await creatorProfiles.readIfAny();
+        return profile ? renderCreatorProfile(profile) : null;
+      },
+      planText: planTextFor,
+    },
   );
   // Claude reaches the same guarded tool service through its own broker, so
   // every Claude transaction is attributed to the Claude origin.
@@ -2797,17 +2848,7 @@ async function start(): Promise<void> {
       return profile ? renderCreatorProfile(profile) : null;
     },
     // The project's plan as text, read-only for the API providers.
-    (projectId) =>
-      planAssistant.view(projectId).then(({ plan, takes }) =>
-        renderProjectPlan(
-          plan,
-          takes.map((take) => ({
-            id: take.source_id,
-            name: take.name,
-            duration_us: take.duration_us,
-          })),
-        ),
-      ),
+    planTextFor,
   );
   apiStory.current = { providers: apiProviders, threads: apiThreads };
   register(channels.apiProvidersGet, async (request) => {

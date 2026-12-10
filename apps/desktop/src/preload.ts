@@ -40,6 +40,7 @@ import {
 } from "../../../packages/domain/src/creator-profile.ts";
 import {
   assertPlanGetRequest,
+  assertPlanLinkSuggestions,
   assertPlanUpdateRequest,
   assertProjectPlan,
 } from "../../../packages/domain/src/project-plan.ts";
@@ -856,6 +857,14 @@ const bridge: DesktopBridge = {
   updatePlan: (request) => {
     assertPlanUpdateRequest(request);
     return invoke(channels.planUpdate, request, assertProjectPlan);
+  },
+  suggestPlanLinks: (request) => {
+    assertPlanGetRequest(request);
+    return invoke(
+      channels.planSuggestLinks,
+      request,
+      assertPlanLinkSuggestions,
+    );
   },
   listMedia: () => invoke(channels.list, undefined, assertMediaList),
   importVideo: () =>

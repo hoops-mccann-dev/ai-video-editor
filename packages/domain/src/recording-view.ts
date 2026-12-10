@@ -127,6 +127,12 @@ export interface RecordingStartRequest {
    * warns when the drive holds less. One hour when omitted; Start ignores it.
    */
   planned_minutes?: PlannedMinutes;
+  /**
+   * Record for this shot of the active project's plan (D2). Main checks it
+   * against the plan at Start and links the finished take to the shot at
+   * Stop (or when an interrupted take is recovered). Omitted means none.
+   */
+  plan_shot_id?: string;
 }
 
 /** Ask main to let the user drag out an area of a display. */
@@ -208,6 +214,10 @@ export const recordingIssues = Object.freeze({
   finish: "The recording could not be saved. Try recording again.",
   extras:
     "The recording was saved, but its markers or separate sound files could not be kept.",
+  planShot:
+    "That shot is not in the plan. Choose another shot, or record without one.",
+  planLink:
+    "The recording was saved, but it could not be linked to its shot in the plan. Link it from the plan.",
   empty: "Nothing was recorded.",
   region: "Choose a larger area to record.",
   recover:
@@ -297,6 +307,7 @@ const optionalStartKeys = [
   "capture_method",
   "window_id",
   "planned_minutes",
+  "plan_shot_id",
 ] as const;
 
 export function assertRecordingStartRequest(
@@ -349,6 +360,12 @@ export function assertRecordingStartRequest(
   if (
     present.includes("planned_minutes") &&
     !isPlannedMinutes(request.planned_minutes)
+  )
+    invalid();
+  if (
+    present.includes("plan_shot_id") &&
+    (typeof request.plan_shot_id !== "string" ||
+      !/^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$/u.test(request.plan_shot_id))
   )
     invalid();
   if (present.includes("window_id") && request.window_id !== null)

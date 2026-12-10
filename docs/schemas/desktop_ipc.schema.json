@@ -1331,6 +1331,39 @@
       "required": ["channel", "response", "payload"],
       "properties": {
         "channel": {
+          "const": "plan:suggest-links"
+        },
+        "response": {
+          "oneOf": [
+            {
+              "$ref": "#/$defs/error"
+            },
+            {
+              "type": "object",
+              "additionalProperties": false,
+              "required": ["ok", "value"],
+              "properties": {
+                "ok": {
+                  "const": true
+                },
+                "value": {
+                  "$ref": "#/$defs/planLinkSuggestions"
+                }
+              }
+            }
+          ]
+        },
+        "payload": {
+          "$ref": "project_plan.schema.json#/$defs/getRequest"
+        }
+      }
+    },
+    {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["channel", "response", "payload"],
+      "properties": {
+        "channel": {
           "const": "plan:update"
         },
         "response": {
@@ -4755,6 +4788,11 @@
           "description": "Windows: how the screen is read. auto (the default) uses Desktop Duplication (ddagrab) where the display is certainly one of its outputs and GDI (gdigrab) otherwise; gdigrab forces GDI.",
           "enum": ["auto", "ddagrab", "gdigrab"]
         },
+        "plan_shot_id": {
+          "description": "Record for this shot of the active project's plan (D2). Main checks it against the plan at Start and links the finished take to the shot, kept, as a whole take. Omitted means none.",
+          "type": "string",
+          "pattern": "^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$"
+        },
         "window_id": {
           "description": "Record this window (an id from the devices) instead of the display; the display id is still sent but only the window is recorded. Not together with a region. Null means no window.",
           "anyOf": [
@@ -5717,6 +5755,40 @@
     },
     "creatorProfile": {
       "$ref": "creator_profile.schema.json"
+    },
+    "planLinkSuggestions": {
+      "description": "Links the project's marker notes suggest: a marker whose note equals a shot id or title offers that shot the take's range from the marker to the next marker or the take's end. Read-only; nothing is linked until the person accepts.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["suggestions"],
+      "properties": {
+        "suggestions": {
+          "type": "array",
+          "maxItems": 1600,
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["shot_id", "source_id", "start_us", "end_us"],
+            "properties": {
+              "shot_id": {
+                "type": "string",
+                "pattern": "^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$"
+              },
+              "source_id": {
+                "$ref": "project_plan.schema.json#/$defs/uuid"
+              },
+              "start_us": {
+                "type": "integer",
+                "minimum": 0
+              },
+              "end_us": {
+                "type": "integer",
+                "minimum": 1
+              }
+            }
+          }
+        }
+      }
     },
     "projectPlan": {
       "$ref": "project_plan.schema.json"
@@ -9280,7 +9352,12 @@
           "uniqueItems": true,
           "maxItems": 4,
           "items": {
-            "enum": ["record.start", "record.pause", "record.stop", "record.mark"]
+            "enum": [
+              "record.start",
+              "record.pause",
+              "record.stop",
+              "record.mark"
+            ]
           }
         }
       }

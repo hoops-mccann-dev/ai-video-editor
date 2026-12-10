@@ -109,6 +109,9 @@ import {
 
 export class RecordingError extends Error {}
 
+/** The shot a take is for, kept in the take's folder until it is finished. */
+const planShotName = "plan-shot.json";
+
 interface InputListing {
   microphones: AudioInput[];
   cameras: VideoInput[];
@@ -158,6 +161,17 @@ export interface RecorderOptions {
    * reported to the person, never lost silently.
    */
   onCapture?(mediaId: string, capture: CaptureExtras): Promise<void>;
+  /**
+   * The plan (D2), for "Recording for a shot". `resolve` checks a shot id
+   * against the active project's plan at Start and returns that project's id
+   * (it throws when there is no such shot). `link` records the finished take
+   * as a whole-take, kept link of the shot; its failure is reported to the
+   * person and never loses or fails the recording.
+   */
+  planShots?: {
+    resolve(shotId: string): Promise<string>;
+    link(projectId: string, shotId: string, mediaId: string): Promise<void>;
+  };
   /** Runs captures under the capture supervisor (see the session). */
   supervisor?: {
     executable: string;
@@ -283,6 +297,8 @@ export class DesktopRecorder {
   private desktopAudio: AudioInput | null = null;
   private session: CaptureSession | null = null;
   private directory: string | null = null;
+  /** The shot this take is for, when the person chose one. */
+  private planShot: { projectId: string; shotId: string } | null = null;
   private view: RecordingView = idle;
   private wantRecording = false;
   /** The camera picture in the recording dialog, while it is open. */
@@ -1238,9 +1254,49 @@ export class DesktopRecorder {
     await Promise.all([this.stopPreview(), this.stopMeter(), this.clearTest()]);
     const prepared = await this.prepare(request);
     await this.discard();
+    let planShot: { projectId: string; shotId: string } | null = null;
+    if (request.plan_shot_id !== undefined) {
+      const shotId = request.plan_shot_id;
+      try {
+        planShot = {
+          projectId: await this.options.planShots!.resolve(shotId),
+          shotId,
+        };
+      } catch {
+        this.view = {
+          ...idle,
+          status: "failed",
+          message: recordingIssues.planShot,
+        };
+        throw new RecordingError(recordingIssues.planShot);
+      }
+    }
     const directory = join(prepared.root, randomUUID());
     await mkdir(directory, { recursive: true, mode: 0o700 });
     this.directory = directory;
+    // The shot is kept beside the take so a recovered take can still be linked.
+    if (planShot) {
+      try {
+        await writeFile(
+          join(directory, planShotName),
+          JSON.stringify({
+            schema_version: "1.0",
+            project_id: planShot.projectId,
+            shot_id: planShot.shotId,
+          }),
+          { mode: 0o600 },
+        );
+      } catch {
+        await this.discard();
+        this.view = {
+          ...idle,
+          status: "failed",
+          message: recordingIssues.start,
+        };
+        throw new RecordingError(recordingIssues.start);
+      }
+    }
+    this.planShot = planShot;
     const session = this.captureSession(directory, prepared, request);
     this.session = session;
     this.view = { ...idle, status: "starting" };
@@ -1599,6 +1655,7 @@ export class DesktopRecorder {
       extrasKept = await this.keepExtras(media.id, finished);
     } catch (error) {
       // The take folder is kept only while the session can still use it.
+      this.planShot = null;
       await this.discard();
       this.view = {
         ...idle,
@@ -1610,6 +1667,11 @@ export class DesktopRecorder {
       };
       return this.get();
     }
+    // The take is the person's: a plan that cannot take the link is reported,
+    // never allowed to fail or lose the recording.
+    const planShot = this.planShot;
+    this.planShot = null;
+    const planLinked = await this.linkPlanShot(planShot, media.id);
     // The library holds its own verified copy. The working media is removed;
     // session.json stays as the take's sync and dropped-frame evidence.
     const directory = this.directory!;
@@ -1623,10 +1685,51 @@ export class DesktopRecorder {
       elapsedUs: media.durationUs,
       missedFrames: last.missedFrames,
       media,
-      message: extrasKept ? null : recordingIssues.extras,
+      message: extrasKept
+        ? planLinked
+          ? null
+          : recordingIssues.planLink
+        : recordingIssues.extras,
       markers: last.markers ?? 0,
     };
     return this.get();
+  }
+
+  /** Links a finished take to its shot; false when that could not be done. */
+  private async linkPlanShot(
+    planShot: { projectId: string; shotId: string } | null,
+    mediaId: string,
+  ): Promise<boolean> {
+    if (!planShot) return true;
+    try {
+      await this.options.planShots!.link(
+        planShot.projectId,
+        planShot.shotId,
+        mediaId,
+      );
+      return true;
+    } catch {
+      return false;
+    }
+  }
+
+  /** The shot an interrupted take was for, from the record kept beside it. */
+  private async readPlanShot(
+    directory: string,
+  ): Promise<{ projectId: string; shotId: string } | null> {
+    try {
+      const value = JSON.parse(
+        await readFile(join(directory, planShotName), "utf8"),
+      ) as Record<string, unknown>;
+      return value.schema_version === "1.0" &&
+        typeof value.project_id === "string" &&
+        typeof value.shot_id === "string" &&
+        /^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$/u.test(value.shot_id)
+        ? { projectId: value.project_id, shotId: value.shot_id }
+        : null;
+    } catch {
+      return null;
+    }
   }
 
   /**
@@ -1729,6 +1832,7 @@ export class DesktopRecorder {
     );
     if (!take) throw new RecordingError(recordingIssues.recover);
     const directory = take.directory;
+    const planShot = await this.readPlanShot(directory);
     let media: MediaSummary;
     let extrasKept = true;
     let markerCount = 0;
@@ -1754,6 +1858,7 @@ export class DesktopRecorder {
       // The segments stay so the user can try again or discard them.
       throw new RecordingError(recordingIssues.recover);
     }
+    const planLinked = await this.linkPlanShot(planShot, media.id);
     for (const name of await readdir(directory).catch(() => []))
       if (name !== "session.json")
         await rm(join(directory, name), { force: true }).catch(() => undefined);
@@ -1762,7 +1867,11 @@ export class DesktopRecorder {
       elapsedUs: media.durationUs,
       missedFrames: 0,
       media,
-      message: extrasKept ? null : recordingIssues.extras,
+      message: extrasKept
+        ? planLinked
+          ? null
+          : recordingIssues.planLink
+        : recordingIssues.extras,
       markers: markerCount,
     };
     return this.get();
@@ -1793,6 +1902,7 @@ export class DesktopRecorder {
 
   private async discard(): Promise<void> {
     this.session = null;
+    this.planShot = null;
     this.wantRecording = false;
     const directory = this.directory;
     this.directory = null;

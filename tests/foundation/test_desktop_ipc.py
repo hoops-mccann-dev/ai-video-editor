@@ -197,6 +197,9 @@ class DesktopIpcContractTests(unittest.TestCase):
         self.valid({'channel': 'recording:start', 'payload': dict(start, camera_id=None), 'response': {'ok': True, 'value': recording}})
         self.valid({'channel': 'recording:start', 'payload': dict(start, desktop_audio=True), 'response': {'ok': True, 'value': recording}})
         self.invalid({'channel': 'recording:start', 'payload': dict(start, desktop_audio='yes'), 'response': {'ok': True, 'value': recording}})
+        self.valid({'channel': 'recording:start', 'payload': dict(start, plan_shot_id='s01'), 'response': {'ok': True, 'value': recording}})
+        self.invalid({'channel': 'recording:start', 'payload': dict(start, plan_shot_id='../s01'), 'response': {'ok': True, 'value': recording}})
+        self.invalid({'channel': 'recording:start', 'payload': dict(start, plan_shot_id=''), 'response': {'ok': True, 'value': recording}})
         self.invalid({'channel': 'recording:start', 'payload': dict(start, camera_id='video=Cam 0'), 'response': {'ok': True, 'value': recording}})
         region = {'x': 0, 'y': 0, 'width': 640, 'height': 360}
         for good in [dict(start, quality='high_quality', codec='hevc', frame_rate=60, capture_method='ddagrab'),
@@ -434,6 +437,11 @@ class DesktopIpcContractTests(unittest.TestCase):
         self.invalid({'channel': 'plan:get', 'response': {'ok': True, 'value': plan}})
         self.invalid({'channel': 'plan:get', 'payload': dict(get, path='C:\\x'), 'response': {'ok': True, 'value': plan}})
         self.invalid({'channel': 'plan:get', 'payload': dict(get, project_id='not-an-id'), 'response': {'ok': True, 'value': plan}})
+        suggestion = {'shot_id': 's01', 'source_id': source_id, 'start_us': 1000000, 'end_us': 5000000}
+        self.valid({'channel': 'plan:suggest-links', 'payload': get, 'response': {'ok': True, 'value': {'suggestions': [suggestion]}}})
+        self.valid({'channel': 'plan:suggest-links', 'payload': get, 'response': {'ok': True, 'value': {'suggestions': []}}})
+        self.invalid({'channel': 'plan:suggest-links', 'payload': get, 'response': {'ok': True, 'value': {'suggestions': [dict(suggestion, path='C:\\x')]}}})
+        self.invalid({'channel': 'plan:suggest-links', 'payload': get, 'response': {'ok': True, 'value': {'suggestions': [dict(suggestion, start_us=None)]}}})
         link = {'shot_id': 's01', 'source_id': source_id, 'start_us': None, 'end_us': None}
         shot = {k: plan['shots'][0][k] for k in ['title', 'purpose', 'on_screen', 'say', 'est_seconds', 'priority', 'pickup', 'pickup_of']}
         changes = [

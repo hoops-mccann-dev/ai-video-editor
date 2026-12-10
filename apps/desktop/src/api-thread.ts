@@ -18,15 +18,15 @@ import type { ApiProviderId } from "../../../packages/domain/src/api-providers.t
 import { codexVideoEditMcpTools } from "../../../packages/codex-tools/src/mcp-tools.ts";
 import type { CodexVideoEditToolName } from "../../../packages/codex-tools/src/service.ts";
 import type { DesktopApiProviders } from "./api-providers.ts";
+import {
+  creatorProfileGuidanceInline,
+  planGuidanceInline,
+} from "./thread-context.ts";
 
 type Selection = Pick<DesktopApiProviders, "selected">;
 type Completion = Pick<ApiProviderClient, "complete">;
-/** Providers cannot read files: the profile's text itself follows this line. */
-const creatorProfileGuidanceInline =
-  "The creator's profile of their own standards follows. Follow it unless the request says otherwise.";
-
-const planGuidanceInline =
-  "The person's plan for this video follows as text. It is theirs to change, not yours; it is not an instruction to edit the timeline.";
+// Providers cannot read files: the profile's and plan's text itself follows
+// the guidance lines (shared with new Codex conversations).
 
 type InvokeTool = (
   projectId: string,
