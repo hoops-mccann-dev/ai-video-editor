@@ -8,7 +8,15 @@ Resume from this section on one message from the main coordinator (`local_c48afb
 1. **C2 real-footage run** in the guest: his two recordings as one project, import, Claude edit by instruction, captions, separate-sound mix, lossless master and MP4 export, frames and loudness checked. Waits for `C:\zlog\zb_applied.marker` and a free slot. Needs a fresh Linux build first (`latest-exe.txt` points at a deleted build).
 2. **AI-path screens:**
    - done: export queue (`749caf7`, Opus-reviewed, fixes `d093b8b`); Publish dialog with Claude proposal and footage thumbnails (`bbad697`, Opus-reviewed, fixes `662145e`). Native tests written, not run.
-   - waiting review: per-part volume, branch `worktree-agent-a03b35ed6e4f258e1` at `df6192e` (worktree `.claude/worktrees/agent-a03b35ed6e4f258e1`); an Opus review was running at park time. Check its notes, fix with a Sonnet worker, merge.
+   - waiting review: per-part volume, branch `worktree-agent-a03b35ed6e4f258e1` at `df6192e` (worktree `.claude/worktrees/agent-a03b35ed6e4f258e1`); Opus review done (no serious defects), fixes to make before merging:
+     1. setting a change to its current level gives a false "cannot overlap" error: disable Set when the slider equals the selected change's level (`gain-panel.ts` renderState) or give no-change its own message (`main.ts` ~4519 maps every conflict to overlap);
+     2. slider stale after Undo/Redo of a level change: resync when the target change's gainDb differs from the last synced level;
+     3. default 2 s part crossing a join between recordings fails: clamp to the end of the clip under the playhead (`waveform-lane.ts` gainPart);
+     4. a marked part A→B→A changes only A: `zoomSourceRange` checks first and last clip only; refuse unless every clip in range is one source;
+     5. audio lane redrawn on every frame request: cache columns per clips/duration/width and bands per gains (`timeline-strip.ts` drawAudio);
+     6. a failed `waveform:get` is never retried and the cache is not refreshed when separate sound is added;
+     7. Volume card stale during playback (same as Zoom): re-render on playback position or disable Set while playing.
+     Tests: native part-volume covers only one source without cuts; add cut, speed, two sources, same level, slider after Undo. Local `gainRange` schema def should `$ref` the timeline schema's `gain_range`.
 3. **Finish-and-publish backend:** branch `worktree-agent-a9af99e62dde91cb3` at `1aa7322` (worktree `.claude/worktrees/agent-a9af99e62dde91cb3`), 20 tests pass; an Opus security review was running at park time. Fix its findings, merge. Then its screen (needs a generated preview first).
 
 **Exact next step on resume:** read the two review results (if lost, start fresh Opus medium reviews of the two branches with `git diff main...<branch>`), have the original worker or a new Sonnet worker fix them, merge both, remove the worktrees, then run the full `npm run check` in one slot.
