@@ -1209,3 +1209,68 @@ test("closing an uncertain project conversation clears its client session for re
     await controller.close();
   }
 });
+
+test("a new Codex conversation gets the creator profile and the plan; an empty one gets neither", async () => {
+  const run = async (profile: string | null, plan: string | null) => {
+    const fake = new FakeClient();
+    fake.auth = signedIn();
+    const asked: string[] = [];
+    const { controller } = harness(fake, {
+      settings: {
+        read: async () => ({ modelId: model.id, reasoning: "medium" }),
+        write: async (value) => value as CodexSelection,
+      },
+      creatorProfileText: async () => profile,
+      planText: async (projectId) => {
+        asked.push(projectId);
+        return plan;
+      },
+    });
+    try {
+      await controller.get();
+      await controller.openThread("project-1");
+      return {
+        text: fake.openThreadCalls[0]?.developerInstructions ?? "",
+        asked,
+      };
+    } finally {
+      await controller.close();
+    }
+  };
+  const both = await run(
+    "Keep every clip under ten seconds.",
+    "Shots\n1. The intro",
+  );
+  assert.match(both.text, /creator's profile of their own standards follows/u);
+  assert.match(both.text, /Keep every clip under ten seconds\./u);
+  assert.match(both.text, /plan for this video follows as text/u);
+  assert.match(both.text, /1\. The intro/u);
+  assert.match(both.text, /not refreshed during it/u);
+  assert.deepEqual(both.asked, ["project-1"]);
+  const none = await run(null, null);
+  assert.doesNotMatch(none.text, /creator's profile|plan for this video/u);
+  const blank = await run("   ", "");
+  assert.equal(blank.text, none.text);
+  // A plan that cannot be read never stops the conversation opening.
+  const fake = new FakeClient();
+  fake.auth = signedIn();
+  const { controller } = harness(fake, {
+    settings: {
+      read: async () => ({ modelId: model.id, reasoning: "medium" }),
+      write: async (value) => value as CodexSelection,
+    },
+    planText: async () => {
+      throw new Error("unreadable");
+    },
+  });
+  try {
+    await controller.get();
+    assert.equal((await controller.openThread("project-1")).status, "ready");
+    assert.doesNotMatch(
+      fake.openThreadCalls[0]?.developerInstructions ?? "",
+      /plan for this video/u,
+    );
+  } finally {
+    await controller.close();
+  }
+});

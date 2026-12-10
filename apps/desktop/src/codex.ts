@@ -30,6 +30,7 @@ import {
   type CodexSelection,
 } from "../../../packages/domain/src/codex-view.ts";
 import { CodexSettingsStore } from "./codex-settings.ts";
+import { codexThreadContext } from "./thread-context.ts";
 import {
   assertCodexThreadView,
   type CodexThreadView,
@@ -71,6 +72,13 @@ export interface DesktopCodexDependencies {
     access: DynamicToolAccess,
   ) => Promise<unknown>;
   toolRouteForProject: (projectId: string) => Promise<ProjectThreadToolRoute>;
+  /**
+   * The creator profile (D1) as text, or null when none applies. Read once
+   * when a conversation opens: Codex fixes its instructions then.
+   */
+  creatorProfileText?: () => Promise<string | null>;
+  /** The project's plan (D2) as text, or null when it is empty; read at open. */
+  planText?: (projectId: string) => Promise<string | null>;
 }
 
 const initial = (): CodexView => ({
@@ -853,6 +861,11 @@ export class DesktopCodex {
       message: null,
       retryable: false,
     };
+    // Only a newly opened conversation gets them; an unreadable one is left out.
+    const context = codexThreadContext(
+      await this.dependencies.creatorProfileText?.().catch(() => null),
+      await this.dependencies.planText?.(projectId).catch(() => null),
+    );
     try {
       await this.client.openProjectThread({
         projectId,
@@ -865,7 +878,7 @@ export class DesktopCodex {
               nativeSubagentReasoning: nativeSubagentReasoning!,
             }
           : {}),
-        developerInstructions: `${route === "mcp" ? PROJECT_THREAD_INSTRUCTIONS : dynamicInstructionsForProtocol(nativeSubagentProtocol)}\nRead-tool input for this main-owned active project: ${JSON.stringify({ schema_version: "1.0", project_id: projectId })}. Use this exact project_id; do not guess identifiers or ask the user to provide it. Obtain draft identifiers, sequence and hash from the read tools before editing.`,
+        developerInstructions: `${route === "mcp" ? PROJECT_THREAD_INSTRUCTIONS : dynamicInstructionsForProtocol(nativeSubagentProtocol)}\nRead-tool input for this main-owned active project: ${JSON.stringify({ schema_version: "1.0", project_id: projectId })}. Use this exact project_id; do not guess identifiers or ask the user to provide it. Obtain draft identifiers, sequence and hash from the read tools before editing.${context}`,
       });
       if (this.thread.status === "opening") this.thread.status = "ready";
     } catch {

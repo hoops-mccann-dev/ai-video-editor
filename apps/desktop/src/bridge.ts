@@ -13,6 +13,7 @@ import type { CreatorProfile } from "../../../packages/domain/src/creator-profil
 import type { Preferences } from "../../../packages/domain/src/preferences.ts";
 import type {
   PlanGetRequest,
+  PlanLinkSuggestions,
   PlanUpdateRequest,
   ProjectPlan,
 } from "../../../packages/domain/src/project-plan.ts";
@@ -447,6 +448,13 @@ export interface DesktopBridge {
   getPlan(request: PlanGetRequest): Promise<Reply<ProjectPlan>>;
   /** Applies one change to the plan; a stale base revision is refused. */
   updatePlan(request: PlanUpdateRequest): Promise<Reply<ProjectPlan>>;
+  /**
+   * Links the project's marker notes suggest (a note equal to a shot id or
+   * title). Read-only: nothing is linked until the person accepts one.
+   */
+  suggestPlanLinks(
+    request: PlanGetRequest,
+  ): Promise<Reply<PlanLinkSuggestions>>;
   listMedia(): Promise<Reply<MediaSummary[]>>;
   importVideo(): Promise<Reply<MediaSummary | null>>;
   readFrame(request: FrameRequest): Promise<Reply<MediaFrame>>;
@@ -596,6 +604,7 @@ export const channels = Object.freeze({
   creatorProfileImport: "creator-profile:import",
   planGet: "plan:get",
   planUpdate: "plan:update",
+  planSuggestLinks: "plan:suggest-links",
   list: "library:list",
   import: "library:import",
   frame: "library:frame",

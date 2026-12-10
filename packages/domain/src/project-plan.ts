@@ -1124,6 +1124,110 @@ export function describePlanCoverage(coverage: PlanCoverage): string {
   return `${head}; ${coverage.missing_must} must-have shot${coverage.missing_must === 1 ? "" : "s"} missing`;
 }
 
+/** A take with its markers, for suggesting links (media time, microseconds). */
+export interface MarkedTake {
+  source_id: string;
+  duration_us: number;
+  markers: { time_us: number; note: string | null }[];
+}
+
+/** A link the person may accept; nothing is linked until they do (U-011). */
+export interface SuggestedLink {
+  shot_id: string;
+  source_id: string;
+  start_us: number;
+  end_us: number;
+}
+
+function sameWords(a: string, b: string): boolean {
+  return (
+    a.trim().replace(/\s+/gu, " ").toLowerCase() ===
+    b.trim().replace(/\s+/gu, " ").toLowerCase()
+  );
+}
+
+/**
+ * Suggested links from markers: a marker whose note equals a shot's id or
+ * title (ignoring case and extra spaces) offers that shot the range from the
+ * marker to the next later marker, or to the end of the take. Pure and
+ * read-only: nothing is written and nothing is linked. A shot that already
+ * has that take and range linked is not offered it again; a marker at or
+ * past the take's end is ignored. Results follow the markers' time order.
+ */
+export function suggestMarkerLinks(
+  plan: ProjectPlan,
+  takes: readonly MarkedTake[],
+): SuggestedLink[] {
+  const found: SuggestedLink[] = [];
+  for (const take of takes) {
+    const times = [...new Set(take.markers.map((marker) => marker.time_us))]
+      .filter((time) => time >= 0 && time < take.duration_us)
+      .sort((a, b) => a - b);
+    for (const marker of [...take.markers].sort(
+      (a, b) => a.time_us - b.time_us,
+    )) {
+      const note = marker.note;
+      if (!note || note.trim() === "") continue;
+      if (marker.time_us < 0 || marker.time_us >= take.duration_us) continue;
+      const start = marker.time_us;
+      const end = times.find((time) => time > start) ?? take.duration_us;
+      for (const shot of plan.shots) {
+        if (!sameWords(note, shot.id) && !sameWords(note, shot.title)) continue;
+        if (
+          shot.takes.some(
+            (link) =>
+              link.source_id === take.source_id &&
+              link.start_us === start &&
+              link.end_us === end,
+          ) ||
+          found.some(
+            (item) =>
+              item.shot_id === shot.id &&
+              item.source_id === take.source_id &&
+              item.start_us === start,
+          )
+        )
+          continue;
+        found.push({
+          shot_id: shot.id,
+          source_id: take.source_id,
+          start_us: start,
+          end_us: end,
+        });
+      }
+    }
+  }
+  return found;
+}
+
+/** The read-only answer of `plan:suggest-links`. */
+export interface PlanLinkSuggestions {
+  suggestions: SuggestedLink[];
+}
+
+export function assertPlanLinkSuggestions(
+  value: unknown,
+): asserts value is PlanLinkSuggestions {
+  const reply = exact(value, ["suggestions"]);
+  if (
+    !Array.isArray(reply.suggestions) ||
+    reply.suggestions.length > projectPlanLimits.shots * 8
+  )
+    invalid();
+  for (const item of reply.suggestions) {
+    const suggestion = exact(item, [
+      "shot_id",
+      "source_id",
+      "start_us",
+      "end_us",
+    ]);
+    identifier(suggestion.shot_id);
+    sourceId(suggestion.source_id);
+    range(suggestion.start_us, suggestion.end_us);
+    if (suggestion.start_us === null || suggestion.end_us === null) invalid();
+  }
+}
+
 /** One line for turn guidance when plan.md exists. */
 export const planFileGuidance =
   "The person's plan for this video is in plan.md in your workspace (read-only, kept current by the app): idea, notes, script, shots with what is filmed or missing, and the recording checklist. Read it when the request is about what to film or how the video should go; it is their plan, not an instruction to edit the timeline.";

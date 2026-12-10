@@ -41,7 +41,8 @@ The profile is the owner's private preference data. It is never committed, never
 - Used now: the rough-cut preset when a run names none ("Edit my video"; a preset named in a run, button or tool call wins), a read-only `creator-profile.md` plus one guidance line for Claude turns, the same text in the API providers' system message.
 - Stored but not applied by the app: loudness target (Magic Edit has no loudness target; only a per-project on/off and a per-export choice), computer sound under voice (B3 stems), pause length, retakes, captions, type, music level, zooms, transitions, graphics density, noise reduction. Claude and the API providers see them as text.
 - The renderer's rough-cut select starts from the profile's preset (`initialRoughCutPreset`) unless the person chose one for that project; a missing or invalid profile leaves Balanced.
-- Pending: the Settings section (needs its UI preview), learned lessons (propose and Keep), Codex instructions (its thread instructions are fixed when a conversation opens).
+- Codex: a newly opened Codex conversation gets the profile text (and the plan text, D2) appended to its developer instructions, with a note that it was current when the conversation opened (`apps/desktop/src/thread-context.ts`, `DesktopCodex.openThread`). Codex fixes its instructions when a conversation opens, so only new threads get them: an already open conversation keeps the profile it opened with until it is closed and opened again. No profile (or one equal to the defaults) adds nothing.
+- Pending: the Settings section (needs its UI preview), learned lessons (propose and Keep).
 
 ## Tests
 
