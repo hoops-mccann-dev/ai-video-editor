@@ -4885,7 +4885,7 @@
           "enum": ["vertical", "square", "landscape"]
         },
         "framing": {
-          "enum": ["fit", "fill"]
+          "enum": ["fit", "fill", "stack"]
         },
         "position": {
           "type": "number",
@@ -6106,7 +6106,7 @@
                   "enum": ["vertical", "square", "landscape"]
                 },
                 "framing": {
-                  "enum": ["fit", "fill"]
+                  "enum": ["fit", "fill", "stack"]
                 },
                 "position": {
                   "type": "number",
@@ -10085,7 +10085,7 @@
           "enum": ["vertical", "square", "landscape"]
         },
         "framing": {
-          "enum": ["fit", "fill"]
+          "enum": ["fit", "fill", "stack"]
         },
         "position": {
           "type": "number",

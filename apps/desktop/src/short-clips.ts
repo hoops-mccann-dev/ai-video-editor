@@ -26,6 +26,8 @@ import {
   shortTitleBox,
   shortTitleInterval,
   shortWords,
+  stackLayout,
+  usableFraming,
   type ShortCandidate,
   type ShortFormat,
   type ShortProposal,
@@ -51,6 +53,11 @@ import {
   engineLimit,
   renderShortWithEngine,
 } from "../../../packages/media-engine/src/short-engine.ts";
+import type { CameraSource } from "../../../packages/media-engine/src/camera-layer.ts";
+import {
+  prepareStackedCamera,
+  type CameraClip,
+} from "../../../packages/media-engine/src/short-camera.ts";
 import { planDraft } from "./export.ts";
 import type { GraphicsRenderRequest, GraphicsTrack } from "./graphics-track.ts";
 import { zoomFilter } from "../../../packages/domain/src/zoom.ts";
@@ -97,6 +104,15 @@ export interface ShortClipsOptions {
   engine?: string | null;
   /** Makes sure the pinned face model is present; its path, or null. */
   faceModel?: (signal: AbortSignal) => Promise<string | null>;
+  /**
+   * The camera recording that goes with a recording of the project, or null.
+   * With one, vertical "stack" clips put the screen above and the camera
+   * below; without it they are framed like "fit".
+   */
+  camera?: (
+    projectId: string,
+    sourceId: string,
+  ) => Promise<CameraSource | null>;
   /** A recording's separate sound files, or null (see export). */
   stems?: (projectId: string, sourceId: string) => Promise<StemSource | null>;
   /** Renders motion graphics into a lossless track (see export). */
@@ -499,13 +515,49 @@ export class DesktopShortClips {
       const zoom =
         zoomFilter(zooms, plan.format.video.width, plan.format.video.height) ??
         "";
-      const after = reframeFilter(
-        options.format,
-        options.framing,
-        options.position,
-      );
+      // A stacked clip needs the camera of the one recording it is cut from;
+      // without it the clip is framed like "fit".
+      const camera = await this.stackedCamera(projectId, plan, options);
+      const framing = usableFraming(options.framing, options.format, !!camera);
+      const after = reframeFilter(options.format, framing, options.position);
+      let panel: { path: string; x: number; y: number } | null = null;
+      if (camera) {
+        scratch ??= await mkdtemp(
+          path.join(tmpdir(), "ai-video-editor-graphics-"),
+        );
+        const rate = plan.format.video.frameRate;
+        const clips: CameraClip[] = [];
+        let at = 0;
+        for (const clip of plan.clips) {
+          clips.push({
+            recordingSeconds:
+              (clip.firstFrame * rate.denominator) / rate.numerator,
+            sourceSeconds:
+              (clip.frameCount * rate.denominator) / rate.numerator,
+            outputFrames: clip.outputFrames,
+            speed: clip.speed,
+            firstOutputFrame: at,
+          });
+          at += clip.outputFrames;
+        }
+        const prepared = await prepareStackedCamera({
+          ffmpeg: this.options.ffmpeg ?? "ffmpeg",
+          directory: scratch,
+          signal,
+          camera,
+          clips,
+          frameRate: rate,
+          frameCount: plan.frameCount,
+        });
+        panel = {
+          path: prepared.path,
+          x: stackLayout.camera.x,
+          y: stackLayout.camera.y,
+        };
+      }
       let made = false;
       if (
+        !panel &&
         this.options.engine &&
         !engineLimit({
           audioCleanup: audioCleanup.normalize || audioCleanup.denoise,
@@ -566,6 +618,7 @@ export class DesktopShortClips {
             ...(track ? { graphics: track } : {}),
             after,
             ...(ass !== undefined ? { ass } : {}),
+            ...(panel ? { panel } : {}),
             width,
             height,
             pixelFormat: "yuv420p",
@@ -586,6 +639,23 @@ export class DesktopShortClips {
     } finally {
       if (scratch) await rm(scratch, { recursive: true, force: true });
     }
+  }
+
+  /**
+   * The camera file for a stacked vertical clip: only when every part of the
+   * clip comes from one recording that has a linked camera.
+   */
+  private async stackedCamera(
+    projectId: string,
+    plan: Awaited<ReturnType<typeof planDraft>>["plan"],
+    options: ShortExportOptions,
+  ): Promise<CameraSource | null> {
+    if (options.framing !== "stack" || options.format !== "vertical")
+      return null;
+    if (!this.options.camera || plan.clips.length === 0) return null;
+    const sourceId = plan.clips[0]!.sourceId;
+    if (plan.clips.some((clip) => clip.sourceId !== sourceId)) return null;
+    return this.options.camera(projectId, sourceId).catch(() => null);
   }
 
   /** Records a saved clip in the project's list, newest first. */

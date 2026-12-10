@@ -11,7 +11,12 @@ import type { GraphicInterval } from "./graphics.ts";
  */
 
 export type ShortFormat = "vertical" | "square" | "landscape";
-export type ShortFraming = "fit" | "fill";
+/**
+ * "stack" (vertical only, and only for a recording with a camera file) puts
+ * the screen above and the camera below; without a camera, or in any other
+ * format, it is the same as "fit".
+ */
+export type ShortFraming = "fit" | "fill" | "stack";
 /** Playback speed of a clip; the render supports whole-number speeds. */
 export type ShortSpeed = 1 | 2;
 /** Where a candidate came from: transcript rules, or Claude's picks. */
@@ -302,6 +307,7 @@ export function reframeFilter(
 ): string {
   const { width, height } = shortSize(format);
   const at = Math.min(1, Math.max(0, position)).toFixed(4);
+  if (framing === "stack" && format === "vertical") return stackScreenFilter();
   if (framing === "fill")
     return [
       `crop='trunc(min(iw,ih*${width}/${height})/2)*2':'trunc(min(ih,iw*${height}/${width})/2)*2':'(iw-ow)*${at}':'(ih-oh)*${at}'`,
@@ -317,6 +323,47 @@ export function reframeFilter(
     `[base]scale=${small.width}:${small.height}:force_original_aspect_ratio=increase:flags=fast_bilinear,crop=${small.width}:${small.height},gblur=sigma=7,eq=brightness=-0.12,scale=${width}:${height}:flags=fast_bilinear[back]`,
     `[front]scale=${width}:${height}:force_original_aspect_ratio=decrease:flags=bicubic[fore]`,
     "[back][fore]overlay=(W-w)/2:(H-h)/2,setsar=1",
+  ].join(";");
+}
+
+/**
+ * The framing a clip is actually made with: "stack" needs a vertical short
+ * and a camera file, and otherwise keeps today's "fit".
+ */
+export function usableFraming(
+  framing: ShortFraming,
+  format: ShortFormat,
+  hasCamera: boolean,
+): "fit" | "fill" | "stack" {
+  return framing === "stack" && !(format === "vertical" && hasCamera)
+    ? "fit"
+    : framing;
+}
+
+/** Where the two panels of a stacked vertical short sit, in output pixels. */
+export const stackLayout = Object.freeze({
+  width: 1080,
+  height: 1920,
+  screen: Object.freeze({ x: 0, y: 0, width: 1080, height: 1152 }),
+  camera: Object.freeze({ x: 0, y: 1152, width: 1080, height: 768 }),
+});
+
+/**
+ * The screen half of a stacked short: the whole recording frame, as wide as
+ * the panel allows, centred in the top panel over a blurred, darkened fill
+ * of itself that also covers the camera panel until the camera is drawn.
+ */
+export function stackScreenFilter(): string {
+  const { width, height, screen } = stackLayout;
+  const small = {
+    width: Math.round(width / 8) * 2,
+    height: Math.round(height / 8) * 2,
+  };
+  return [
+    "split=2[base][front]",
+    `[base]scale=${small.width}:${small.height}:force_original_aspect_ratio=increase:flags=fast_bilinear,crop=${small.width}:${small.height},gblur=sigma=7,eq=brightness=-0.12,scale=${width}:${height}:flags=fast_bilinear[back]`,
+    `[front]scale=${screen.width}:${screen.height}:force_original_aspect_ratio=decrease:flags=bicubic[fore]`,
+    `[back][fore]overlay=${screen.x}+(${screen.width}-w)/2:${screen.y}+(${screen.height}-h)/2,setsar=1`,
   ].join(";");
 }
 

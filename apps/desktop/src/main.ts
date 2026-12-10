@@ -1406,6 +1406,7 @@ async function start(): Promise<void> {
     engine: clipsEngine,
     faceModel: (signal) =>
       ensureFaceModel(path.join(userData, "models"), signal),
+    camera: (projectId, sourceId) => cameraSourceFor(projectId, sourceId),
     renderGraphics: (request) =>
       renderGraphicsTrack(request, `${origin}/stage.html`),
     drafts,
