@@ -436,6 +436,58 @@ class DesktopIpcContractTests(unittest.TestCase):
             self.invalid({'channel': 'creator-profile:import', 'response': {'ok': True, 'value': wrong}})
         self.invalid({'channel': 'creator-profile:save', 'response': {'ok': True, 'value': profile}})
 
+    def test_project_overview_is_read_only_and_path_free(self):
+        project_id = 'project-1'
+        source_id = '11111111-1111-4111-8111-111111111111'
+        payload = {'schema_version': '1.0', 'project_id': project_id}
+        view = {
+            'schema_version': '1.0',
+            'project_id': project_id,
+            'name': 'Trailer',
+            'tasks': [
+                {'kind': 'plan_must_missing', 'step': 'plan', 'label': '1 must-have shot has no take', 'count': 1},
+                {'kind': 'export_not_done', 'step': 'export', 'label': 'The video is not exported yet', 'count': None},
+            ],
+            'takes': [{
+                'source_id': source_id, 'name': 'take.mp4', 'duration_us': 5000000,
+                'created_at': '2026-12-10T10:00:00Z', 'markers': 2, 'health': 'ok',
+                'shots': [{'shot_id': 's01', 'title': 'Intro', 'state': 'kept', 'chosen': True, 'usable': True}],
+            }],
+            'versions': [{
+                'id': 'tx-1', 'at': '2026-12-10T10:05:00Z', 'origin': 'claude',
+                'summary': 'Cut the pause', 'changes': 3,
+            }],
+            'deliverables': [
+                {'kind': 'video', 'name': 'trailer.mp4', 'size_bytes': 1000, 'at': None, 'exists': True, 'url': None},
+                {'kind': 'youtube_upload', 'name': 'Trailer', 'size_bytes': 1000, 'at': '2026-12-10T11:00:00Z',
+                 'exists': True, 'url': 'https://www.youtube.com/watch?v=abcdef12'},
+            ],
+        }
+        frame = {'channel': 'project:overview', 'payload': payload, 'response': {'ok': True, 'value': view}}
+        self.valid(frame)
+        self.valid({'channel': 'project:overview', 'payload': payload,
+                    'response': {'ok': False, 'message': 'Open this project first.'}})
+        empty = dict(view, tasks=[], takes=[], versions=[], deliverables=[])
+        self.valid({'channel': 'project:overview', 'payload': payload, 'response': {'ok': True, 'value': empty}})
+        self.invalid(dict(frame, payload=dict(payload, path='C:\\x')))
+        self.invalid(dict(frame, payload=dict(payload, schema_version='2.0')))
+        self.invalid({'channel': 'project:overview', 'response': {'ok': True, 'value': view}})
+        for mutate in [
+            lambda v: v['takes'][0].update(name='C:\\Users\\me\\take.mp4'),
+            lambda v: v['takes'][0].update(name='/home/me/videos/take.mp4'),
+            lambda v: v['versions'][0].update(summary='Edited \\\\server\\share\\x.mp4'),
+            lambda v: v['deliverables'][0].update(name='D:/exports/trailer.mp4'),
+            lambda v: v['deliverables'][0].update(path='C:\\x'),
+            lambda v: v['deliverables'][1].update(url='https://example.com/x'),
+            lambda v: v['versions'][0].update(origin='astra'),
+            lambda v: v['tasks'][0].update(step='review'),
+            lambda v: v['takes'][0].update(health='gone'),
+            lambda v: v.update(extra=1),
+        ]:
+            bad = deepcopy(frame)
+            mutate(bad['response']['value'])
+            self.invalid(bad)
+
     def test_plan_channels_hold_one_plan_and_no_path(self):
         plan = json.loads((ROOT / 'docs/examples/project_plan.example.json').read_text(encoding='utf8'))
         Draft202012Validator(

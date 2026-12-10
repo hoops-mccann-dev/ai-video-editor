@@ -200,6 +200,11 @@ import {
   assertEditSummaryProjectRequest,
   assertEditSummaryUndoRequest,
 } from "../../../packages/domain/src/edit-summary.ts";
+import { ProjectOverview } from "./project-overview.ts";
+import {
+  assertProjectOverviewRequest,
+  assertProjectOverviewView,
+} from "../../../packages/domain/src/project-overview.ts";
 import { DesktopMagicWand } from "./magic-wand.ts";
 import {
   StoryPassEditor,
@@ -3814,6 +3819,81 @@ async function start(): Promise<void> {
   register(channels.publishYoutubeDisconnect, (request) =>
     youtubeWork(request, (value) => youtube.disconnect(value)),
   );
+  // D5: a read-only overview of tasks, takes, versions and deliverables,
+  // assembled from the stores above; nothing is stored for it.
+  const projectOverview = new ProjectOverview({
+    project: async (projectId) => {
+      const { project } = await drafts.snapshotWithProject(projectId);
+      const sources =
+        project.schema_version === "1.1" ? project.sources : [project.source];
+      return {
+        name: project.project.name,
+        sources: sources.map((source) => ({
+          id: source.source_id,
+          duration_us: source.duration_us,
+          created_at: source.created_at,
+        })),
+      };
+    },
+    source: async (sourceId) => {
+      const named = (await library.list()).find((item) => item.id === sourceId);
+      const health = await library.sourceHealth(sourceId);
+      return { name: named?.name ?? health.name, health: health.state };
+    },
+    markerCounts: async (ids) => {
+      const counts = new Map<string, number>();
+      for (const marker of await recordingExtras.markersFor(ids))
+        counts.set(marker.sourceId, (counts.get(marker.sourceId) ?? 0) + 1);
+      return counts;
+    },
+    plan: (projectId) =>
+      projectPlans.get({ schema_version: "1.0", project_id: projectId }),
+    records: async (projectId) =>
+      (await drafts.appliedSnapshot(projectId)).applied,
+    lessonsPending: () => lessonProposals.list().length,
+    exportResult: (projectId) => {
+      const view = exports?.get(projectId);
+      return view?.status === "completed" && view.result ? view.result : null;
+    },
+    queueJobs: (projectId) =>
+      (renderQueue?.get().jobs ?? []).filter(
+        (job) => job.projectId === projectId,
+      ),
+    shorts: async (projectId) => (await shortClips!.view(projectId)).library,
+    thumbnails: (projectId) =>
+      publisher.thumbnailFiles({
+        schema_version: "1.0",
+        project_id: projectId,
+        kind: "video",
+        subject_id: projectId,
+      }),
+    publishKit: async (projectId) => {
+      const view = await publisher.view({
+        schema_version: "1.0",
+        project_id: projectId,
+        kind: "video",
+        subject_id: projectId,
+      });
+      return view.kit ? { updated_at: view.kit.updatedAt } : null;
+    },
+    youtubeReceipt: async (projectId) =>
+      (
+        await youtube.status({
+          schema_version: "1.0",
+          project_id: projectId,
+          kind: "video",
+          subject_id: projectId,
+        })
+      ).receipt,
+  });
+  register(channels.projectOverview, async (request) => {
+    assertProjectOverviewRequest(request);
+    if (activeProjectId !== request.project_id)
+      throw new UserFacingError("Open this project first.");
+    const value = await projectOverview.view(request.project_id);
+    assertProjectOverviewView(value);
+    return value;
+  });
   register(channels.apiThreadGet, async (request) => {
     assertApiThreadProjectRequest(request);
     await activeCodexProject(request.project_id);

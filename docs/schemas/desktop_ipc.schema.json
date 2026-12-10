@@ -1397,6 +1397,39 @@
       "required": ["channel", "response", "payload"],
       "properties": {
         "channel": {
+          "const": "project:overview"
+        },
+        "response": {
+          "oneOf": [
+            {
+              "$ref": "#/$defs/error"
+            },
+            {
+              "type": "object",
+              "additionalProperties": false,
+              "required": ["ok", "value"],
+              "properties": {
+                "ok": {
+                  "const": true
+                },
+                "value": {
+                  "$ref": "#/$defs/projectOverviewView"
+                }
+              }
+            }
+          ]
+        },
+        "payload": {
+          "$ref": "#/$defs/projectOverviewRequest"
+        }
+      }
+    },
+    {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["channel", "response", "payload"],
+      "properties": {
+        "channel": {
           "const": "plan:get"
         },
         "response": {
@@ -6676,6 +6709,239 @@
           "minLength": 1,
           "maxLength": 120,
           "pattern": "^[^\\u0000-\\u001f\\u007f]+$"
+        }
+      }
+    },
+    "projectOverviewRequest": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["schema_version", "project_id"],
+      "properties": {
+        "schema_version": {
+          "const": "1.0"
+        },
+        "project_id": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]{1,127}$"
+        }
+      }
+    },
+    "overviewText": {
+      "description": "Plain one-line text; never a file path.",
+      "type": "string",
+      "maxLength": 200,
+      "pattern": "^[^\\u0000-\\u001f\\u007f]*$",
+      "not": {
+        "pattern": "[A-Za-z]:[\\\\/]|\\\\\\\\|(^|[\\s(\"'])/([\\w.~-]+/)+"
+      }
+    },
+    "overviewTime": {
+      "type": ["string", "null"],
+      "pattern": "^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}(\\.\\d{1,3})?(Z|[+-]\\d{2}:\\d{2})$"
+    },
+    "projectOverviewView": {
+      "description": "Read-only project overview (D5): open tasks, the takes, the versions of the edit and what has been produced. Assembled in main from existing stores; nothing is stored for it and no file path appears.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "schema_version",
+        "project_id",
+        "name",
+        "tasks",
+        "takes",
+        "versions",
+        "deliverables"
+      ],
+      "properties": {
+        "schema_version": {
+          "const": "1.0"
+        },
+        "project_id": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]{1,127}$"
+        },
+        "name": {
+          "$ref": "#/$defs/overviewText"
+        },
+        "tasks": {
+          "type": "array",
+          "maxItems": 40,
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["kind", "step", "label", "count"],
+            "properties": {
+              "kind": {
+                "enum": [
+                  "plan_must_missing",
+                  "plan_missing",
+                  "plan_proposed",
+                  "source_missing",
+                  "source_changed",
+                  "lessons_pending",
+                  "export_failed",
+                  "export_not_done",
+                  "publish_text_not_saved"
+                ]
+              },
+              "step": {
+                "enum": [
+                  "plan",
+                  "record_import",
+                  "auto_edit",
+                  "edit",
+                  "clips",
+                  "export",
+                  "publish"
+                ]
+              },
+              "label": {
+                "$ref": "#/$defs/overviewText",
+                "minLength": 1,
+                "maxLength": 160
+              },
+              "count": {
+                "type": ["integer", "null"],
+                "minimum": 0
+              }
+            }
+          }
+        },
+        "takes": {
+          "type": "array",
+          "maxItems": 100,
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "source_id",
+              "name",
+              "duration_us",
+              "created_at",
+              "markers",
+              "health",
+              "shots"
+            ],
+            "properties": {
+              "source_id": {
+                "$ref": "project_plan.schema.json#/$defs/uuid"
+              },
+              "name": {
+                "$ref": "#/$defs/overviewText",
+                "minLength": 1
+              },
+              "duration_us": {
+                "type": "integer",
+                "minimum": 0
+              },
+              "created_at": {
+                "$ref": "#/$defs/overviewTime"
+              },
+              "markers": {
+                "type": "integer",
+                "minimum": 0
+              },
+              "health": {
+                "enum": ["ok", "missing", "changed"]
+              },
+              "shots": {
+                "type": "array",
+                "maxItems": 50,
+                "items": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "required": ["shot_id", "title", "state", "chosen", "usable"],
+                  "properties": {
+                    "shot_id": {
+                      "type": "string",
+                      "pattern": "^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$"
+                    },
+                    "title": {
+                      "$ref": "#/$defs/overviewText",
+                      "maxLength": 160
+                    },
+                    "state": {
+                      "enum": ["kept", "proposed"]
+                    },
+                    "chosen": {
+                      "type": "boolean"
+                    },
+                    "usable": {
+                      "type": "boolean"
+                    }
+                  }
+                }
+              }
+            }
+          }
+        },
+        "versions": {
+          "type": "array",
+          "maxItems": 50,
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["id", "at", "origin", "summary", "changes"],
+            "properties": {
+              "id": {
+                "$ref": "#/$defs/overviewText",
+                "minLength": 1
+              },
+              "at": {
+                "type": "string",
+                "pattern": "^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}(\\.\\d{1,3})?(Z|[+-]\\d{2}:\\d{2})$"
+              },
+              "origin": {
+                "enum": ["manual", "claude", "codex", "api", "magic"]
+              },
+              "summary": {
+                "$ref": "#/$defs/overviewText",
+                "maxLength": 160
+              },
+              "changes": {
+                "type": "integer",
+                "minimum": 0
+              }
+            }
+          }
+        },
+        "deliverables": {
+          "type": "array",
+          "maxItems": 300,
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["kind", "name", "size_bytes", "at", "exists", "url"],
+            "properties": {
+              "kind": {
+                "enum": [
+                  "video",
+                  "short",
+                  "thumbnail",
+                  "publish_text",
+                  "youtube_upload"
+                ]
+              },
+              "name": {
+                "$ref": "#/$defs/overviewText",
+                "minLength": 1
+              },
+              "size_bytes": {
+                "type": ["integer", "null"],
+                "minimum": 0
+              },
+              "at": {
+                "$ref": "#/$defs/overviewTime"
+              },
+              "exists": {
+                "type": "boolean"
+              },
+              "url": {
+                "type": ["string", "null"],
+                "pattern": "^https://(www\\.)?youtube\\.com/watch\\?v=[A-Za-z0-9_-]+$"
+              }
+            }
+          }
         }
       }
     },

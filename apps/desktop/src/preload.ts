@@ -45,6 +45,10 @@ import {
   assertLessonProposals,
 } from "../../../packages/domain/src/lesson-proposals.ts";
 import {
+  assertProjectOverviewRequest,
+  assertProjectOverviewView,
+} from "../../../packages/domain/src/project-overview.ts";
+import {
   assertPlanGetRequest,
   assertPlanLinkSuggestions,
   assertPlanUpdateRequest,
@@ -966,6 +970,10 @@ const bridge: DesktopBridge = {
         channels.creatorProfileLessonProposed,
         receive,
       );
+  },
+  getProjectOverview: (request) => {
+    assertProjectOverviewRequest(request);
+    return invoke(channels.projectOverview, request, assertProjectOverviewView);
   },
   getPlan: (request) => {
     assertPlanGetRequest(request);

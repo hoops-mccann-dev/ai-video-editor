@@ -1,5 +1,12 @@
 import { createHash } from "node:crypto";
-import { mkdir, readFile, rename, writeFile } from "node:fs/promises";
+import {
+  mkdir,
+  readdir,
+  readFile,
+  rename,
+  stat,
+  writeFile,
+} from "node:fs/promises";
 import path from "node:path";
 import type { CaptionWord } from "../../../packages/domain/src/captions.ts";
 import {
@@ -561,6 +568,42 @@ export class Publisher {
       bytes: jpeg.length,
       version: createHash("sha256").update(jpeg).digest("hex").slice(0, 12),
     };
+  }
+
+  /**
+   * The thumbnails saved for the project's video, for the project overview:
+   * names, sizes and times only, never the folder.
+   */
+  async thumbnailFiles(
+    request: PublishRequest,
+  ): Promise<{ name: string; size_bytes: number; at: string | null }[]> {
+    const context = await this.options.context(request);
+    const folder = organizedFolder(
+      this.options.videos(),
+      context.projectName,
+      "Thumbnails",
+    );
+    let names: string[];
+    try {
+      names = await readdir(folder);
+    } catch {
+      return [];
+    }
+    const found: { name: string; size_bytes: number; at: string | null }[] = [];
+    for (const name of names.filter((n) => /\.jpe?g$/iu.test(n)).sort()) {
+      try {
+        const info = await stat(path.join(folder, name));
+        if (info.isFile())
+          found.push({
+            name,
+            size_bytes: info.size,
+            at: info.mtime.toISOString(),
+          });
+      } catch {
+        continue;
+      }
+    }
+    return found;
   }
 
   /** The proposal waiting for the person (or none) beside the saved text. */
