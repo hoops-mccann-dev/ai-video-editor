@@ -112,9 +112,9 @@ Rules for these tools:
 
 - **Recording for a shot.** When a plan has shots, the recording dialog shows "Recording for": a shot, or "Nothing in particular" (the default). The chosen shot id is sent with the start request. At Stop the finished take is linked to that shot (whole take; `chosen` if the shot had none). Afterwards the dialog offers the next uncovered shot. Nothing is selected for the person.
 - **Linking later.** A shot row has "Link a take": pick a take of the project, then optionally a range (from its markers, or by playing it and setting start and end). A marker whose note equals a shot id or title may be offered as that shot's start; it is a suggestion only.
-- **Several takes.** A shot may have several links (retakes). Exactly one is `chosen`. A new link from recording becomes chosen and the old one stays listed. The person can change the chosen one or remove a link.
+- **Several takes.** A shot may have several links (retakes). Exactly one is `chosen`. A new link from recording becomes chosen only when the shot had none; otherwise the existing chosen take stays chosen (a retake is not assumed to be better) and the new one is listed beside it. The person can change the chosen one or remove a link.
 - **Deleting a take.** Links are not deleted with the take. A link whose source is gone from the library or project is shown as "Take removed" and counts as missing. If the delete is undone or the source is relinked (C4), the link works again unchanged. The person can remove a stale link by hand. A shot is never removed because its take was.
-- **Re-recording.** Recording again for a shot adds a link and makes it chosen. Old takes stay in place; cleanup remains an explicit action.
+- **Re-recording.** Recording again for a shot adds a link; the person picks which one is chosen. Old takes stay in place; cleanup remains an explicit action.
 - **Edit steps.** The plan does not decide the timeline. Magic Edit and the assistant may read `plan.get` as a hint about intended order and which shot a clip covers, like markers. Enforcing the order is out of scope.
 
 ## Coverage and pickups
