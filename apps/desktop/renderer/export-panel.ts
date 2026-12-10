@@ -4,11 +4,25 @@ import type {
   ExportView,
 } from "../../../packages/domain/src/export-view.ts";
 import type { ProjectView } from "../../../packages/domain/src/project-view.ts";
+import type { RenderQueueView } from "../../../packages/domain/src/render-queue-view.ts";
+import type { ShortClipsView } from "../../../packages/domain/src/short-clips-view.ts";
 import type {
   ShortFormat,
   ShortFraming,
   ShortSpeed,
 } from "../../../packages/domain/src/short-clips.ts";
+
+import { iconElement } from "./icons.ts";
+import {
+  defaultChip,
+  hasActive,
+  hasFinished,
+  hasKeptShorts,
+  presetsToQueue,
+  queueRows,
+  type QueueIcon,
+  type YoutubeProfile,
+} from "./render-queue-rows.ts";
 
 const youtubeNote = (size: string) =>
   `MP4 for YouTube: ${size}, H.264 High, AAC at 48 kHz. A lossy copy; your lossless master is untouched.`;
@@ -54,6 +68,18 @@ export function setupExportPanel(options: {
     ...document.querySelectorAll<HTMLButtonElement>(".quality-card"),
   ];
   const startButton = element<HTMLButtonElement>("export-start");
+  const enqueueButton = element<HTMLButtonElement>("export-enqueue");
+  const youtubeRow = element("export-youtube");
+  const chips = [
+    ...document.querySelectorAll<HTMLButtonElement>(
+      "#export-youtube [data-chip]",
+    ),
+  ];
+  const clipsLabel = element("export-with-clips-label");
+  const queueSection = element("render-queue");
+  const queueRowsList = element("render-queue-list");
+  const cancelAllButton = element<HTMLButtonElement>("render-queue-cancel-all");
+  const clearButton = element<HTMLButtonElement>("render-queue-clear");
   const running = element("export-running");
   const progress = element<HTMLProgressElement>("export-progress");
   const phase = element("export-phase");
@@ -71,6 +97,9 @@ export function setupExportPanel(options: {
   let localError: string | null = null;
   let timer: ReturnType<typeof setTimeout> | undefined;
   let viewProject: string | undefined;
+  const chosen = new Set<YoutubeProfile>();
+  let shorts: ShortClipsView | null = null;
+  let queue: RenderQueueView = { jobs: [] };
 
   /** The options currently chosen in the Clips step. */
   const clipOptions = () => ({
@@ -112,6 +141,20 @@ export function setupExportPanel(options: {
     // The button lives in the action bar; it shows while there is a choice to act on.
     startButton.hidden = active || state === "completed";
     startButton.disabled = pending;
+    enqueueButton.hidden = startButton.hidden;
+    enqueueButton.disabled = pending;
+    const smaller = profileSelect.value === "smaller_mp4";
+    if (smaller && !chosen.size)
+      chosen.add(defaultChip(profileSelect.value as ExportProfileChoice));
+    youtubeRow.hidden = !smaller;
+    for (const chip of chips) {
+      chip.setAttribute(
+        "aria-pressed",
+        String(chosen.has(chip.dataset.chip as YoutubeProfile)),
+      );
+      chip.disabled = pending;
+    }
+    clipsLabel.hidden = !hasKeptShorts(shorts);
     profileSelect.disabled = pending;
     loudness.disabled = pending;
     withClips.disabled = pending;
@@ -171,6 +214,111 @@ export function setupExportPanel(options: {
         : null);
     errorText.textContent = message ?? "";
     errorText.hidden = !message;
+    paintQueue();
+  }
+
+  const queueIcons: Record<QueueIcon, string | null> = {
+    running: null,
+    waiting: "clock",
+    done: "check",
+    warning: "warning",
+    stopped: "close",
+  };
+
+  /** The queue's rows: one per job, from main's real state. */
+  function paintQueue(): void {
+    queueSection.hidden = !queue.jobs.length;
+    cancelAllButton.hidden = !hasActive(queue.jobs);
+    clearButton.hidden = !hasFinished(queue.jobs);
+    cancelAllButton.disabled = clearButton.disabled = pending;
+    queueRowsList.replaceChildren();
+    const rows = queueRows(queue.jobs);
+    for (const row of rows) {
+      const item = document.createElement("li");
+      item.dataset.state = row.state;
+      item.dataset.id = row.id;
+      const icon = document.createElement("span");
+      icon.className = "queue-icon";
+      const name = queueIcons[row.icon];
+      if (name) icon.append(iconElement(name));
+      const label = document.createElement("span");
+      label.className = "queue-label";
+      label.textContent = row.label;
+      label.title = row.label;
+      const status = document.createElement("span");
+      status.className = "queue-status";
+      if (row.percent !== null) {
+        const bar = document.createElement("progress");
+        bar.max = 100;
+        bar.value = row.percent;
+        bar.setAttribute("aria-label", `${row.label} progress`);
+        const percent = document.createElement("span");
+        percent.textContent = `${row.percent}%`;
+        status.append(bar, percent);
+      } else status.textContent = row.status;
+      item.append(icon, label, status);
+      if (row.action) {
+        const button = document.createElement("button");
+        button.type = "button";
+        button.className = "link-button";
+        button.dataset.action = row.action;
+        button.disabled = pending;
+        button.textContent = {
+          cancel: "Cancel",
+          show: "Show",
+          again: "Add again",
+        }[row.action];
+        button.setAttribute(
+          "aria-label",
+          `${{ cancel: "Cancel", show: "Show in folder", again: "Add again" }[row.action]}: ${row.label}`,
+        );
+        item.append(button);
+      }
+      queueRowsList.append(item);
+    }
+  }
+
+  function setQueue(next: RenderQueueView): void {
+    queue = next;
+    paintQueue();
+  }
+
+  async function loadQueue(): Promise<void> {
+    const reply = await window.desktop.getRenderQueue({
+      schema_version: "1.0",
+    });
+    if (reply.ok) setQueue(reply.value);
+  }
+
+  async function loadShorts(): Promise<void> {
+    if (!project) return;
+    const id = project.id;
+    const reply = await window.desktop
+      .getShortClips({ schema_version: "1.0", project_id: id })
+      .catch(() => null);
+    if (project?.id !== id) return;
+    shorts = reply?.ok ? reply.value : null;
+    paint();
+  }
+
+  /** Runs one queue call; main answers with the whole list. */
+  async function queueAct(
+    work: () => Promise<
+      { ok: true; value: RenderQueueView } | { ok: false; message?: string }
+    >,
+  ): Promise<void> {
+    if (pending) return;
+    pending = true;
+    localError = null;
+    paint();
+    try {
+      const reply = await work();
+      if (reply.ok) queue = reply.value;
+      else localError = reply.message ?? "The export could not be added.";
+    } finally {
+      pending = false;
+      paint();
+    }
   }
 
   function schedule(): void {
@@ -217,6 +365,81 @@ export function setupExportPanel(options: {
       profileSelect.value = card.dataset.profile!;
       paint();
     });
+  for (const chip of chips)
+    chip.addEventListener("click", () => {
+      const profile = chip.dataset.chip as YoutubeProfile;
+      // One size always stays chosen.
+      if (!chosen.has(profile)) chosen.add(profile);
+      else if (chosen.size > 1) chosen.delete(profile);
+      paint();
+    });
+  enqueueButton.addEventListener(
+    "click",
+    () =>
+      void queueAct(() => {
+        const profiles = presetsToQueue(
+          profileSelect.value as ExportProfileChoice,
+          chosen,
+        );
+        const withShorts = withClips.checked && hasKeptShorts(shorts);
+        return window.desktop.enqueueRenders({
+          schema_version: "1.0",
+          jobs: profiles.map((profile, index) => ({
+            ...request(),
+            profile,
+            loudness: loudness.value as ExportLoudnessChoice,
+            // The clips are rendered once, after the first video.
+            shorts: withShorts && index === 0 ? clipOptions() : null,
+          })),
+        });
+      }),
+  );
+  cancelAllButton.addEventListener(
+    "click",
+    () =>
+      void queueAct(() =>
+        window.desktop.cancelAllRenders({ schema_version: "1.0" }),
+      ),
+  );
+  clearButton.addEventListener(
+    "click",
+    () =>
+      void queueAct(() =>
+        window.desktop.clearFinishedRenders({ schema_version: "1.0" }),
+      ),
+  );
+  queueRowsList.addEventListener("click", (event) => {
+    const button = (event.target as HTMLElement).closest<HTMLButtonElement>(
+      "button[data-action]",
+    );
+    const id = button?.closest<HTMLElement>("li")?.dataset.id;
+    const job = queue.jobs.find((item) => item.id === id);
+    if (!button || !job) return;
+    const base = { schema_version: "1.0" as const, job_id: job.id };
+    if (button.dataset.action === "cancel")
+      void queueAct(() => window.desktop.cancelRender(base));
+    else if (button.dataset.action === "show")
+      void queueAct(() => window.desktop.revealRender(base));
+    else if (button.dataset.action === "again")
+      void queueAct(() =>
+        window.desktop.enqueueRenders({
+          schema_version: "1.0",
+          jobs: [
+            {
+              schema_version: "1.0",
+              project_id: job.projectId,
+              profile: job.profile,
+              loudness: job.loudness,
+              shorts: job.withClips ? clipOptions() : null,
+            },
+          ],
+        }),
+      );
+  });
+  window.desktop.onRenderQueueChanged((reply) => {
+    if (reply.ok) setQueue(reply.value);
+  });
+  void loadQueue();
   startButton.addEventListener(
     "click",
     () =>
@@ -226,7 +449,8 @@ export function setupExportPanel(options: {
           profile: profileSelect.value as ExportProfileChoice,
           loudness: loudness.value as ExportLoudnessChoice,
           // The clips are made with the options chosen in Clips.
-          shorts: withClips.checked ? clipOptions() : null,
+          shorts:
+            withClips.checked && hasKeptShorts(shorts) ? clipOptions() : null,
         }),
       ),
   );
@@ -250,14 +474,23 @@ export function setupExportPanel(options: {
   return {
     render(next, show) {
       const changed = next?.id !== viewProject;
+      const shown = !visible;
       project = next;
       visible = show && !!next;
       if (changed) {
         viewProject = next?.id;
         view = undefined;
+        shorts = null;
         localError = null;
-        if (visible) void refresh();
-      } else if (visible && !view) void refresh();
+        if (visible) {
+          void refresh();
+          void loadShorts();
+        }
+      } else if (visible && (!view || shown)) {
+        if (!view) void refresh();
+        // The clips may have changed in the Clips step.
+        void loadShorts();
+      }
       paint();
       schedule();
     },

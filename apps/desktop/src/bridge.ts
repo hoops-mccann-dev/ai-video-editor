@@ -419,6 +419,8 @@ export interface DesktopBridge {
   clearFinishedRenders(
     request: RenderQueueRequest,
   ): Promise<Reply<RenderQueueView>>;
+  /** Shows a finished export in its folder. */
+  revealRender(request: RenderQueueJobRequest): Promise<Reply<RenderQueueView>>;
   onRenderQueueChanged(
     listener: (view: Reply<RenderQueueView>) => void,
   ): () => void;
@@ -646,6 +648,7 @@ export const channels = Object.freeze({
   renderQueueCancel: "render-queue:cancel",
   renderQueueCancelAll: "render-queue:cancel-all",
   renderQueueClear: "render-queue:clear",
+  renderQueueReveal: "render-queue:reveal",
   renderQueueChanged: "render-queue:changed",
   claudeGet: "claude:get",
   claudeCheck: "claude:check",

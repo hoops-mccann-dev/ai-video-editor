@@ -406,7 +406,10 @@ function renderStage(): void {
   actionSecondary.disabled = navigating;
   // Each step's primary action sits in the bar; the panels show and hide them.
   element("auto-all-actions").hidden = stage !== "auto_edit";
-  if (stage !== "export") element("export-start").hidden = true;
+  if (stage !== "export") {
+    element("export-start").hidden = true;
+    element("export-enqueue").hidden = true;
+  }
   element("shorts-export-all").hidden = stage !== "clips";
   syncActionBar();
   renderEditTools();
