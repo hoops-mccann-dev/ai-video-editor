@@ -402,6 +402,18 @@ class DesktopIpcContractTests(unittest.TestCase):
         self.valid({'channel': 'creator-profile:import', 'response': {'ok': True, 'value': profile}})
         self.valid({'channel': 'creator-profile:import', 'response': {'ok': True, 'value': None}})
         self.invalid({'channel': 'creator-profile:import', 'payload': {'path': 'C:\\x.json'}, 'response': {'ok': True, 'value': profile}})
+        proposal = {'id': 'proposal-1', 'description': 'Undo of a Claude zoom at 0:42',
+                    'text': 'Avoid zooms like the one at 0:42 unless asked.', 'source': 'Undo of a Claude zoom at 0:42'}
+        self.valid({'channel': 'creator-profile:lesson-proposals', 'response': {'ok': True, 'value': [proposal]}})
+        self.valid({'channel': 'creator-profile:lesson-proposals', 'response': {'ok': True, 'value': []}})
+        self.invalid({'channel': 'creator-profile:lesson-proposals', 'payload': {}, 'response': {'ok': True, 'value': []}})
+        self.invalid({'channel': 'creator-profile:lesson-proposals', 'response': {'ok': True, 'value': [dict(proposal, extra=1)]}})
+        self.valid({'channel': 'creator-profile:lesson-keep', 'payload': {'id': 'proposal-1'}, 'response': {'ok': True, 'value': profile}})
+        self.valid({'channel': 'creator-profile:lesson-keep', 'payload': {'id': 'proposal-1', 'text': 'Edited.'}, 'response': {'ok': True, 'value': profile}})
+        self.invalid({'channel': 'creator-profile:lesson-keep', 'payload': {'id': 'proposal-1', 'text': 'x' * 301}, 'response': {'ok': True, 'value': profile}})
+        self.invalid({'channel': 'creator-profile:lesson-keep', 'payload': {'id': 'proposal-1', 'path': 'C:\\x'}, 'response': {'ok': True, 'value': profile}})
+        self.valid({'channel': 'creator-profile:lesson-dismiss', 'payload': {'id': 'proposal-1'}, 'response': {'ok': True, 'value': []}})
+        self.invalid({'channel': 'creator-profile:lesson-dismiss', 'payload': {}, 'response': {'ok': True, 'value': []}})
         # Drift and limits.
         def changed(patch):
             value = json.loads(json.dumps(profile))

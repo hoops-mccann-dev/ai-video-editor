@@ -65,6 +65,11 @@ import {
 import type { DraftEditIntent } from "../../../packages/domain/src/draft-transaction.ts";
 import { PreferencesStore } from "./preferences.ts";
 import { CreatorProfileStore } from "./creator-profile.ts";
+import { LessonProposals } from "./lesson-proposals.ts";
+import {
+  assertLessonDismissRequest,
+  assertLessonKeepRequest,
+} from "../../../packages/domain/src/lesson-proposals.ts";
 import { ProjectPlanStore } from "./project-plan.ts";
 import { DesktopPlanAssistant } from "./plan-assistant.ts";
 import { planShotsFor } from "./plan-recording.ts";
@@ -895,6 +900,24 @@ async function start(): Promise<void> {
     if (chosen.canceled || !chosen.filePaths[0]) return null;
     const file = chosen.filePaths[0];
     return profileWork(() => creatorProfiles.importFrom(file));
+  });
+  const lessonProposals = new LessonProposals(creatorProfiles, {
+    onProposal: (proposal) => {
+      if (!window || window.isDestroyed()) return;
+      window.webContents.send(channels.creatorProfileLessonProposed, proposal);
+    },
+  });
+  register(channels.creatorProfileLessonProposals, async (request) => {
+    assertEmptyRequest(request);
+    return lessonProposals.list();
+  });
+  register(channels.creatorProfileLessonKeep, async (request) => {
+    assertLessonKeepRequest(request);
+    return profileWork(() => lessonProposals.keep(request.id, request.text));
+  });
+  register(channels.creatorProfileLessonDismiss, async (request) => {
+    assertLessonDismissRequest(request);
+    return profileWork(async () => lessonProposals.dismiss(request.id));
   });
   register(channels.shortcutStatus, async (request) => {
     assertEmptyRequest(request);
@@ -4744,6 +4767,16 @@ async function start(): Promise<void> {
     if (activeProjectId !== request.projectId)
       throw new UserFacingError("Open this project before editing it.");
     try {
+      // The transaction being undone, read first: it names which route made
+      // the change, so an AI change can offer a lesson (D1).
+      const undone = await drafts
+        .appliedSnapshot(request.projectId)
+        .then((snapshot) =>
+          snapshot.applied.find(
+            (item) => item.transaction_id === request.targetTransactionId,
+          ),
+        )
+        .catch(() => undefined);
       const committed = await invokeWithProjectDraftRefresh({
         toolName: "timeline.undo",
         projectId: request.projectId,
@@ -4763,6 +4796,7 @@ async function start(): Promise<void> {
             reason: "Undo last edit.",
           }),
       });
+      if (undone) lessonProposals.recordUndo(undone);
       return committedDraftView(committed);
     } catch (error) {
       if (error instanceof DraftTransactionError)

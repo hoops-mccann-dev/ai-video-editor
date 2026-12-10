@@ -10,6 +10,11 @@ import type {
   ApiProvidersView,
 } from "../../../packages/domain/src/api-providers.ts";
 import type { CreatorProfile } from "../../../packages/domain/src/creator-profile.ts";
+import type {
+  LessonDismissRequest,
+  LessonKeepRequest,
+  LessonProposal,
+} from "../../../packages/domain/src/lesson-proposals.ts";
 import type { Preferences } from "../../../packages/domain/src/preferences.ts";
 import type {
   PlanGetRequest,
@@ -465,6 +470,18 @@ export interface DesktopBridge {
   exportCreatorProfile(): Promise<Reply<{ exported: boolean }>>;
   /** Replaces the profile with a validated file chosen in a native dialog; null when cancelled. */
   importCreatorProfile(): Promise<Reply<CreatorProfile | null>>;
+  /** Lessons the app offers after an AI change was undone; nothing is stored until Keep. */
+  listLessonProposals(): Promise<Reply<LessonProposal[]>>;
+  /** Stores a proposed (or edited) lesson in the profile; returns the saved profile. */
+  keepLessonProposal(
+    request: LessonKeepRequest,
+  ): Promise<Reply<CreatorProfile>>;
+  /** Drops a proposal without storing it; returns the proposals still pending. */
+  dismissLessonProposal(
+    request: LessonDismissRequest,
+  ): Promise<Reply<LessonProposal[]>>;
+  /** A new lesson proposal appeared. */
+  onLessonProposal(listener: (proposal: LessonProposal) => void): () => void;
   /** A project's plan (D2); an empty one at revision 0 when none was saved. */
   getPlan(request: PlanGetRequest): Promise<Reply<ProjectPlan>>;
   /** Applies one change to the plan; a stale base revision is refused. */
@@ -629,6 +646,10 @@ export const channels = Object.freeze({
   creatorProfileSave: "creator-profile:save",
   creatorProfileExport: "creator-profile:export",
   creatorProfileImport: "creator-profile:import",
+  creatorProfileLessonProposals: "creator-profile:lesson-proposals",
+  creatorProfileLessonKeep: "creator-profile:lesson-keep",
+  creatorProfileLessonDismiss: "creator-profile:lesson-dismiss",
+  creatorProfileLessonProposed: "creator-profile:lesson-proposed",
   planGet: "plan:get",
   planUpdate: "plan:update",
   planSuggestLinks: "plan:suggest-links",

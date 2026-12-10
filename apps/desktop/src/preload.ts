@@ -39,6 +39,12 @@ import {
   assertCreatorProfileImport,
 } from "../../../packages/domain/src/creator-profile.ts";
 import {
+  assertLessonDismissRequest,
+  assertLessonKeepRequest,
+  assertLessonProposal,
+  assertLessonProposals,
+} from "../../../packages/domain/src/lesson-proposals.ts";
+import {
   assertPlanGetRequest,
   assertPlanLinkSuggestions,
   assertPlanUpdateRequest,
@@ -890,6 +896,42 @@ const bridge: DesktopBridge = {
       undefined,
       assertCreatorProfileImport,
     ),
+  listLessonProposals: () =>
+    invoke(
+      channels.creatorProfileLessonProposals,
+      undefined,
+      assertLessonProposals,
+    ),
+  keepLessonProposal: (request) => {
+    assertLessonKeepRequest(request);
+    return invoke(
+      channels.creatorProfileLessonKeep,
+      request,
+      assertCreatorProfile,
+    );
+  },
+  dismissLessonProposal: (request) => {
+    assertLessonDismissRequest(request);
+    return invoke(
+      channels.creatorProfileLessonDismiss,
+      request,
+      assertLessonProposals,
+    );
+  },
+  onLessonProposal: (listener) => {
+    if (typeof listener !== "function")
+      throw new Error("Invalid lesson listener");
+    const receive = (_event: Electron.IpcRendererEvent, value: unknown) => {
+      assertLessonProposal(value);
+      listener(value);
+    };
+    ipcRenderer.on(channels.creatorProfileLessonProposed, receive);
+    return () =>
+      ipcRenderer.removeListener(
+        channels.creatorProfileLessonProposed,
+        receive,
+      );
+  },
   getPlan: (request) => {
     assertPlanGetRequest(request);
     return invoke(channels.planGet, request, assertProjectPlan);
