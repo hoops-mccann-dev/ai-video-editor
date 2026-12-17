@@ -53,6 +53,7 @@ import {
   engineLimit,
   renderShortWithEngine,
 } from "../../../packages/media-engine/src/short-engine.ts";
+import { stackedCameraSource } from "../../../packages/domain/src/camera-sources.ts";
 import type { CameraSource } from "../../../packages/media-engine/src/camera-layer.ts";
 import {
   prepareStackedCamera,
@@ -655,8 +656,8 @@ export class DesktopShortClips {
     if (options.framing !== "stack" || options.format !== "vertical")
       return null;
     if (!this.options.camera || plan.clips.length === 0) return null;
-    const sourceId = plan.clips[0]!.sourceId;
-    if (plan.clips.some((clip) => clip.sourceId !== sourceId)) return null;
+    const sourceId = stackedCameraSource(plan.clips);
+    if (sourceId === null) return null;
     return this.options.camera(projectId, sourceId).catch(() => null);
   }
 

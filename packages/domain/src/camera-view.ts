@@ -4,6 +4,14 @@
  * boundary.
  */
 
+/** One recording's linked camera, for the preview's per-clip choice. */
+export interface CameraSourceView {
+  source_id: string;
+  offset_us: number;
+  width: number;
+  height: number;
+}
+
 export interface CameraView {
   schema_version: "1.0";
   project_id: string;
@@ -16,6 +24,11 @@ export interface CameraView {
   /** The camera recording's picture size, when linked. */
   width: number | null;
   height: number | null;
+  /**
+   * The camera of every recording that has one (the first recording's is also
+   * the fields above); a stretch of the timeline shows its own recording's.
+   */
+  cameras: CameraSourceView[];
 }
 
 export interface CameraRequest {
@@ -89,6 +102,7 @@ export function assertCameraView(value: unknown): asserts value is CameraView {
     "offset_us",
     "width",
     "height",
+    "cameras",
   ]);
   if (
     record.schema_version !== "1.0" ||
@@ -96,9 +110,25 @@ export function assertCameraView(value: unknown): asserts value is CameraView {
     !idPattern.test(record.project_id) ||
     typeof record.linked !== "boolean" ||
     !Number.isSafeInteger(record.offset_us) ||
-    Math.abs(record.offset_us as number) > cameraOffsetRangeUs
+    Math.abs(record.offset_us as number) > cameraOffsetRangeUs ||
+    !Array.isArray(record.cameras) ||
+    record.cameras.length > 16
   )
     invalid();
+  for (const item of record.cameras as unknown[]) {
+    const camera = exact(item, ["source_id", "offset_us", "width", "height"]);
+    if (
+      typeof camera.source_id !== "string" ||
+      !idPattern.test(camera.source_id) ||
+      !Number.isSafeInteger(camera.offset_us) ||
+      Math.abs(camera.offset_us as number) > cameraOffsetRangeUs ||
+      !Number.isSafeInteger(camera.width) ||
+      !Number.isSafeInteger(camera.height) ||
+      (camera.width as number) < 1 ||
+      (camera.height as number) < 1
+    )
+      invalid();
+  }
   if (record.linked) {
     if (
       typeof record.file_name !== "string" ||
@@ -129,6 +159,7 @@ export function idleCameraView(projectId: string): CameraView {
     offset_us: 0,
     width: null,
     height: null,
+    cameras: [],
   };
 }
 

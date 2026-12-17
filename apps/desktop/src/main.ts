@@ -281,6 +281,7 @@ import {
   SoundAssetStore,
 } from "../../../packages/project-store/src/sounds.ts";
 import { CameraLinks } from "./camera-links.ts";
+import { plannedWithCameras } from "../../../packages/domain/src/camera-sources.ts";
 import { alignCameraFiles } from "./camera-alignment.ts";
 import { AudioTrackMaps } from "./audio-track-maps.ts";
 import {
@@ -2104,12 +2105,14 @@ async function start(): Promise<void> {
       path: source.managed_path,
       probe: probes[index] as unknown,
     }));
-    // The camera of the project plays from its own copy like any source.
-    const link = await cameraLinks.forSource(projectId, sources[0]!.source_id);
-    if (link) {
+    // Each recording's camera plays from its own copy like any source, under
+    // the id `camera-<recording>`.
+    for (const source of sources) {
+      const link = await cameraLinks.forSource(projectId, source.source_id);
+      if (!link) continue;
       const media = await library.verifiedSource(link.mediaId);
       found.push({
-        id: "camera",
+        id: `camera-${source.source_id}`.slice(0, 128),
         sha256: media.sha256,
         path: media.managedPath,
         probe: media.probe as unknown,
@@ -2166,10 +2169,14 @@ async function start(): Promise<void> {
   resolvePlaybackSource = async (projectId, sourceId) => {
     if (activeProjectId !== projectId) return null;
     const { project } = await drafts.snapshotWithProject(projectId);
-    if (sourceId === "camera") {
-      const first =
-        project.schema_version === "1.1" ? project.sources[0]! : project.source;
-      const link = await cameraLinks.forSource(projectId, first.source_id);
+    if (sourceId.startsWith("camera-")) {
+      const all =
+        project.schema_version === "1.1" ? project.sources : [project.source];
+      const owner = all.find(
+        (item) => `camera-${item.source_id}`.slice(0, 128) === sourceId,
+      );
+      if (!owner) return null;
+      const link = await cameraLinks.forSource(projectId, owner.source_id);
       if (!link) return null;
       const media = await library.verifiedSource(link.mediaId);
       const format = (media.probe as { format?: { format_name?: unknown } })
@@ -2869,7 +2876,17 @@ async function start(): Promise<void> {
       const sources = (await drafts.snapshotWithProject(projectId)).project;
       const screen =
         sources.schema_version === "1.1" ? sources.sources[0]! : sources.source;
-      const camera = await cameraSourceFor(projectId, screen.source_id);
+      // The camera of each recording of the edit; the plan is shaped around
+      // the first one's picture and kept only where a camera exists.
+      const withCamera = new Set<string>();
+      let camera: CameraSource | null = null;
+      for (const clip of summary.clips) {
+        if (withCamera.has(clip.source_id)) continue;
+        const found = await cameraSourceFor(projectId, clip.source_id);
+        if (!found) continue;
+        withCamera.add(clip.source_id);
+        camera ??= found;
+      }
       const planned = planLayouts({
         durationUs: summary.duration_us,
         activity: events.map((item) => ({
@@ -2894,7 +2911,11 @@ async function start(): Promise<void> {
         },
       });
       return {
-        changes: planned.map((item) => ({
+        changes: plannedWithCameras(
+          planned.map((item) => ({ ...item, at_us: item.atUs })),
+          summary.clips,
+          withCamera,
+        ).map((item) => ({
           at_us: item.atUs,
           kind: item.kind,
           ...(item.corner ? { corner: item.corner } : {}),
@@ -3461,6 +3482,16 @@ async function start(): Promise<void> {
       request.firstId,
       request.secondId,
     );
+    // Each recording made with a camera brings its own camera along.
+    for (const recordingId of [request.firstId, request.secondId]) {
+      const camera = await cameraLinks.takePending(recordingId);
+      if (camera)
+        await cameraLinks.set(created.project.project_id, {
+          sourceId: recordingId,
+          mediaId: camera,
+          offsetUs: 0,
+        });
+    }
     const value = await projectRuntime.view(created.project.project_id);
     activeProjectId = value.id;
     return value;
@@ -5000,12 +5031,35 @@ async function start(): Promise<void> {
       project.schema_version === "1.1" ? project.sources : [project.source];
     return sources[0]!.source_id;
   };
+  /** The linked camera of every recording of the project, in order. */
+  const cameraSources = async (projectId: string) => {
+    const { project } = await drafts.snapshotWithProject(projectId);
+    const sources =
+      project.schema_version === "1.1" ? project.sources : [project.source];
+    const found: CameraView["cameras"] = [];
+    for (const source of sources) {
+      const link = await cameraLinks.forSource(projectId, source.source_id);
+      if (!link) continue;
+      const media = await library.verifiedSource(link.mediaId);
+      const video = (media.probe.streams as Record<string, unknown>[]).find(
+        (stream) => stream.codec_type === "video",
+      );
+      found.push({
+        source_id: source.source_id,
+        offset_us: link.offsetUs,
+        width: Number(video?.width ?? 1),
+        height: Number(video?.height ?? 1),
+      });
+    }
+    return found;
+  };
   const cameraView = async (projectId: string): Promise<CameraView> => {
+    const cameras = await cameraSources(projectId);
     const link = await cameraLinks.forSource(
       projectId,
       await cameraScreenSource(projectId),
     );
-    if (!link) return idleCameraView(projectId);
+    if (!link) return { ...idleCameraView(projectId), cameras };
     const media = await library.verifiedSource(link.mediaId);
     const video = (media.probe.streams as Record<string, unknown>[]).find(
       (stream) => stream.codec_type === "video",
@@ -5018,6 +5072,7 @@ async function start(): Promise<void> {
       offset_us: link.offsetUs,
       width: Number(video?.width ?? 1),
       height: Number(video?.height ?? 1),
+      cameras,
     };
     assertCameraView(view);
     return view;

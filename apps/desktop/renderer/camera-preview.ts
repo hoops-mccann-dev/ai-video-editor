@@ -6,7 +6,11 @@ import {
   type LayoutInterval,
   type LayoutShape,
 } from "../../../packages/domain/src/layouts.ts";
-import { viewSourceAt } from "../../../packages/domain/src/speed.ts";
+import {
+  cameraAt,
+  nextCameraAfter,
+  type CameraOfSource,
+} from "../../../packages/domain/src/camera-sources.ts";
 
 /**
  * Shows the camera over the preview as the draft's layouts arrange it: a
@@ -25,29 +29,46 @@ export function setupCameraPreview(preview: HTMLElement): {
   /** The layout changes in effect, in output time. */
   intervals(): LayoutInterval[];
 } {
-  const make = (className: string) => {
+  /**
+   * A layer holds one video per recording's camera, all loaded in advance, so
+   * a join between recordings only switches which one is shown and the next
+   * camera is already at its place when the join arrives.
+   */
+  interface Layer {
+    wrapper: HTMLDivElement;
+    videos: Map<string, HTMLVideoElement>;
+  }
+  const make = (className: string): Layer => {
     const wrapper = document.createElement("div");
     wrapper.className = `camera-layer ${className}`;
     wrapper.hidden = true;
     wrapper.setAttribute("aria-hidden", "true");
-    const video = document.createElement("video");
-    video.className = "camera-video";
-    video.muted = true;
-    video.playsInline = true;
-    video.preload = "auto";
-    video.disablePictureInPicture = true;
-    video.controls = false;
-    video.hidden = true;
-    wrapper.append(video);
     preview.append(wrapper);
-    return { wrapper, video };
+    return { wrapper, videos: new Map() };
   };
   const pip = make("camera-pip");
   const full = make("camera-full");
-  let camera: CameraView | null = null;
+  let cameras: CameraOfSource[] = [];
   let loaded = "";
   let key = "";
   let intervals: LayoutInterval[] = [];
+
+  function videoOf(layer: Layer, sourceId: string): HTMLVideoElement {
+    let video = layer.videos.get(sourceId);
+    if (!video) {
+      video = document.createElement("video");
+      video.className = "camera-video";
+      video.muted = true;
+      video.playsInline = true;
+      video.preload = "auto";
+      video.disablePictureInPicture = true;
+      video.controls = false;
+      video.hidden = true;
+      layer.wrapper.append(video);
+      layer.videos.set(sourceId, video);
+    }
+    return video;
+  }
 
   function mediaBox(): {
     left: number;
@@ -146,39 +167,58 @@ export function setupCameraPreview(preview: HTMLElement): {
     }
     // A hidden layer's video is hidden too, so nothing that looks for the
     // picture on screen ever takes the camera for it.
-    const sync = () => {
-      pip.video.hidden = pip.wrapper.hidden;
-      full.video.hidden = full.wrapper.hidden;
+    const idle = (): void => {
+      for (const layer of [pip, full]) {
+        layer.wrapper.hidden = true;
+        for (const video of layer.videos.values()) {
+          follow(video, 0, 1, false, false);
+          video.hidden = true;
+        }
+      }
     };
-    const shown = !!project && !!camera?.linked && intervals.length > 0;
-    if (!shown || !project || !camera) {
-      pip.wrapper.hidden = true;
-      full.wrapper.hidden = true;
-      follow(pip.video, 0, 1, false, false);
-      follow(full.video, 0, 1, false, false);
-      sync();
+    const shown = !!project && cameras.length > 0 && intervals.length > 0;
+    if (!shown || !project) {
+      idle();
       return;
     }
-    const source = `media/${project.id}/camera`;
-    if (loaded !== `${project.id}:${camera.file_name}`) {
-      loaded = `${project.id}:${camera.file_name}`;
-      for (const item of [pip, full])
-        item.video.src = new URL(source, location.href).href;
+    const loadKey = `${project.id}:${cameras.map((item) => `${item.sourceId}/${item.offsetUs}`).join(",")}`;
+    if (loaded !== loadKey) {
+      loaded = loadKey;
+      for (const layer of [pip, full])
+        for (const [id, video] of [...layer.videos])
+          if (!cameras.some((item) => item.sourceId === id)) {
+            video.remove();
+            layer.videos.delete(id);
+          }
+      for (const item of cameras)
+        for (const layer of [pip, full]) {
+          const video = videoOf(layer, item.sourceId);
+          const url = new URL(
+            `media/${project.id}/${`camera-${item.sourceId}`.slice(0, 128)}`,
+            location.href,
+          ).href;
+          if (video.src !== url) video.src = url;
+        }
     }
+    const current = cameraAt(project.clips ?? [], cameras, us);
     const box = mediaBox();
-    const layers = cameraLayersAt(intervals, us, {
-      canvasAspect: box.width / Math.max(1, box.height),
-      cameraAspect: (camera.width ?? 16) / (camera.height ?? 9),
-    });
-    const clip = project.clips?.find(
-      (item) => us >= item.timelineStartUs && us < item.timelineEndUs,
-    );
-    const sourceUs = clip ? viewSourceAt(clip, us) : 0;
-    const target = (sourceUs + camera.offset_us) / 1_000_000;
-    const speed = Math.min(16, Math.max(1, clip?.speed ?? 1));
-    const placed = layers.pip;
+    // The stretch's recording has no camera: the screen shows alone.
+    const layers = current
+      ? cameraLayersAt(intervals, us, {
+          canvasAspect: box.width / Math.max(1, box.height),
+          cameraAspect:
+            current.camera.width / Math.max(1, current.camera.height),
+        })
+      : null;
+    // The camera of the next recording waits at its first moment.
+    const next = playing
+      ? nextCameraAfter(project.clips ?? [], cameras, us)
+      : null;
+    const target = current?.targetSeconds ?? 0;
+    const speed = Math.min(16, Math.max(1, current?.speed ?? 1));
+    const placed = layers?.pip ?? null;
     pip.wrapper.hidden = !placed;
-    if (placed) {
+    if (placed && layers) {
       const width = placed.width * box.width;
       const height = placed.height * box.height;
       Object.assign(pip.wrapper.style, {
@@ -190,7 +230,7 @@ export function setupCameraPreview(preview: HTMLElement): {
         borderRadius: radius(placed.shape, width, height),
       });
       frame(
-        pip.video,
+        videoOf(pip, current!.camera.sourceId),
         width,
         height,
         placed.faceZoom,
@@ -198,8 +238,9 @@ export function setupCameraPreview(preview: HTMLElement): {
         placed.focusY,
       );
     }
-    full.wrapper.hidden = layers.full <= 0;
-    if (layers.full > 0) {
+    const fullShown = !!layers && layers.full > 0;
+    full.wrapper.hidden = !fullShown;
+    if (fullShown && layers) {
       Object.assign(full.wrapper.style, {
         left: `${box.left}px`,
         top: `${box.top}px`,
@@ -209,7 +250,7 @@ export function setupCameraPreview(preview: HTMLElement): {
         borderRadius: "0",
       });
       frame(
-        full.video,
+        videoOf(full, current!.camera.sourceId),
         box.width,
         box.height,
         layers.fullZoom,
@@ -217,16 +258,37 @@ export function setupCameraPreview(preview: HTMLElement): {
         layers.fullFocusY,
       );
     }
-    sync();
-    follow(pip.video, target, speed, playing, !!placed);
-    follow(full.video, target, speed, playing, layers.full > 0);
+    for (const [layer, visible] of [
+      [pip, !!placed],
+      [full, fullShown],
+    ] as const)
+      for (const [id, video] of layer.videos) {
+        const active = visible && id === current?.camera.sourceId;
+        video.hidden = !active;
+        if (active) follow(video, target, speed, playing, true);
+        else if (
+          next &&
+          id === next.camera.sourceId &&
+          id !== current?.camera.sourceId
+        ) {
+          // Waiting for the join: paused at the camera's first moment.
+          if (!video.paused) video.pause();
+          if (Math.abs(video.currentTime - next.targetSeconds) > 0.05)
+            video.currentTime = Math.max(0, next.targetSeconds);
+        } else follow(video, 0, 1, false, false);
+      }
   }
 
   return {
     render,
     setCamera: (view) => {
-      camera = view;
-      if (!view?.linked) loaded = "";
+      cameras = (view?.cameras ?? []).map((item) => ({
+        sourceId: item.source_id,
+        offsetUs: item.offset_us,
+        width: item.width,
+        height: item.height,
+      }));
+      if (cameras.length === 0) loaded = "";
     },
     intervals: () => intervals,
   };
