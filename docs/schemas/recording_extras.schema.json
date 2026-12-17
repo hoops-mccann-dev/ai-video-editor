@@ -11,6 +11,16 @@
       "type": "string",
       "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$"
     },
+    "started_at": {
+      "type": "string",
+      "pattern": "^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}(?:\\.\\d+)?Z$",
+      "description": "Wall-clock start of the take (ISO 8601 UTC). Optional: absent for takes made before it was kept. Read-only; shown to the project view as the take's `started_at`."
+    },
+    "ended_at": {
+      "type": "string",
+      "pattern": "^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}(?:\\.\\d+)?Z$",
+      "description": "Wall-clock end of the take (when Stop finished writing it)."
+    },
     "markers": {
       "type": "array",
       "maxItems": 200,

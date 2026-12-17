@@ -87,7 +87,8 @@ export function initialQuality(
   const losslessOnly = hardware.length === 0;
   // The lean preset prefers HEVC, then H.264 (at a higher rate).
   const codec: RecordingCodec =
-    preference.quality === "lean" && hardware.includes("hevc")
+    (preference.quality === "lean" || preference.quality === "waiting") &&
+    hardware.includes("hevc")
       ? "hevc"
       : hardware.includes(preference.codec)
         ? preference.codec
@@ -110,6 +111,7 @@ export { durationWords };
  */
 export function sizeLines(check: RecordingCheckView | null): {
   lean: string;
+  waiting: string;
   high_quality: string;
   lossless: string;
 } {
@@ -117,6 +119,7 @@ export function sizeLines(check: RecordingCheckView | null): {
     bytes === null || bytes === undefined ? "" : perHourWords(bytes);
   return {
     lean: line(check?.per_hour_bytes.lean),
+    waiting: line(check?.per_hour_bytes.waiting),
     high_quality: line(check?.per_hour_bytes.high_quality),
     lossless: line(check?.per_hour_bytes.lossless),
   };

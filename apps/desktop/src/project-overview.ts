@@ -26,6 +26,10 @@ export interface ProjectOverviewReaders {
   /** File name and health of a recording; unknown ones count as missing. */
   source(sourceId: string): Promise<{ name: string; health: OverviewHealth }>;
   markerCounts(sourceIds: string[]): Promise<Map<string, number>>;
+  /** Wall-clock start and end of recorded takes, by source id (read only). */
+  timings?(
+    sourceIds: string[],
+  ): Promise<Map<string, { startedAt: string | null; endedAt: string | null }>>;
   plan(projectId: string): Promise<ProjectPlan | null>;
   records(projectId: string): Promise<readonly DraftTransactionRecord[]>;
   lessonsPending(): number;
@@ -60,7 +64,7 @@ export class ProjectOverview {
     const r = this.readers;
     const project = await r.project(projectId);
     const ids = project.sources.map((source) => source.id);
-    const [sources, markers] = await Promise.all([
+    const [sources, markers, timings] = await Promise.all([
       Promise.all(
         project.sources.map(async (source, index) => {
           const found = await orElse(() => r.source(source.id), {
@@ -71,6 +75,10 @@ export class ProjectOverview {
         }),
       ),
       orElse(() => r.markerCounts(ids), new Map<string, number>()),
+      orElse(
+        () => r.timings?.(ids) ?? new Map(),
+        new Map<string, { startedAt: string | null; endedAt: string | null }>(),
+      ),
     ]);
     const [plan, records, shorts, thumbnails, publishKit, youtubeReceipt] =
       await Promise.all([
@@ -93,6 +101,8 @@ export class ProjectOverview {
         created_at: source.created_at,
         health,
         markers: markers.get(source.id) ?? 0,
+        started_at: timings.get(source.id)?.startedAt ?? null,
+        ended_at: timings.get(source.id)?.endedAt ?? null,
       })),
       records,
       lessons_pending: await orElse(() => r.lessonsPending(), 0),

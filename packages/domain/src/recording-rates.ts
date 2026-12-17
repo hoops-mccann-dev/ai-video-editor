@@ -70,3 +70,28 @@ export function leanCameraBitsPerSecond(
       (codec === "h264" ? leanH264Factor : 1),
   );
 }
+
+/**
+ * The "Waiting" preset: hours of a screen that hardly changes (a long render,
+ * a stream to keep an eye on), recorded at a fixed 5 frames a second and about
+ * 1 Mbit/s of HEVC (H.264 at the usual 1.4 times), screen only. The rate does
+ * not follow the picture size: the content is static, and the owner planned
+ * the day on this figure (2026-12-17), not on a measurement.
+ */
+export const waitingFrameRate = 5;
+export const waitingScreenBitsPerSecond = 1_000_000;
+
+/**
+ * An unattended Waiting take is written as closed files of this many seconds
+ * (the capture rotates them without a gap), so a crash, a power cut or a full
+ * drive costs at most the current five minutes and every earlier file plays
+ * on its own.
+ */
+export const waitingSegmentSeconds = 300;
+
+/** Bits per second the Waiting screen file may use. */
+export function waitingBitsPerSecond(codec: LeanCodec): number {
+  return Math.round(
+    waitingScreenBitsPerSecond * (codec === "h264" ? leanH264Factor : 1),
+  );
+}

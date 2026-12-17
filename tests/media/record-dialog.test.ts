@@ -34,7 +34,7 @@ const check = (
   format: { quality: "high_quality", codec: "h264" },
   folder: { path, is_default: isDefault },
   bytes_per_minute: 1,
-  per_hour_bytes: { lossless: 60, high_quality: 60, lean: 60 },
+  per_hour_bytes: { lossless: 60, high_quality: 60, lean: 60, waiting: 60 },
   minutes,
   problems: [],
 });
@@ -133,15 +133,22 @@ test("the quality choice follows the preference and what the computer can encode
 test("the size lines come from the check and are empty without one", () => {
   assert.deepEqual(sizeLines(null), {
     lean: "",
+    waiting: "",
     high_quality: "",
     lossless: "",
   });
   const view = (high: number | null) =>
     ({
-      per_hour_bytes: { lossless: 190e9, high_quality: high, lean: 9e9 },
+      per_hour_bytes: {
+        lossless: 190e9,
+        high_quality: high,
+        lean: 9e9,
+        waiting: 1.1e9,
+      },
     }) as never;
   assert.deepEqual(sizeLines(view(18.2e9)), {
     lean: "about 9.0 GB per hour",
+    waiting: "about 1.1 GB per hour",
     high_quality: "about 18 GB per hour",
     lossless: "about 190 GB per hour",
   });

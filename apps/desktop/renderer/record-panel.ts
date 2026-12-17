@@ -182,13 +182,16 @@ export function setupRecordPanel(options: {
   const windowSelect = element<HTMLSelectElement>("record-window");
   const windowNote = element("record-window-note");
   const qualityLean = element<HTMLButtonElement>("record-quality-lean");
+  const qualityWaiting = element<HTMLButtonElement>("record-quality-waiting");
   const qualityHigh = element<HTMLButtonElement>("record-quality-high");
   const qualityLossless = element<HTMLButtonElement>("record-quality-lossless");
   const qualityNote = element("record-quality-note");
   const sizeLean = element("record-size-lean");
+  const sizeWaiting = element("record-size-waiting");
   const sizeHigh = element("record-size-high");
   const sizeLossless = element("record-size-lossless");
   const planned = element<HTMLSelectElement>("record-planned");
+  const fpsRow = element("record-fps");
   const fps30 = element<HTMLButtonElement>("record-fps-30");
   const fps60 = element<HTMLButtonElement>("record-fps-60");
   const levelNote = element("record-level-note");
@@ -253,7 +256,9 @@ export function setupRecordPanel(options: {
       schema_version: "1.0",
       display_id: selectedDisplay,
       microphone_id: microphone.value || null,
-      ...(camera.value ? { camera_id: camera.value } : {}),
+      ...(camera.value && choice.quality !== "waiting"
+        ? { camera_id: camera.value }
+        : {}),
       ...(desktopAudio.checked && !desktopAudio.disabled
         ? { desktop_audio: true }
         : {}),
@@ -286,6 +291,9 @@ export function setupRecordPanel(options: {
     if (view) {
       const sizes = sizeLines(view);
       sizeLean.textContent = sizes.lean ? `Smaller files: ${sizes.lean}` : "";
+      sizeWaiting.textContent = sizes.waiting
+        ? `Waiting: ${sizes.waiting}`
+        : "";
       sizeHigh.textContent = sizes.high_quality
         ? `High quality: ${sizes.high_quality}`
         : "";
@@ -372,20 +380,27 @@ export function setupRecordPanel(options: {
   function renderQuality(): void {
     if (!choice) return;
     const lean = choice.quality === "lean";
+    const waiting = choice.quality === "waiting";
     const high = choice.quality === "high_quality";
     const lossless = choice.quality === "lossless";
     qualityLean.hidden = choice.losslessOnly;
+    qualityWaiting.hidden = choice.losslessOnly;
     qualityHigh.hidden = choice.losslessOnly;
     qualityNote.hidden = !choice.losslessOnly;
     sizeLean.hidden = choice.losslessOnly;
+    sizeWaiting.hidden = choice.losslessOnly;
     sizeHigh.hidden = choice.losslessOnly;
     planned.value = String(choice.plannedMinutes);
     qualityLean.setAttribute("aria-checked", String(lean));
+    qualityWaiting.setAttribute("aria-checked", String(waiting));
     qualityHigh.setAttribute("aria-checked", String(high));
     qualityLossless.setAttribute("aria-checked", String(lossless));
     qualityLean.tabIndex = lean ? 0 : -1;
+    qualityWaiting.tabIndex = waiting ? 0 : -1;
     qualityHigh.tabIndex = high ? 0 : -1;
     qualityLossless.tabIndex = lossless ? 0 : -1;
+    // Waiting is always 5 fps and the screen only: no frame rate to choose.
+    fpsRow.hidden = waiting;
     const sixty = choice.frameRate === 60;
     fps30.setAttribute("aria-checked", String(!sixty));
     fps60.setAttribute("aria-checked", String(sixty));
@@ -465,15 +480,19 @@ export function setupRecordPanel(options: {
       });
     }
   }
-  segmented([qualityLean, qualityHigh, qualityLossless], (button) =>
-    pickQuality({
-      quality:
-        button === qualityLean
-          ? "lean"
-          : button === qualityHigh
-            ? "high_quality"
-            : "lossless",
-    }),
+  segmented(
+    [qualityLean, qualityWaiting, qualityHigh, qualityLossless],
+    (button) =>
+      pickQuality({
+        quality:
+          button === qualityLean
+            ? "lean"
+            : button === qualityWaiting
+              ? "waiting"
+              : button === qualityHigh
+                ? "high_quality"
+                : "lossless",
+      }),
   );
   segmented([fps30, fps60], (button) =>
     pickQuality({ frameRate: button === fps60 ? 60 : 30 }),
