@@ -67,7 +67,7 @@ function good() {
       { start_us: 90 * second, title: "The fix" },
       { start_us: 200 * second, title: "Testing it" },
     ],
-    tags: ["hoi4", "mod", "focus tree"],
+    tags: ["skyforge", "mod", "focus tree"],
     posts: {
       x: "Rebalanced my focus tree.",
       reddit_title: "How I rebalanced a focus tree",
@@ -97,8 +97,8 @@ async function fixture(durationUs = 400 * second) {
     root: join(root, "app"),
     videos: () => videos,
     context: async () => ({
-      projectName: "Chaos Redux trailer",
-      name: "Chaos Redux trailer",
+      projectName: "Lantern Valley trailer",
+      name: "Lantern Valley trailer",
       durationUs: duration,
       words: talk(400),
       markers: [{ timeUs: 50 * second, note: "the reveal" }],
@@ -445,7 +445,11 @@ test("accepting writes only the chosen fields into the existing publish text", a
     assert.deepEqual(first.kit?.youtube.titleIdeas, [
       "Why your focus tree feels unbalanced",
     ]);
-    assert.deepEqual(first.kit?.youtube.tags, ["hoi4", "mod", "focus tree"]);
+    assert.deepEqual(first.kit?.youtube.tags, [
+      "skyforge",
+      "mod",
+      "focus tree",
+    ]);
     assert.notEqual(first.kit?.youtube.intro, good().description);
     assert.notEqual(first.kit?.posts.x, good().posts.x);
     assert.deepEqual(first.proposal?.accepted, ["title", "tags"]);
@@ -476,7 +480,7 @@ test("accepting writes only the chosen fields into the existing publish text", a
     assert.equal(second2.proposal?.accepted.length, 7);
     assertPublishProposalView(second2);
     // The saved publish files followed, and the stored text reads back.
-    const folder = join(videos, "Urushi", "Chaos Redux trailer", "Publish");
+    const folder = join(videos, "Urushi", "Lantern Valley trailer", "Publish");
     assert.deepEqual((await readdir(folder)).sort(), [
       "youtube.json",
       "youtube.md",

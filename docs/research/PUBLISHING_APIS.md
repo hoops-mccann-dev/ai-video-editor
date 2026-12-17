@@ -1,6 +1,6 @@
 # Publishing APIs for Urushi (gate E)
 
-Retrieved 2026-12-09 from the primary pages listed under each platform. Question: which official routes may Urushi use to put a finished video or short on YouTube, and to share it on Reddit and other places, without browser automation, bypassing a login or limit, or handling a password. Decision: U-008 in `docs/urushi/DECISIONS.md`.
+Retrieved 2026-12-09 from the primary pages listed under each platform. Question: which official routes may Urushi use to put a finished video or short on YouTube, and to share it on Reddit and other places, without browser automation, bypassing a login or limit, or handling a password. Decision: U-008 in the project's decision register.
 
 ## Summary table
 

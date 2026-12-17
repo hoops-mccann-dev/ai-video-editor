@@ -645,7 +645,7 @@ class DesktopIpcContractTests(unittest.TestCase):
             'subject': {'kind': 'video', 'id': 'project-1', 'name': 'Trailer', 'durationUs': 400000000},
             'youtube': {'title': 'Trailer', 'titleIdeas': [], 'intro': 'About it.',
                         'chapters': [{'startUs': 0, 'title': 'A'}, {'startUs': 60000000, 'title': 'B'}, {'startUs': 120000000, 'title': 'C'}],
-                        'tags': ['hoi4']},
+                        'tags': ['skyforge']},
             'posts': {'x': 'x', 'redditTitle': 'r', 'redditBody': 'b', 'linkedin': 'l', 'discord': 'd'},
         }
         view = {'kit': kit, 'folder': 'C:/Videos/Urushi/Trailer/Publish', 'message': None}
@@ -661,11 +661,11 @@ class DesktopIpcContractTests(unittest.TestCase):
         long_title = dict(kit, youtube=dict(kit['youtube'], title='t' * 101))
         self.invalid({'channel': 'publish:save', 'payload': dict(request, kit=long_title), 'response': {'ok': True, 'value': view}})
         self.invalid({'channel': 'publish:save', 'payload': request, 'response': {'ok': True, 'value': view}})
-        community = {'name': 'r/hoi4', 'flair': 'Mod Showcase', 'titlePrefix': '[Mod]', 'note': 'n',
+        community = {'name': 'r/skyforge', 'flair': 'Mod Showcase', 'titlePrefix': '[Mod]', 'note': 'n',
                      'title': '[Mod] Trailer', 'body': 'b'}
         with_posts = dict(kit, posts=dict(kit['posts'], redditCommunities=[community]))
         self.valid({'channel': 'publish:save', 'payload': dict(request, kit=with_posts), 'response': {'ok': True, 'value': dict(view, kit=with_posts)}})
-        for wrong in [dict(community, name='hoi4'), dict(community, title='t' * 301), dict(community, extra=1)]:
+        for wrong in [dict(community, name='skyforge'), dict(community, title='t' * 301), dict(community, extra=1)]:
             self.invalid({'channel': 'publish:save', 'payload': dict(request, kit=dict(kit, posts=dict(kit['posts'], redditCommunities=[wrong]))),
                           'response': {'ok': True, 'value': view}})
 
@@ -675,7 +675,7 @@ class DesktopIpcContractTests(unittest.TestCase):
             'schema_version': '1.0', 'id': 'abc123', 'created_at': '2026-12-10T10:00:00.000Z', 'duration_us': 400000000,
             'titles': ['A title', 'Another'], 'description': 'About it.',
             'chapters': [{'start_us': 0, 'title': 'A'}, {'start_us': 60000000, 'title': 'B'}, {'start_us': 120000000, 'title': 'C'}],
-            'tags': ['hoi4'], 'posts': {'x': 'x', 'reddit_title': 'r', 'reddit_body': 'b'},
+            'tags': ['skyforge'], 'posts': {'x': 'x', 'reddit_title': 'r', 'reddit_body': 'b'},
             'thumbnails': [{'frame_time_us': 5000000, 'overlay_text': 'WOW', 'idea': 'Face'},
                            {'frame_time_us': 90000000, 'overlay_text': 'Look', 'idea': 'Map'}],
             'accepted': ['title'],

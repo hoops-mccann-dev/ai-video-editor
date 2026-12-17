@@ -328,7 +328,7 @@ test("a window is read through gdigrab by handle, with the title as the fallback
   const window: ScreenGrab = {
     method: "window",
     hwnd: "0x1a2b3c",
-    title: "Hearts of Iron IV",
+    title: "Sky Forge",
   };
   const args = segmentArguments(request({ grab: window, frameRate: 30 }));
   assert.ok(
@@ -362,14 +362,10 @@ test("a window is read through gdigrab by handle, with the title as the fallback
   assert.deepEqual(retry, {
     method: "window",
     hwnd: null,
-    title: "Hearts of Iron IV",
+    title: "Sky Forge",
   });
   assert.ok(
-    has(
-      segmentArguments(request({ grab: retry })),
-      "-i",
-      "title=Hearts of Iron IV",
-    ),
+    has(segmentArguments(request({ grab: retry })), "-i", "title=Sky Forge"),
   );
   assert.equal(fallbackGrab(retry), null);
   assert.deepEqual(

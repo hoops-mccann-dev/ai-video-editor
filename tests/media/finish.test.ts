@@ -65,7 +65,7 @@ function proposalInput() {
       { start_us: 90 * second, title: "The fix" },
       { start_us: 200 * second, title: "Testing it" },
     ],
-    tags: ["hoi4", "mod", "focus tree"],
+    tags: ["skyforge", "mod", "focus tree"],
     posts: {
       x: "Rebalanced my focus tree.",
       reddit_title: "How I rebalanced a focus tree",

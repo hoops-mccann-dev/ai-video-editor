@@ -191,11 +191,11 @@ test("a new upload is private, notifies nobody and carries the saved text", () =
     now: "2026-12-09T10:00:00.000Z",
   });
   const resource = youtubeVideoResource(
-    { ...kit, youtube: { ...kit.youtube, tags: ["a<b", "hoi4"] } },
+    { ...kit, youtube: { ...kit.youtube, tags: ["a<b", "skyforge"] } },
     options,
   );
   assert.equal(resource.snippet.title, "Tags and more");
-  assert.deepEqual(resource.snippet.tags, ["ab", "hoi4"]);
+  assert.deepEqual(resource.snippet.tags, ["ab", "skyforge"]);
   assert.equal(resource.status.privacyStatus, "private");
   assert.equal(resource.status.selfDeclaredMadeForKids, false);
   assert.ok(!("publishAt" in resource.status));

@@ -8,7 +8,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / 'scripts'))
-from audit_publication import audit_blob, audit_index
+from audit_publication import audit_blob, audit_index, audit_range
 from workspace_files import source_files, source_digest
 from write_phase_result import validate_record, validate_result, write_result
 
@@ -27,6 +27,42 @@ class PublicationTests(unittest.TestCase):
             path.write_text('safe source')
             with self.assertRaisesRegex(ValueError, 'credential'):
                 audit_index(root)
+
+    def test_private_coordination_text_rejected(self):
+        # Planted examples, assembled at run time so this file itself stays clean.
+        planted = {
+            'Agent session id': 'see ' + 'local' + '_1a2b3c4d-1111-2222-3333-444455556666 for notes',
+            'Coordinator wording': 'agreed with the ' + 'main' + ' coordinator',
+            'Private decision number': 'as decided in ' + 'D' + '-367',
+            'Path in a real Videos folder': 'C:' + '\\Users\\someone\\' + 'Videos\\Urushi\\take.mkv',
+        }
+        for label, text in planted.items():
+            with self.subTest(label=label), self.assertRaisesRegex(ValueError, label):
+                audit_blob('docs/notes.md', text.encode(), '100644')
+        for text in ('C:/Users/demo/Videos/capture.mkv', 'C:\\Users\\me\\Videos\\x.mp4', 'the coordinator process', 'D-12 and D-1234'):
+            with self.subTest(text=text):
+                audit_blob('docs/notes.md', text.encode(), '100644')
+
+    def test_range_audit_reads_every_commit_and_message(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            git = lambda *args: subprocess.run(['git', '-c', 'user.name=t', '-c', 'user.email=t@example.invalid', *args], cwd=root, check=True, capture_output=True)
+            git('init', '-q', '-b', 'main')
+            (root / 'a.md').write_text('base')
+            git('add', '.'); git('commit', '-q', '-m', 'base')
+            git('tag', 'base')
+            (root / 'a.md').write_text('as the ' + 'video' + ' coordinator said')
+            git('add', '.'); git('commit', '-q', '-m', 'add note')
+            (root / 'a.md').write_text('clean again')
+            git('add', '.'); git('commit', '-q', '-m', 'clean')
+            self.assertEqual(audit_index(root), 1)
+            with self.assertRaisesRegex(ValueError, 'Coordinator wording.*commit'):
+                audit_range(root, 'base..HEAD')
+            git('reset', '-q', '--hard', 'base')
+            (root / 'a.md').write_text('fine')
+            git('add', '.'); git('commit', '-q', '-m', 'from ' + 'D' + '-200')
+            with self.assertRaisesRegex(ValueError, 'message'):
+                audit_range(root, 'base..HEAD')
 
     def test_permitted_source_and_generated_reference(self):
         audit_blob('packages/domain/src/time.ts', b'export const value = 1;', '100644')

@@ -22,7 +22,7 @@ const proposal: PublishProposal = {
     { start_us: 60_000_000, title: "B" },
     { start_us: 120_000_000, title: "C" },
   ],
-  tags: ["hoi4"],
+  tags: ["skyforge"],
   posts: {},
   thumbnails: [
     { frame_time_us: 5_000_000, overlay_text: "WOW", idea: "Face" },
@@ -79,7 +79,10 @@ test("a field is offered only when it differs from the publish text", () => {
     ),
     false,
   );
-  assert.equal(offersField(proposal, kit({ tags: ["hoi4"] }), "tags"), false);
+  assert.equal(
+    offersField(proposal, kit({ tags: ["skyforge"] }), "tags"),
+    false,
+  );
   assert.equal(
     offersField({ ...proposal, chapters: [] }, kit(), "chapters"),
     false,

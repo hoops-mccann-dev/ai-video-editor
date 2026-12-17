@@ -1,6 +1,6 @@
 # ADR 0032: Heavy engines are written in Rust, one sidecar per job
 
-- Status: **On hold (2026-12-17, U-014/D-362)**: no further engines are written by us in Rust; FilmCraft (`storytold/filmcraft`) is an existing Rust engine and is assessed first. What is built (the short-clips module and the `urushi-engine` sidecar already shipped) stays until a replacement is proven. Earlier: accepted user requirement (2026-11-02); first module (short clips) implemented and measured on the Windows host; packaged-app and Linux-guest verification pending
+- Status: **On hold (2026-12-17, owner decision U-014)**: no further engines are written by us in Rust; FilmCraft (`storytold/filmcraft`) is an existing Rust engine and is assessed first. What is built (the short-clips module and the `urushi-engine` sidecar already shipped) stays until a replacement is proven. Earlier: accepted user requirement (2026-11-02); first module (short clips) implemented and measured on the Windows host; packaged-app and Linux-guest verification pending
 - Date: 2026-11-02
 - Scope: Where heavy, deterministic media work runs; how the Electron app talks to it; how modules migrate
 

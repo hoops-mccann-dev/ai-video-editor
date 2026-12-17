@@ -137,14 +137,14 @@ test("the plain kit works with no model: chapters, tags, posts within limits", (
   const kit = draftKit({
     kind: "video",
     id: "project-1",
-    name: "Chaos Redux trailer",
+    name: "Lantern Valley trailer",
     durationUs: 400 * second,
     tone: "casual",
     words: talk(400),
     now: "2026-11-06T10:00:00.000Z",
   });
   assert.equal(kit.writtenBy, "draft");
-  assert.equal(kit.youtube.title, "Chaos Redux trailer");
+  assert.equal(kit.youtube.title, "Lantern Valley trailer");
   assert.ok(kit.youtube.chapters.length >= 3);
   assert.equal(kit.youtube.chapters[0]!.startUs, 0);
   assert.ok(kit.posts.x.length <= 280);
@@ -170,7 +170,7 @@ test("a model's wording is used but timestamps stay the transcript's", () => {
   const base = draftKit({
     kind: "video",
     id: "project-1",
-    name: "Chaos Redux trailer",
+    name: "Lantern Valley trailer",
     durationUs: 400 * second,
     tone: "casual",
     words,
@@ -182,7 +182,7 @@ test("a model's wording is used but timestamps stay the transcript's", () => {
       titles: ["Better title", "Second idea"],
       intro: "Why this trailer exists.",
       chapterTitles: sections.map((_, index) => `Chapter ${index + 1}`),
-      tags: ["hoi4", "mod"],
+      tags: ["skyforge", "mod"],
       x: "x".repeat(400),
       redditTitle: "Reddit title",
       redditBody: "Body",

@@ -41,7 +41,7 @@ The tagline is open; candidates: "Say what you want. Watch it cut." and "Edited 
 2. **Design the motion.** Title cards, kinetic typography, lower thirds and the logo animation are authored as sealed HyperFrames compositions (the app's own graphics format), so they render through the app.
 3. **Assemble in the app.** The clips and compositions are imported into Urushi; Magic Edit tightens, `graphics.component`, transitions and sound tools add the rest; the cut is placed on the beat map; the lossless master is exported, then a smaller MP4.
 4. **Review.** Frames are decoded and looked at (every join, every graphic), and audio is checked. Weak moments are redone, not excused.
-5. **Deliver** to the owner for approval in `C:\Users\klimp\Videos`, not inside the repository.
+5. **Deliver** to the owner for approval in the owner's Videos folder, not inside the repository.
 
 ## Footage screening
 

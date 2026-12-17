@@ -35,7 +35,7 @@ const dxgiText = [
 
 test("the window listing keeps only well-formed windows from the script", () => {
   const text = [
-    `W\t0x1a2b\t1280\t720\t${b64("Hearts of Iron IV")}`,
+    `W\t0x1a2b\t1280\t720\t${b64("Sky Forge")}`,
     `W\t0x1a2b\t1280\t720\t${b64("the same handle twice")}`,
     `W\t0xFF\t1280\t720\t${b64("upper case handle")}`,
     `W\t0x77\t63\t720\t${b64("too small")}`,
@@ -50,7 +50,7 @@ test("the window listing keeps only well-formed windows from the script", () => 
     "garbage",
   ].join("\r\n");
   assert.deepEqual(parseWindowList(text), [
-    { hwnd: "0x1a2b", title: "Hearts of Iron IV", width: 1280, height: 720 },
+    { hwnd: "0x1a2b", title: "Sky Forge", width: 1280, height: 720 },
     {
       hwnd: "0x7e",
       title: "Žluťoučký kůň — 日本語",
@@ -290,7 +290,7 @@ async function fixture(
       (async () => [
         {
           hwnd: "0x1a2b3c",
-          title: "Hearts of Iron IV",
+          title: "Sky Forge",
           width: 1921,
           height: 1081,
         },
@@ -331,7 +331,7 @@ test("the dialog is offered windows by opaque id and the codecs this computer ha
     assert.deepEqual(devices.windows, [
       {
         id: "window-1a2b3c",
-        label: "Hearts of Iron IV",
+        label: "Sky Forge",
         width: 1920,
         height: 1080,
       },
@@ -505,7 +505,7 @@ test("a window is recorded by its handle from a fresh listing, then by its title
       return [
         {
           hwnd: "0x1a2b3c",
-          title: "Hearts of Iron IV",
+          title: "Sky Forge",
           width: 1921,
           height: 1081,
         },
@@ -526,7 +526,7 @@ test("a window is recorded by its handle from a fresh listing, then by its title
     const attempts = await captured(f.root);
     assert.equal(attempts.length, 2);
     assert.ok(has(attempts[0]!, "-i", "hwnd=0x1a2b3c"));
-    assert.ok(has(attempts[1]!, "-i", "title=Hearts of Iron IV"));
+    assert.ok(has(attempts[1]!, "-i", "title=Sky Forge"));
     for (const args of attempts) {
       assert.ok(has(args, "-f", "gdigrab", "-framerate", "60"));
       assert.ok(
@@ -549,7 +549,7 @@ test("a window is recorded by its handle from a fresh listing, then by its title
         : [
             {
               hwnd: "0x1a2b3c",
-              title: "Hearts of Iron IV",
+              title: "Sky Forge",
               width: 1920,
               height: 1080,
             },

@@ -56,13 +56,13 @@ async function fixture(
   const context = async (request: PublishRequest): Promise<PublishContext> =>
     request.kind === "video"
       ? {
-          projectName: "Chaos Redux: trailer?",
-          name: "Chaos Redux trailer",
+          projectName: "Lantern Valley: trailer?",
+          name: "Lantern Valley trailer",
           durationUs: 400 * second,
           words: talk(400),
         }
       : {
-          projectName: "Chaos Redux: trailer?",
+          projectName: "Lantern Valley: trailer?",
           name: "The focus tree that broke my mod",
           durationUs: 40 * second,
           words: talk(40),
@@ -105,7 +105,10 @@ const short: PublishRequest = {
 };
 
 test("everything made for a project lives in one tidy folder", () => {
-  assert.equal(safeFolderName('Chaos: Redux? <v2>/"x"'), "Chaos Redux v2 x");
+  assert.equal(
+    safeFolderName('Lantern: Valley? <v2>/"x"'),
+    "Lantern Valley v2 x",
+  );
   assert.equal(safeFolderName("ends with dots..."), "ends with dots");
   assert.equal(safeFolderName("con"), "Untitled");
   assert.equal(safeFolderName("   "), "Untitled");
@@ -131,7 +134,7 @@ test("without a model the plain text is drafted and saved in the Publish folder"
   assertPublishView(view);
   assert.equal(view.kit!.writtenBy, "draft");
   assert.match(view.message!, /Connect Claude or an API provider/u);
-  const folder = join(videos, "Urushi", "Chaos Redux trailer", "Publish");
+  const folder = join(videos, "Urushi", "Lantern Valley trailer", "Publish");
   assert.equal(view.folder, folder);
   assert.deepEqual((await readdir(folder)).sort(), [
     "youtube.json",
@@ -141,7 +144,7 @@ test("without a model the plain text is drafted and saved in the Publish folder"
   assert.match(text, /## Description/u);
   assert.match(text, /\n0:00 /u);
   const stored = await publisher.view(video);
-  assert.equal(stored.kit!.youtube.title, "Chaos Redux trailer");
+  assert.equal(stored.kit!.youtube.title, "Lantern Valley trailer");
 });
 
 test("a connected model words the text and cannot move a timestamp", async () => {
@@ -153,7 +156,7 @@ test("a connected model words the text and cannot move a timestamp", async () =>
       titles: ["A better title", "Another idea"],
       intro: "What this trailer is.",
       chapterTitles: sectionsStarts.map((_, index) => `Part ${index + 1}`),
-      tags: ["hoi4"],
+      tags: ["skyforge"],
       x: "Posted.",
       redditTitle: "Reddit",
       redditBody: "Body",
@@ -196,7 +199,7 @@ test("a short gets its own title, hashtags and file under Publish/Shorts", async
   const folder = join(
     videos,
     "Urushi",
-    "Chaos Redux trailer",
+    "Lantern Valley trailer",
     "Publish",
     "Shorts",
   );
@@ -221,7 +224,7 @@ test("edits are kept, checked and written back to the files", async () => {
     "My own title",
   );
   const text = await readFile(
-    join(videos, "Urushi", "Chaos Redux trailer", "Publish", "youtube.md"),
+    join(videos, "Urushi", "Lantern Valley trailer", "Publish", "youtube.md"),
     "utf8",
   );
   assert.match(text, /^# My own title/u);
@@ -248,7 +251,7 @@ test("Open YouTube copies the text, opens the upload page and shows the folder",
   assert.match(done.message!, /copied/u);
   assert.deepEqual(pages, ["https://www.youtube.com/upload"]);
   assert.equal(shown.at(-1), view.folder);
-  assert.ok(copied[0]!.startsWith("Chaos Redux trailer\n\n"));
+  assert.ok(copied[0]!.startsWith("Lantern Valley trailer\n\n"));
   assert.match(copied[0]!, /\nChapters\n0:00 /u);
 });
 
@@ -295,7 +298,7 @@ test("an edited short keeps its title and tags and rewrites its file", async () 
     youtube: {
       ...view.kit!.youtube,
       title: "My own short title",
-      tags: ["hoi4", "mod", "shorts"],
+      tags: ["skyforge", "mod", "shorts"],
     },
   };
   const saved = await publisher.save(short, edited);
@@ -304,7 +307,7 @@ test("an edited short keeps its title and tags and rewrites its file", async () 
     join(
       videos,
       "Urushi",
-      "Chaos Redux trailer",
+      "Lantern Valley trailer",
       "Publish",
       "Shorts",
       "The focus tree that broke my mod.md",
@@ -312,7 +315,7 @@ test("an edited short keeps its title and tags and rewrites its file", async () 
     "utf8",
   );
   assert.match(text, /^# My own short title/u);
-  assert.match(text, /hoi4, mod, shorts/u);
+  assert.match(text, /skyforge, mod, shorts/u);
 });
 
 test("a thumbnail is saved as a JPEG in the Thumbnails folder and nothing else is accepted", async () => {
@@ -321,7 +324,7 @@ test("a thumbnail is saved as a JPEG in the Thumbnails folder and nothing else i
     0xff, 0xd8, 0xff, 0xe0, 1, 2, 3, 4, 5, 0xff, 0xd9,
   ]);
   const view = await publisher.saveThumbnail(video, jpeg);
-  const folder = join(videos, "Urushi", "Chaos Redux trailer", "Thumbnails");
+  const folder = join(videos, "Urushi", "Lantern Valley trailer", "Thumbnails");
   assert.equal(view.folder, folder);
   assert.match(view.message!, /^Thumbnail saved: /u);
   assert.deepEqual(
@@ -349,19 +352,19 @@ test("a thumbnail is saved as a JPEG in the Thumbnails folder and nothing else i
 test("each community the person lists gets its own Reddit package, kept in step with edits", async () => {
   const profiles = parseCommunityProfiles([
     {
-      name: "hoi4",
+      name: "skyforge",
       flair: "Mod Showcase",
       title_prefix: "[Mod]",
       note: "Self-promotion only on Saturdays.",
     },
-    { name: "r/hoi4", flair: "duplicate" },
+    { name: "r/skyforge", flair: "duplicate" },
     { name: "not a name!" },
     { name: "r/WorldConquest", note: "No video links in the title." },
     "garbage",
   ]);
   assert.deepEqual(
     profiles.map((profile) => profile.name),
-    ["r/hoi4", "r/WorldConquest"],
+    ["r/skyforge", "r/WorldConquest"],
   );
   const { publisher, videos } = await fixture(undefined, profiles);
   const view = await publisher.draft(video);
@@ -373,10 +376,10 @@ test("each community the person lists gets its own Reddit package, kept in step 
   assert.equal(posts[1]!.title, view.kit!.posts.redditTitle);
   assert.equal(posts[0]!.body, view.kit!.posts.redditBody);
   const written = await readFile(
-    join(videos, "Urushi", "Chaos Redux trailer", "Publish", "youtube.md"),
+    join(videos, "Urushi", "Lantern Valley trailer", "Publish", "youtube.md"),
     "utf8",
   );
-  assert.match(written, /#### r\/hoi4/u);
+  assert.match(written, /#### r\/skyforge/u);
   assert.match(written, /Flair: Mod Showcase/u);
   assert.match(written, /Rules note: Self-promotion only on Saturdays\./u);
   assert.match(written, /post it yourself from your own account/u);

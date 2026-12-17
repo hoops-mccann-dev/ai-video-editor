@@ -1,6 +1,6 @@
 # B6: optional OBS bridge (U-003)
 
-Status 2026-12-10: backend built and tested against a local stand-in server. There is no renderer UI (it needs a design preview first) and it has never talked to a real OBS; that check with the owner's OBS 32.2.1 is pending.
+Status 2026-12-10: backend built and tested against a local stand-in server. There is no renderer UI (it needs a design preview first) and it has never talked to a real OBS; that check with a real OBS 32.2.1 is pending.
 
 Urushi's own recorder stays the default (U-003). The bridge is for people who keep scenes and sources in OBS: Urushi starts, pauses, resumes and stops OBS's recording, drops markers, and imports the finished file. It is off until `obs:connect`.
 
