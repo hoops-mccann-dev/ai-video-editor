@@ -603,7 +603,7 @@ export function assertRecordingFolderView(
     typeof view.path !== "string" ||
     view.path.length < 1 ||
     view.path.length > 1024 ||
-    /[ -]/u.test(view.path) ||
+    /[\u0000-\u001f\u007f]/u.test(view.path) ||
     typeof view.is_default !== "boolean" ||
     typeof view.changed !== "boolean"
   )
