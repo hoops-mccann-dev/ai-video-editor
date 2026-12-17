@@ -10,7 +10,7 @@ Written from OBS source and docs. Not yet tested on the owner's PC. Check the 5-
 
 ## 1. Import the profile
 
-1. In OBS: Profile, Import. Choose the folder `Urushi-separate-tracks`.
+1. In OBS: Profile, Import. Choose the folder `Urushi-separate-tracks`. In Settings, Output, Recording the format reads "Matroska Video (.mkv)" and the encoder "(Use stream encoder)".
 2. Switch to that profile (Profile menu).
 3. Settings, Output: check Output Mode is Advanced, Recording tab, Type Standard, Format Matroska (.mkv), Audio Track 1, 2 and 3 ticked, Encoder "Use stream encoder".
 4. Settings, Output, Streaming tab: the encoder is x264 CRF 18 (good quality, uses the CPU). If you have a graphics card, pick NVIDIA NVENC, AMD or Intel encoder instead, rate control CQP or CQ about 18 to 20. Settings, Video: 1920x1080, 30 fps (choose 60 if the game needs it).
@@ -27,7 +27,11 @@ Add a Display Capture (or Game Capture), Audio Input Capture (your microphone) a
 | Microphone | 1 and 2 |
 | Computer sound (desktop audio) | 1 and 3 |
 
-Track 1 is the mix, 2 only the microphone, 3 only the computer sound. Do not add the camera to this recording.
+Untick every other track for each source: new sources start on all tracks. Track 1 is the mix, 2 only the microphone, 3 only the computer sound.
+
+To avoid doubled sound: in Settings, Audio, set the global **Desktop Audio** and **Mic/Aux** to **Disabled** (or use them as the two sources above instead of adding new ones). The camera's own audio, if it has any, gets no ticks on tracks 1 to 3.
+
+The camera source is needed in the scene for its separate file (section 3), but it should not be part of the screen picture: put it in the scene and hide it behind the Display Capture, or shrink it off the edge of the canvas. Do not leave it visible over the screen.
 (A scene collection file is not included: sources are specific to each PC.)
 
 ## 3. The camera as its own file
@@ -52,6 +56,6 @@ Without sound in the camera file Urushi falls back to file times (about 1 second
 
 1. In Urushi, on Home ("What are we making today?"), click the **Import video** tile ("From your device"). Pick the MKV.
 2. Urushi finds the tracks and keeps its own copy. Your OBS file is never changed.
-3. Open the Full editor, click the **Camera** tool, choose **Add camera video** and pick the camera file. Urushi compares the sound and sets the offset.
+3. Click **Refine** in the step bar, then **Open full editor**, then **Add camera video** in the left column, and pick the camera file. It then shows "Camera in sync" or "Camera +x.x s"; nudge with **−0.1 s** / **+0.1 s** if needed. To see the camera, leave **Camera in a corner** and click **Layout from here**. Urushi compares the sound and sets the offset.
 
 If anything is off, tell Urushi's maker which step failed; the backend details are in `docs/urushi/B6-OBS-BRIDGE.md`.
