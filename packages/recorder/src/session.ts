@@ -9,12 +9,11 @@ import { startLoopbackHelper } from "./loopback.ts";
 import {
   audioAlignmentFilter,
   audioSources,
-  cameraQp,
+  cameraPicture,
+  cameraRateArguments,
   captureSampleRate,
   colorArguments,
-  encoderCodec,
   fallbackGrab,
-  hardwareEncoderArguments,
   parseInputStarts,
   parseProgress,
   recordsStems,
@@ -251,10 +250,14 @@ export interface TakeRecord {
   display: string;
   microphone: string | null;
   camera?: string | null;
+  /** The picture size the camera was asked for (a lean take's rate follows it). */
+  camera_size?: { width: number; height: number };
   /** How the take is stored; a take record without it is lossless. */
   quality?: "lossless" | "high_quality";
   /** The hardware encoder of a high-quality take. */
   encoder?: string;
+  /** `lean`: the take was encoded with a bitrate cap, not a quantiser. */
+  rate_profile?: "lean";
   /** How the screen was grabbed (Windows): gdigrab, ddagrab or window. */
   capture_method?: string;
   frame_rate: 30 | 60;
@@ -348,6 +351,9 @@ export class CaptureSession {
               format: {
                 quality: "high_quality" as const,
                 encoder: record.encoder as HardwareEncoder,
+                ...(record.rate_profile === "lean"
+                  ? { rate: "lean" as const }
+                  : {}),
               },
             }
           : {}),
@@ -359,6 +365,19 @@ export class CaptureSession {
                 label: String(record.camera),
                 format: "test_pattern",
                 device: "",
+                ...(record.camera_size &&
+                Number.isSafeInteger(record.camera_size.width) &&
+                Number.isSafeInteger(record.camera_size.height) &&
+                record.camera_size.width > 0 &&
+                record.camera_size.height > 0
+                  ? {
+                      mode: {
+                        width: record.camera_size.width,
+                        height: record.camera_size.height,
+                        frameRate: 30,
+                      },
+                    }
+                  : {}),
               },
         // Only whether there was a microphone matters when finishing.
         microphone:
@@ -471,13 +490,19 @@ export class CaptureSession {
   private formatRecord(): {
     quality: "lossless" | "high_quality";
     encoder?: string;
+    rate_profile?: "lean";
     capture_method?: string;
   } {
     const format = this.format;
     return {
       quality: format?.quality === "high_quality" ? "high_quality" : "lossless",
       ...(format?.quality === "high_quality"
-        ? { encoder: format.encoder }
+        ? {
+            encoder: format.encoder,
+            ...(format.rate === "lean"
+              ? { rate_profile: "lean" as const }
+              : {}),
+          }
         : {}),
       ...(this.grab ? { capture_method: this.grab.method } : {}),
     };
@@ -508,6 +533,9 @@ export class CaptureSession {
       display: this.options.request.display.label,
       microphone: audioSources(this.options.request)[0]?.label ?? null,
       camera: this.options.request.camera?.label ?? null,
+      ...(this.options.request.camera
+        ? { camera_size: cameraPicture(this.options.request.camera) }
+        : {}),
       ...this.formatRecord(),
       frame_rate: this.options.request.frameRate,
       segments,
@@ -910,9 +938,9 @@ export class CaptureSession {
     const format = this.format;
     if (format?.quality === "high_quality")
       return [
-        ...hardwareEncoderArguments(
-          format.encoder,
-          cameraQp[encoderCodec(format.encoder)],
+        ...cameraRateArguments(
+          format,
+          this.options.request.camera,
           this.frameRate,
         ),
         "-pix_fmt",

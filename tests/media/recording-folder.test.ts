@@ -330,10 +330,10 @@ test("main keeps the recordings folder in its preferences; the page cannot read 
   await assert.rejects(store.writeRecordingsFolder(folder));
 });
 
-test("the recording format preference defaults to the small preset and lossless is a stored choice", async () => {
+test("the recording format preference defaults to the lean preset and lossless is a stored choice", async () => {
   assert.deepEqual(effectiveRecordingFormat({ interfaceScale: 1 }), {
-    quality: "high_quality",
-    codec: "h264",
+    quality: "lean",
+    codec: "hevc",
     frameRate: 30,
   });
   const lossless = {

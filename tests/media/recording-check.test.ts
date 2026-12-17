@@ -490,17 +490,28 @@ const encoders = (
   hevc: hevc as HardwareEncoders["hevc"],
 });
 
-test("the small preset is the default and lossless a choice", () => {
+test("the lean preset is the default, the small preset and lossless are choices", () => {
   const both = ["h264", "hevc"] as const;
-  // Nothing asked for: the small preset in H.264.
+  // Nothing asked for: the lean preset, in HEVC when there is one.
   assert.deepEqual(resolveRecordingFormat({}, both), {
-    format: { quality: "high_quality", codec: "h264" },
+    format: { quality: "lean", codec: "hevc" },
     problem: null,
   });
-  assert.deepEqual(resolveRecordingFormat({ codec: "hevc" }, both).format, {
-    quality: "high_quality",
-    codec: "hevc",
-  });
+  assert.deepEqual(
+    resolveRecordingFormat({ quality: "high_quality" }, both).format,
+    {
+      quality: "high_quality",
+      codec: "h264",
+    },
+  );
+  assert.deepEqual(
+    resolveRecordingFormat({ quality: "high_quality", codec: "hevc" }, both)
+      .format,
+    {
+      quality: "high_quality",
+      codec: "hevc",
+    },
+  );
   // Lossless is only ever the person's choice, whatever the computer has.
   assert.deepEqual(resolveRecordingFormat({ quality: "lossless" }, []), {
     format: { quality: "lossless" },
@@ -508,6 +519,7 @@ test("the small preset is the default and lossless a choice", () => {
   });
   // HEVC missing: H.264 alone is offered, and asking for HEVC is a block.
   assert.deepEqual(resolveRecordingFormat({}, ["h264"]).problem, null);
+  assert.equal(resolveRecordingFormat({}, ["h264"]).format.quality, "lean");
   assert.equal(
     resolveRecordingFormat({ codec: "hevc" }, ["h264"]).problem,
     "codec_unavailable",
@@ -528,7 +540,7 @@ test("the small preset is the default and lossless a choice", () => {
   );
   // A computer with only HEVC picks it when no codec was asked for.
   assert.deepEqual(resolveRecordingFormat({}, ["hevc"]).format, {
-    quality: "high_quality",
+    quality: "lean",
     codec: "hevc",
   });
 });
@@ -606,10 +618,19 @@ test("the recorder resolves the format and says when it has to fall back", async
   const both = recorder(encoders("h264_amf", "hevc_amf"));
   const devices = await both.devices();
   assert.deepEqual(devices.hardware_codecs, ["h264", "hevc"]);
-  const small = await both.check(request);
+  // The default is the lean preset, in HEVC when the computer has it.
+  const lean = await both.check(request);
+  assert.equal(lean.status, "ok");
+  assert.deepEqual(lean.format, { quality: "lean", codec: "hevc" });
+  const small = await both.check({ ...request, quality: "high_quality" });
   assert.equal(small.status, "ok");
   assert.deepEqual(small.format, { quality: "high_quality", codec: "h264" });
-  const hevc = await both.check({ ...request, codec: "hevc" });
+  assert.ok(lean.bytes_per_minute < small.bytes_per_minute);
+  const hevc = await both.check({
+    ...request,
+    quality: "high_quality",
+    codec: "hevc",
+  });
   assert.deepEqual(hevc.format, { quality: "high_quality", codec: "hevc" });
   assert.ok(hevc.bytes_per_minute < small.bytes_per_minute);
   const lossless = await both.check({ ...request, quality: "lossless" });
@@ -618,7 +639,9 @@ test("the recorder resolves the format and says when it has to fall back", async
 
   const h264Only = recorder(encoders("h264_nvenc", null));
   assert.deepEqual((await h264Only.devices()).hardware_codecs, ["h264"]);
-  assert.equal((await h264Only.check(request)).status, "ok");
+  const leanH264 = await h264Only.check(request);
+  assert.equal(leanH264.status, "ok");
+  assert.deepEqual(leanH264.format, { quality: "lean", codec: "h264" });
   const noHevc = await h264Only.check({ ...request, codec: "hevc" });
   assert.equal(noHevc.status, "block");
   assert.deepEqual(

@@ -6,6 +6,10 @@ import {
   type RecordingCodec,
   type RecordingQuality,
 } from "./recording-view.ts";
+import {
+  leanCameraBitsPerSecond,
+  leanScreenBitsPerSecond,
+} from "./recording-rates.ts";
 
 /**
  * The recording check: what main can tell the person before Record is
@@ -165,7 +169,9 @@ export interface TakeSettings {
 
 /** What a take is stored as: lossless, or the small preset in a codec. */
 export type RecordingFormat =
-  { quality: "lossless" } | { quality: "high_quality"; codec: RecordingCodec };
+  | { quality: "lossless" }
+  | { quality: "high_quality"; codec: RecordingCodec }
+  | { quality: "lean"; codec: RecordingCodec };
 
 export interface TakeEstimate {
   /** Whole bytes per minute of recording, by part, and in total. */
@@ -200,23 +206,41 @@ export function estimateTakeBytesPerMinute(
     positive(size.width, "width") * positive(size.height, "height");
   const lossless = settings.format.quality === "lossless";
   const codec =
-    settings.format.quality === "high_quality" ? settings.format.codec : null;
+    settings.format.quality === "lossless" ? null : settings.format.codec;
+  const lean = settings.format.quality === "lean";
   // Lossless is intra-only: bytes follow the frame rate. The small preset is
   // planned at its measured rate (see hardwarePlanningFrameRate).
   const screenRate = lossless ? rate : hardwarePlanningFrameRate;
-  const screen =
-    (pixels(settings) *
-      screenRate *
-      60 *
-      screenBitsPerPixel[codec ?? "lossless"]) /
-    8;
+  // The lean preset is a bitrate cap, so its size is the rate itself.
+  const screen = lean
+    ? (leanScreenBitsPerSecond(
+        codec!,
+        Math.max(1, settings.width),
+        Math.max(1, settings.height),
+        rate,
+      ) *
+        60) /
+      8
+    : (pixels(settings) *
+        screenRate *
+        60 *
+        screenBitsPerPixel[codec ?? "lossless"]) /
+      8;
   const cameraRate = lossless ? rate : cameraPlanningFrameRate;
   const camera = settings.camera
-    ? (pixels(settings.camera) *
-        cameraRate *
-        60 *
-        cameraBitsPerPixel[codec ?? "lossless"]) /
-      8
+    ? lean
+      ? (leanCameraBitsPerSecond(
+          codec!,
+          Math.max(1, settings.camera.width),
+          Math.max(1, settings.camera.height),
+        ) *
+          60) /
+        8
+      : (pixels(settings.camera) *
+          cameraRate *
+          60 *
+          cameraBitsPerPixel[codec ?? "lossless"]) /
+        8
     : 0;
   // 16-bit PCM: two bytes per sample per channel.
   const audio =
@@ -319,6 +343,8 @@ export interface RecordingCheckView {
   per_hour_bytes: {
     lossless: number | null;
     high_quality: number | null;
+    /** The default preset, "Smaller files" (a bitrate cap). */
+    lean: number | null;
   };
   /** Minutes of recording that fit safely; null when free space is unknown. */
   minutes: number | null;
@@ -364,14 +390,21 @@ export function resolveRecordingFormat(
   const lossless: RecordingFormat = { quality: "lossless" };
   if (request.quality === "lossless")
     return { format: lossless, problem: null };
+  // Omitted quality is the lean preset: HEVC when this computer has it, else
+  // H.264 at a higher rate (recording-rates.ts). The small preset keeps its
+  // own order (H.264 first).
+  const quality = request.quality ?? "lean";
   const codec =
-    request.codec ?? recordingCodecs.find((item) => available.includes(item));
+    request.codec ??
+    (quality === "lean"
+      ? (["hevc", "h264"] as const).find((item) => available.includes(item))
+      : recordingCodecs.find((item) => available.includes(item)));
   if (codec === undefined)
     return {
       format: lossless,
       problem: request.quality === undefined ? "fallback" : "no_encoder",
     };
-  const format: RecordingFormat = { quality: "high_quality", codec };
+  const format: RecordingFormat = { quality, codec };
   if (available.includes(codec)) return { format, problem: null };
   return {
     format,
@@ -412,6 +445,12 @@ export interface RecordingCheckFacts {
    * format is lossless).
    */
   highQualityCodec?: RecordingCodec | null;
+  /**
+   * The codec the lean preset would use here (HEVC when the computer has it,
+   * else H.264), null without a hardware encoder; when omitted, the format's
+   * own codec if it is lean, else HEVC.
+   */
+  leanCodec?: RecordingCodec | null;
 }
 
 /** The worst of two severities. */
@@ -421,6 +460,37 @@ function worst(
 ): RecordingCheckStatus {
   const order = ["ok", "warn", "block"] as const;
   return order[Math.max(order.indexOf(a), order.indexOf(b))]!;
+}
+
+/**
+ * The size model of the take the facts describe, in `format` (the request's
+ * own by default): the same estimate the check words and the disk watch of a
+ * running take starts from.
+ */
+export function estimateForFacts(
+  facts: RecordingCheckFacts,
+  format: RecordingFormat = facts.format,
+): TakeEstimate {
+  const size = facts.screen ?? { width: 0, height: 0 };
+  const hasSound =
+    facts.microphone === "present" || facts.computerSound === "present";
+  return estimateTakeBytesPerMinute({
+    width: size.width,
+    height: size.height,
+    frameRate: facts.frameRate,
+    format,
+    camera:
+      facts.camera.state === "present"
+        ? { width: facts.camera.width, height: facts.camera.height }
+        : null,
+    audioChannels: hasSound ? 2 : 0,
+    sampleRate: 48_000,
+    // Both sounds recorded: each also kept as its own file.
+    stemFiles:
+      facts.microphone === "present" && facts.computerSound === "present"
+        ? 2
+        : 0,
+  });
 }
 
 /**
@@ -461,25 +531,7 @@ export function checkRecording(facts: RecordingCheckFacts): RecordingCheckView {
     add("warn", "microphone", recordingCheckMessages.noSound);
 
   // The size of a take, from what will actually be recorded.
-  const size = facts.screen ?? { width: 0, height: 0 };
-  const take = (format: RecordingFormat) =>
-    estimateTakeBytesPerMinute({
-      width: size.width,
-      height: size.height,
-      frameRate: facts.frameRate,
-      format,
-      camera:
-        facts.camera.state === "present"
-          ? { width: facts.camera.width, height: facts.camera.height }
-          : null,
-      audioChannels: hasSound ? 2 : 0,
-      sampleRate: 48_000,
-      // Both sounds recorded: each also kept as its own file.
-      stemFiles:
-        facts.microphone === "present" && facts.computerSound === "present"
-          ? 2
-          : 0,
-    });
+  const take = (format: RecordingFormat) => estimateForFacts(facts, format);
   const estimate = take(facts.format);
   const perMinute = Math.max(1, estimate.total);
   const peak = Math.max(1, estimate.peak);
@@ -489,6 +541,12 @@ export function checkRecording(facts: RecordingCheckFacts): RecordingCheckView {
         ? facts.format.codec
         : "h264"
       : facts.highQualityCodec;
+  const leanCodec =
+    facts.leanCodec === undefined
+      ? facts.format.quality === "lean"
+        ? facts.format.codec
+        : "hevc"
+      : facts.leanCodec;
   const perHour = (format: RecordingFormat) =>
     Math.max(1, take(format).total * 60);
   const planned = facts.plannedMinutes ?? defaultPlannedMinutes;
@@ -526,8 +584,7 @@ export function checkRecording(facts: RecordingCheckFacts): RecordingCheckView {
     free_bytes: facts.freeBytes,
     format: {
       quality: facts.format.quality,
-      codec:
-        facts.format.quality === "high_quality" ? facts.format.codec : null,
+      codec: facts.format.quality === "lossless" ? null : facts.format.codec,
     },
     folder: { path: facts.folder.path, is_default: facts.folder.isDefault },
     bytes_per_minute: perMinute,
@@ -537,6 +594,10 @@ export function checkRecording(facts: RecordingCheckFacts): RecordingCheckView {
         highCodec === null
           ? null
           : perHour({ quality: "high_quality", codec: highCodec }),
+      lean:
+        leanCodec === null
+          ? null
+          : perHour({ quality: "lean", codec: leanCodec }),
     },
     minutes,
     problems,
@@ -599,15 +660,14 @@ export function assertRecordingCheckView(
     "problems",
   ]);
   const format = exact(view.format, ["quality", "codec"]);
-  if (!["high_quality", "lossless"].includes(format.quality as string))
+  if (!["lean", "high_quality", "lossless"].includes(format.quality as string))
     invalid();
   if (
     format.codec !== null &&
     !recordingCodecs.includes(format.codec as RecordingCodec)
   )
     invalid();
-  if ((format.quality === "high_quality") !== (format.codec !== null))
-    invalid();
+  if ((format.quality !== "lossless") !== (format.codec !== null)) invalid();
   const folder = exact(view.folder, ["path", "is_default"]);
   if (
     typeof folder.path !== "string" ||
@@ -620,8 +680,12 @@ export function assertRecordingCheckView(
   if (!["ok", "warn", "block"].includes(view.status as string)) invalid();
   if (view.free_bytes !== null) whole(view.free_bytes, Number.MAX_SAFE_INTEGER);
   whole(view.bytes_per_minute, Number.MAX_SAFE_INTEGER);
-  const perHour = exact(view.per_hour_bytes, ["lossless", "high_quality"]);
-  for (const key of ["lossless", "high_quality"] as const)
+  const perHour = exact(view.per_hour_bytes, [
+    "lossless",
+    "high_quality",
+    "lean",
+  ]);
+  for (const key of ["lossless", "high_quality", "lean"] as const)
     if (perHour[key] !== null) whole(perHour[key], Number.MAX_SAFE_INTEGER);
   if (view.minutes !== null) whole(view.minutes, maxReportedMinutes);
   if (!Array.isArray(view.problems) || view.problems.length > 16) invalid();

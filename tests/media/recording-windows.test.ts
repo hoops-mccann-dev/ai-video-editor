@@ -373,6 +373,7 @@ test("a screen is recorded with ddagrab at the chosen rate in the small preset",
       ...start,
       display_id: "display-2",
       frame_rate: 60,
+      quality: "high_quality",
     });
     await f.recorder.cancel();
     const [args] = await captured(f.root);
@@ -480,7 +481,7 @@ test("a start that fails through ddagrab is retried once through gdigrab, in the
   const f = await fixture({ failWhen: "ddagrab" });
   try {
     await f.recorder.devices();
-    await f.recorder.start(start);
+    await f.recorder.start({ ...start, quality: "high_quality" });
     const attempts = await captured(f.root);
     assert.equal(attempts.length, 2);
     assert.ok(attempts[0]!.some((arg) => arg.startsWith("ddagrab")));

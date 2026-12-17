@@ -36,13 +36,16 @@ export type RecordingCodec = "h264" | "hevc";
 export const recordingCodecs: readonly RecordingCodec[] = ["h264", "hevc"];
 
 /**
- * How a take is stored. `high_quality` is the small preset: a hardware
+ * How a take is stored. `lean` ("Smaller files", the default) is a hardware
+ * encode with a bitrate cap (HEVC, else H.264; recording-rates.ts).
+ * `high_quality` is the small preset: a hardware
  * encoder at constant quality (the default whenever this computer has one).
  * `lossless` keeps every captured sample (FFV1); it is a deliberate choice for
  * footage that will be edited heavily (ADR 0009 departure, docs/06).
  */
-export type RecordingQuality = "high_quality" | "lossless";
+export type RecordingQuality = "lean" | "high_quality" | "lossless";
 export const recordingQualities: readonly RecordingQuality[] = [
+  "lean",
   "high_quality",
   "lossless",
 ];
@@ -211,6 +214,7 @@ export const recordingIssues = Object.freeze({
     "The computer sound could not be recorded. Turn off Record computer sound, or try again.",
   interrupted:
     "Recording stopped unexpectedly. The part recorded so far was kept.",
+  diskFull: "Recording stopped: the disk is full. The take is saved.",
   finish: "The recording could not be saved. Try recording again.",
   extras:
     "The recording was saved, but its markers or separate sound files could not be kept.",
@@ -225,6 +229,13 @@ export const recordingIssues = Object.freeze({
   regionUnavailable:
     "Recording part of the screen is not available on this device.",
 } as const);
+
+/**
+ * The warning the bar shows while the drive runs low (the one message with a
+ * number in it): "Disk nearly full: about 12 minutes left".
+ */
+export const diskNearlyFullPattern =
+  /^Disk nearly full: about \d{1,5} minutes? left$/u;
 
 const messages = new Set<string>(Object.values(recordingIssues));
 const statuses = new Set<string>([
@@ -278,7 +289,11 @@ function id(value: unknown): void {
 }
 
 function message(value: unknown): void {
-  if (value !== null && (typeof value !== "string" || !messages.has(value)))
+  if (
+    value !== null &&
+    (typeof value !== "string" ||
+      !(messages.has(value) || diskNearlyFullPattern.test(value)))
+  )
     invalid();
 }
 

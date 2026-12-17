@@ -257,7 +257,7 @@
       }
     },
     "recordingFormat": {
-      "description": "How new recordings are stored (Settings). The small hardware preset in H.264 at 30 fps when absent; lossless is a deliberate choice (docs/06, owner decision U-009). The recordings folder is not a preference the page can see or set.",
+      "description": "How new recordings are stored (Settings). The lean preset (Smaller files: HEVC, else H.264, at a bitrate cap) at 30 fps when absent; lossless is a deliberate choice (docs/06, owner decision U-009). The recordings folder is not a preference the page can see or set.",
       "type": "object",
       "additionalProperties": false,
       "required": [
@@ -268,6 +268,7 @@
       "properties": {
         "quality": {
           "enum": [
+            "lean",
             "high_quality",
             "lossless"
           ]

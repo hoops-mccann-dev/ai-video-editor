@@ -5909,8 +5909,14 @@
             "This computer cannot record in the chosen video format. Choose H.264, or lossless.",
             "The recordings folder is not available. Connect its drive, or choose another folder or the default one.",
             "That folder cannot be written to. Choose another folder.",
-            "The recording was saved, but its markers or separate sound files could not be kept."
+            "The recording was saved, but its markers or separate sound files could not be kept.",
+            "Recording stopped: the disk is full. The take is saved."
           ]
+        },
+        {
+          "description": "The warning of a running take whose drive is running low.",
+          "type": "string",
+          "pattern": "^Disk nearly full: about [0-9]{1,5} minutes? left$"
         }
       ]
     },
@@ -6261,7 +6267,7 @@
         },
         "quality": {
           "description": "The small hardware preset or lossless. Omitted means the small preset when this computer has a hardware encoder and lossless (with a warning in the check) when it has none; asking for the small preset without an encoder is refused.",
-          "enum": ["high_quality", "lossless"]
+          "enum": ["lean", "high_quality", "lossless"]
         },
         "codec": {
           "description": "The small preset's codec; omitted means H.264. HEVC is refused when this computer cannot encode it.",
@@ -8279,13 +8285,13 @@
           }
         },
         "recordingFormat": {
-          "description": "How new recordings are stored (Settings). The small hardware preset in H.264 at 30 fps when absent; lossless is a deliberate choice (docs/06, owner decision U-009). The recordings folder is not a preference the page can see or set.",
+          "description": "How new recordings are stored (Settings). The lean preset (Smaller files: HEVC, else H.264, at a bitrate cap) at 30 fps when absent; lossless is a deliberate choice (docs/06, owner decision U-009). The recordings folder is not a preference the page can see or set.",
           "type": "object",
           "additionalProperties": false,
           "required": ["quality", "codec", "frameRate"],
           "properties": {
             "quality": {
-              "enum": ["high_quality", "lossless"]
+              "enum": ["lean", "high_quality", "lossless"]
             },
             "codec": {
               "enum": ["h264", "hevc"]
@@ -12532,7 +12538,7 @@
           "required": ["quality", "codec"],
           "properties": {
             "quality": {
-              "enum": ["high_quality", "lossless"]
+              "enum": ["lean", "high_quality", "lossless"]
             },
             "codec": {
               "anyOf": [
@@ -12550,8 +12556,14 @@
           "description": "Bytes an hour of each format needs at the chosen screen, frame rate, camera and sound, from the same estimate as bytes_per_minute; null when this computer cannot record that format (the small one without a hardware encoder).",
           "type": "object",
           "additionalProperties": false,
-          "required": ["lossless", "high_quality"],
+          "required": ["lossless", "high_quality", "lean"],
           "properties": {
+            "lean": {
+              "anyOf": [
+                { "type": "null" },
+                { "type": "integer", "minimum": 0, "maximum": 9007199254740991 }
+              ]
+            },
             "lossless": {
               "anyOf": [
                 { "type": "null" },
