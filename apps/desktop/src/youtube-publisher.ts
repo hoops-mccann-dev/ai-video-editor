@@ -29,7 +29,7 @@ import {
   type YoutubeClientConfig,
 } from "./youtube-oauth.ts";
 import {
-  hashFile,
+  hashFileCached,
   mimeFor,
   resumableUpload,
   setThumbnail,
@@ -63,6 +63,9 @@ const largest = 256 * 1024 * 1024 * 1024;
 export class YoutubePublisher {
   private readonly options: YoutubePublisherOptions;
   private active: Job | null = null;
+  /** The upload being set up (before it is active) and a cancel that landed then. */
+  private starting: string | null = null;
+  private cancelWhileStarting: string | null = null;
   private readonly finished = new Map<string, YoutubeUploadView>();
 
   constructor(options: YoutubePublisherOptions) {
@@ -130,12 +133,43 @@ export class YoutubePublisher {
   async start(
     request: PublishRequest,
     choices: YoutubeUploadChoices | undefined,
+    /** A specific exported file (the finish pipeline's); otherwise the newest export. */
+    fileOverride?: string,
+    /**
+     * Never continue an earlier upload session: the finish pipeline only
+     * ever continues a session it opened itself, so a session an earlier
+     * upload opened with other choices is dropped and a new one is opened.
+     */
+    freshSession = false,
   ): Promise<YoutubeUploadView> {
     const key = this.key(request);
     if (this.active && this.busy())
       return this.active.key === key
         ? this.active.view
         : this.baseView(request, "failed", "Another upload is still running.");
+    this.starting = key;
+    this.cancelWhileStarting = null;
+    try {
+      return await this.begin(
+        request,
+        choices,
+        fileOverride,
+        freshSession,
+        key,
+      );
+    } finally {
+      this.starting = null;
+      this.cancelWhileStarting = null;
+    }
+  }
+
+  private async begin(
+    request: PublishRequest,
+    choices: YoutubeUploadChoices | undefined,
+    fileOverride: string | undefined,
+    freshSession: boolean,
+    key: string,
+  ): Promise<YoutubeUploadView> {
     const config = await readYoutubeConfig(this.options.directory);
     if (!config)
       return this.baseView(
@@ -146,7 +180,7 @@ export class YoutubePublisher {
     const fail = (message: string) => this.baseView(request, "failed", message);
     const kit = await this.options.kit(request);
     if (!kit) return fail("Write the text first.");
-    const file = await this.options.videoFile(request);
+    const file = fileOverride ?? (await this.options.videoFile(request));
     if (!file)
       return fail(
         request.kind === "video"
@@ -175,14 +209,20 @@ export class YoutubePublisher {
     };
     this.active = job;
     this.finished.delete(key);
-    void this.run(job, config, kit, file, resolved).finally(() => {
-      if (this.active === job) this.active = null;
-    });
+    // A cancel that arrived while this was being set up still counts.
+    if (this.cancelWhileStarting === key) job.controller.abort();
+    void this.run(job, config, kit, file, resolved, freshSession).finally(
+      () => {
+        if (this.active === job) this.active = null;
+      },
+    );
     return job.view;
   }
 
   async cancel(request: PublishRequest): Promise<YoutubeUploadView> {
-    if (this.active?.key === this.key(request)) this.active.controller.abort();
+    const key = this.key(request);
+    if (this.active?.key === key) this.active.controller.abort();
+    else if (this.starting === key) this.cancelWhileStarting = key;
     return this.status(request);
   }
 
@@ -214,12 +254,14 @@ export class YoutubePublisher {
     kit: PublishKit,
     file: string,
     options: ReturnType<typeof resolveUploadOptions>,
+    freshSession: boolean,
   ): Promise<void> {
     const { ledger, auth } = this.options;
     const { request } = job;
     const subject = { kind: request.kind, id: request.subject_id };
     const signal = job.controller.signal;
     try {
+      if (signal.aborted) throw new YoutubeError("Cancelled.");
       const connection = await auth.connected();
       if (!connection.connected) {
         this.set(
@@ -246,7 +288,7 @@ export class YoutubePublisher {
         pending.mtime_ms === info.mtimeMs;
       const sha256 = same
         ? pending.sha256
-        : await hashFile(file, signal, (read) =>
+        : await hashFileCached(file, info.size, info.mtimeMs, signal, (read) =>
             this.set(job, "checking", "Checking the file.", {
               sent: read,
               total: info.size,
@@ -269,7 +311,7 @@ export class YoutubePublisher {
           return;
         }
       }
-      let session = same ? pending.session : null;
+      let session = same && !freshSession ? pending.session : null;
       const keep = async (address: string | null) => {
         session = address;
         await ledger.savePending(request.project_id, request.subject_id, {
@@ -281,6 +323,7 @@ export class YoutubePublisher {
         });
       };
       await keep(session);
+      if (signal.aborted) throw new YoutubeError("Cancelled.");
 
       this.set(
         job,

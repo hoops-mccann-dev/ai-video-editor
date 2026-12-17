@@ -56,6 +56,7 @@ Goal: a real sample is imported, edited automatically and by hand, captioned, mi
 | E1 | Research current YouTube Data API, Reddit API access policy and other platforms (terms, scopes, quotas, review). Record the limits. |
 | E2 | YouTube: the owner's own OAuth client, resumable private upload, thumbnail, schedule, receipts and history, duplicate guard. |
 | E3 | Reddit: official API only if access is granted; otherwise a prepared post package per community with its rules. **Backend built 2026-12-10 (U-008):** the person's community list (`reddit:communities-get`/`-save`), one package per community with the title format, flair, rules checklist and the video link when an upload receipt exists, copy and open-submit-page (the app never posts); `tests/media/reddit-communities.test.ts`. The Publish dialog section awaits a design preview. |
+| E5 | **Finish and publish, backend built 2026-12-10 (U-013):** `finish:start` exports the chosen YouTube presets, writes the text (Claude proposal into fields the person has not edited, otherwise the plain draft), draws the first thumbnail concept when none is saved, optionally renders the proposed Shorts and prepares a private upload that waits for `finish:approve`; `docs/urushi/FINISH-AND-PUBLISH.md`, `tests/media/finish.test.ts`. The window awaits a design preview; the live private upload is still checkpoint E. |
 | E4 | **Checkpoint E**: the owner connects the account through the official flow and approves a private test upload. |
 
 ## Gate F: Zero-to-Hero readiness

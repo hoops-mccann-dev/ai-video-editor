@@ -371,6 +371,7 @@ export async function hashFile(
   signal: AbortSignal,
   onBytes: (read: number) => void,
 ): Promise<string> {
+  if (signal.aborted) throw new YoutubeError("Cancelled.");
   const hash = createHash("sha256");
   let read = 0;
   const stream = createReadStream(file, { highWaterMark: 4 * 1024 * 1024 });
@@ -387,6 +388,28 @@ export async function hashFile(
     signal.removeEventListener("abort", stop);
   }
   return hash.digest("hex");
+}
+
+const hashes = new Map<string, string>();
+
+/**
+ * The same hash, computed once for a file that has not changed (path, size
+ * and modified time), so a finish run does not read a large export twice.
+ */
+export async function hashFileCached(
+  file: string,
+  size: number,
+  mtimeMs: number,
+  signal: AbortSignal,
+  onBytes: (read: number) => void,
+): Promise<string> {
+  const key = `${file}\u0000${size}\u0000${mtimeMs}`;
+  const known = hashes.get(key);
+  if (known) return known;
+  const value = await hashFile(file, signal, onBytes);
+  hashes.set(key, value);
+  while (hashes.size > 8) hashes.delete(hashes.keys().next().value!);
+  return value;
 }
 
 interface LedgerEntry extends YoutubeReceipt {

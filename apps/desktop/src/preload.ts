@@ -161,6 +161,13 @@ import {
   assertExportView,
 } from "../../../packages/domain/src/export-view.ts";
 import {
+  assertFinishProjectRequest,
+  assertFinishRunRequest,
+  assertFinishStartRequest,
+  assertFinishView,
+  assertFinishViewOrNull,
+} from "../../../packages/domain/src/finish-view.ts";
+import {
   assertRenderQueueEnqueueRequest,
   assertRenderQueueJobRequest,
   assertRenderQueueRequest,
@@ -980,6 +987,31 @@ const bridge: DesktopBridge = {
       request,
       assertYoutubeUploadView,
     );
+  },
+  startFinish: (request) => {
+    assertFinishStartRequest(request);
+    return invoke(channels.finishStart, request, assertFinishView);
+  },
+  getFinish: (request) => {
+    assertFinishProjectRequest(request);
+    return invoke(channels.finishGet, request, assertFinishViewOrNull);
+  },
+  approveFinish: (request) => {
+    assertFinishRunRequest(request);
+    return invoke(channels.finishApprove, request, assertFinishView);
+  },
+  cancelFinish: (request) => {
+    assertFinishRunRequest(request);
+    return invoke(channels.finishCancel, request, assertFinishView);
+  },
+  onFinishChanged: (listener) => {
+    if (typeof listener !== "function")
+      throw new Error("Invalid finish listener");
+    const receive = (_event: Electron.IpcRendererEvent, value: unknown) => {
+      listener(reply(value, assertFinishView));
+    };
+    ipcRenderer.on(channels.finishChanged, receive);
+    return () => ipcRenderer.removeListener(channels.finishChanged, receive);
   },
   getRedditCommunities: () =>
     invoke(channels.redditCommunitiesGet, undefined, assertRedditCommunityList),

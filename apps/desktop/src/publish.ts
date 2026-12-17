@@ -31,6 +31,7 @@ import {
   type RedditCommunityProfile,
   type TranscriptSection,
 } from "../../../packages/domain/src/publish.ts";
+import { untouchedProposalFields } from "../../../packages/domain/src/finish-view.ts";
 import {
   applyProposalFields,
   assertPublishProposal,
@@ -284,6 +285,28 @@ export class Publisher {
       ),
       message: null,
     };
+  }
+
+  /**
+   * The plain text written from the transcript, not saved: what an untouched
+   * kit looks like. The finish pipeline compares it with the saved text to
+   * tell which fields the person has changed.
+   */
+  async baselineKit(request: PublishRequest): Promise<PublishKit> {
+    const context = await this.options.context(request);
+    const previous = await this.read(request);
+    return draftKit({
+      kind: request.kind,
+      id: request.subject_id,
+      name: context.name,
+      durationUs: context.durationUs,
+      tone: request.tone ?? previous?.tone ?? publishTones[0]!,
+      words: context.words,
+      now: previous?.updatedAt ?? this.options.now(),
+      ...(request.kind === "video" && context.markers
+        ? { markers: context.markers }
+        : {}),
+    });
   }
 
   /** Writes the text: with a connected model when there is one, plainly otherwise. */
@@ -688,6 +711,12 @@ export class Publisher {
    */
   async acceptProposal(
     request: PublishProposalAcceptRequest,
+    /**
+     * The finish pipeline's accept: only fields still equal to the plain
+     * draft are taken, judged against the text as saved at this moment, so
+     * words the person typed while Claude worked are never replaced.
+     */
+    onlyUntouched = false,
   ): Promise<PublishProposalView> {
     const { proposal_id, fields, title_index, ...base } = request;
     const proposal = await this.readProposal(base.project_id);
@@ -710,11 +739,26 @@ export class Publisher {
         now: this.options.now(),
         ...(context.markers ? { markers: context.markers } : {}),
       });
-    const next = applyProposalFields(kit, proposal, fields, title_index ?? 0);
+    let taken = fields;
+    if (onlyUntouched) {
+      const baseline = draftKit({
+        kind: "video",
+        id: base.subject_id,
+        name: context.name,
+        durationUs: context.durationUs,
+        tone: base.tone ?? kit.tone,
+        words: context.words,
+        now: kit.updatedAt,
+        ...(context.markers ? { markers: context.markers } : {}),
+      });
+      const open = untouchedProposalFields(kit, baseline, proposal);
+      taken = fields.filter((field) => open.includes(field));
+    }
+    const next = applyProposalFields(kit, proposal, taken, title_index ?? 0);
     const saved = await this.save(base, next);
     const updated: PublishProposal = {
       ...proposal,
-      accepted: [...new Set([...proposal.accepted, ...fields])],
+      accepted: [...new Set([...proposal.accepted, ...taken])],
     };
     await this.storeProposal(updated, base.project_id);
     return {
