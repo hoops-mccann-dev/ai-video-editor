@@ -131,3 +131,45 @@ export function idleCameraView(projectId: string): CameraView {
     height: null,
   };
 }
+
+/**
+ * What lining a camera file up with the recording found: from the two files'
+ * sound, from their file times, or nothing (the offset is then left alone).
+ */
+export interface CameraAlignView {
+  schema_version: "1.0";
+  project_id: string;
+  method: "audio" | "file_times" | "none";
+  /** The offset now stored; unchanged when `method` is "none". */
+  offset_us: number;
+  /** 0..1 for "audio"; null otherwise. */
+  confidence: number | null;
+}
+
+export function assertCameraAlignView(
+  value: unknown,
+): asserts value is CameraAlignView {
+  const record = exact(value, [
+    "schema_version",
+    "project_id",
+    "method",
+    "offset_us",
+    "confidence",
+  ]);
+  if (
+    record.schema_version !== "1.0" ||
+    typeof record.project_id !== "string" ||
+    !idPattern.test(record.project_id) ||
+    !["audio", "file_times", "none"].includes(record.method as string) ||
+    !Number.isSafeInteger(record.offset_us) ||
+    Math.abs(record.offset_us as number) > cameraOffsetRangeUs
+  )
+    invalid();
+  if (record.method === "audio") {
+    if (
+      typeof record.confidence !== "number" ||
+      !(record.confidence >= 0 && record.confidence <= 1)
+    )
+      invalid();
+  } else if (record.confidence !== null) invalid();
+}

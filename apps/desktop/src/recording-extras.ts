@@ -188,8 +188,10 @@ export class RecordingExtras {
     const target = this.file(mediaId);
     assertRecordingMarkers(capture.markers);
     let stems: ExtrasRecord["stems"] = null;
+    const folder = path.join(this.root, mediaId);
+    // Keeping no separate sounds drops any kept earlier (a changed mapping).
+    if (!capture.stems) await rm(folder, { recursive: true, force: true });
     if (capture.stems) {
-      const folder = path.join(this.root, mediaId);
       await mkdir(folder, { recursive: true, mode: 0o700 });
       const place = async (
         source: { path: string; sha256: string; sizeBytes: number },

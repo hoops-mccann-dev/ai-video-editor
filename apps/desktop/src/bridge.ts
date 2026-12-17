@@ -76,10 +76,16 @@ import type {
   SoundsView,
 } from "../../../packages/domain/src/sound-view.ts";
 import type {
+  CameraAlignView,
   CameraOffsetRequest,
   CameraRequest,
   CameraView,
 } from "../../../packages/domain/src/camera-view.ts";
+import type {
+  AudioTracksRequest,
+  AudioTracksSetRequest,
+  AudioTracksView,
+} from "../../../packages/domain/src/audio-tracks-view.ts";
 import type {
   ShortClipRequest,
   ShortClipsView,
@@ -293,6 +299,12 @@ export interface DesktopBridge {
   /** Opens a file dialog; resolves with the unchanged view when cancelled. */
   chooseCamera(request: CameraRequest): Promise<Reply<CameraView>>;
   setCameraOffset(request: CameraOffsetRequest): Promise<Reply<CameraView>>;
+  /** Lines the camera up with the recording from their sound or file times. */
+  alignCamera(request: CameraRequest): Promise<Reply<CameraAlignView>>;
+  getAudioTracks(request: AudioTracksRequest): Promise<Reply<AudioTracksView>>;
+  setAudioTracks(
+    request: AudioTracksSetRequest,
+  ): Promise<Reply<AudioTracksView>>;
   removeCamera(request: CameraRequest): Promise<Reply<CameraView>>;
   applyManualTransition(
     request: ManualTransitionRequest,
@@ -590,6 +602,9 @@ export const channels = Object.freeze({
   cameraGet: "camera:get",
   cameraChoose: "camera:choose",
   cameraOffset: "camera:offset",
+  cameraAlign: "camera:align",
+  audioTracksGet: "media:audio-tracks",
+  audioTracksSet: "media:audio-tracks-set",
   cameraRemove: "camera:remove",
   projectManualTransition: "projects:manual-transition",
   projectManualTransitionRemove: "projects:manual-transition-remove",

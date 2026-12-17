@@ -250,6 +250,7 @@ import {
   type SoundsView,
 } from "../../../packages/domain/src/sound-view.ts";
 import {
+  assertCameraAlignView,
   assertCameraOffsetRequest,
   assertCameraRequest,
   assertCameraView,
@@ -266,6 +267,13 @@ import {
   SoundAssetStore,
 } from "../../../packages/project-store/src/sounds.ts";
 import { CameraLinks } from "./camera-links.ts";
+import { alignCameraFiles } from "./camera-alignment.ts";
+import { AudioTrackMaps } from "./audio-track-maps.ts";
+import {
+  assertAudioTracksRequest,
+  assertAudioTracksSetRequest,
+  assertAudioTracksView,
+} from "../../../packages/domain/src/audio-tracks-view.ts";
 import { planLayouts } from "../../../packages/domain/src/layout-plan.ts";
 import type { CameraSource } from "../../../packages/media-engine/src/camera-layer.ts";
 import { type LayoutChange } from "../../../packages/domain/src/layouts.ts";
@@ -1016,6 +1024,15 @@ async function start(): Promise<void> {
     path.join(userData, "media-library"),
     mediaExecutables,
   );
+  // Imported files with several audio tracks (an OBS recording): which are
+  // the microphone and computer sound, kept as separate sound files.
+  const audioTrackMaps = new AudioTrackMaps({
+    root: path.join(userData, "audio-track-maps"),
+    ffmpeg: mediaExecutables.ffmpeg,
+    staging: path.join(userData, "audio-track-staging"),
+    extras: recordingExtras,
+    library,
+  });
   const projectRoot = path.join(userData, "project-store");
   const projects = new ProjectStore(projectRoot, library);
   const drafts = new DraftTransactionStore(projectRoot, projects);
@@ -1902,6 +1919,7 @@ async function start(): Promise<void> {
     importRecording: obsRecordingImporter({
       library,
       extras: recordingExtras,
+      tracks: audioTrackMaps,
     }),
   });
   obsBridge = obs;
@@ -4209,6 +4227,7 @@ async function start(): Promise<void> {
         controller.signal,
       );
       assertMediaSummary(value);
+      await audioTrackMaps.adopt(value.id);
       return value;
     } catch (error) {
       if (controller.signal.aborted) return null;
@@ -4749,6 +4768,9 @@ async function start(): Promise<void> {
         mediaId: media.id,
         offsetUs: 0,
       });
+      // OBS starts a Source Record camera at about, not exactly, the same
+      // time: line it up from the shared sound when there is any.
+      await alignCameraLink(request.project_id).catch(() => undefined);
       return cameraView(request.project_id);
     } finally {
       choosingCamera = false;
@@ -4764,6 +4786,65 @@ async function start(): Promise<void> {
       offsetUs: request.offset_us,
     });
     return cameraView(request.project_id);
+  });
+  /** Stores the offset found from the files' sound (or file times). */
+  const alignCameraLink = async (projectId: string) => {
+    const sourceId = await cameraScreenSource(projectId);
+    const link = await cameraLinks.forSource(projectId, sourceId);
+    if (!link) throw new UserFacingError("Add a camera video first.");
+    const [screen, camera] = await Promise.all([
+      library.verifiedSource(sourceId),
+      library.verifiedSource(link.mediaId),
+    ]);
+    const found = await alignCameraFiles({
+      ffmpeg: mediaExecutables.ffmpeg,
+      screen: {
+        managedPath: screen.managedPath,
+        originalPath: screen.originalPath,
+        durationUs: screen.summary.durationUs,
+      },
+      camera: {
+        managedPath: camera.managedPath,
+        originalPath: camera.originalPath,
+        durationUs: camera.summary.durationUs,
+      },
+    });
+    if (found.method !== "none")
+      await cameraLinks.set(projectId, { ...link, offsetUs: found.offsetUs });
+    const view = {
+      schema_version: "1.0",
+      project_id: projectId,
+      method: found.method,
+      offset_us: found.method === "none" ? link.offsetUs : found.offsetUs,
+      confidence: found.confidence,
+    };
+    assertCameraAlignView(view);
+    return view;
+  };
+  register(channels.cameraAlign, async (request) => {
+    assertCameraRequest(request);
+    return alignCameraLink(request.project_id);
+  });
+  register(channels.audioTracksGet, async (request) => {
+    assertAudioTracksRequest(request);
+    const view = await audioTrackMaps.view(request.media_id);
+    assertAudioTracksView(view);
+    return view;
+  });
+  register(channels.audioTracksSet, async (request) => {
+    assertAudioTracksSetRequest(request);
+    try {
+      const view = await audioTrackMaps.set(request);
+      assertAudioTracksView(view);
+      return view;
+    } catch (error) {
+      if (
+        error instanceof Error &&
+        /^(Choose both|The microphone|That audio)/u.test(error.message)
+      )
+        throw new UserFacingError(error.message);
+      throw error;
+    }
   });
   register(channels.cameraRemove, async (request) => {
     assertCameraRequest(request);

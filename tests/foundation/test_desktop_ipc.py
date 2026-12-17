@@ -243,6 +243,35 @@ class DesktopIpcContractTests(unittest.TestCase):
         self.invalid({'channel': 'recording:test-clear', 'payload': {}, 'response': {'ok': True, 'value': cancelled}})
         self.invalid({'channel': 'recording:test-clear', 'response': {'ok': True, 'value': finished, 'extra': 1}})
 
+    def test_obs_audio_tracks_and_camera_align_channels(self):
+        media = '3b241101-e2bb-4255-8caf-4136c566a962'
+        track = {'track': 2, 'stream_index': 2, 'codec': 'aac', 'channels': 2, 'sample_rate': 48000, 'title': 'Mic'}
+        view = {'schema_version': '1.0', 'media_id': media, 'tracks': [track], 'microphone_track': 2,
+                'computer_sound_track': 3, 'roles_from': 'default', 'separate_sound': True}
+        request = {'schema_version': '1.0', 'media_id': media}
+        self.valid({'channel': 'media:audio-tracks', 'payload': request, 'response': {'ok': True, 'value': view}})
+        none = dict(view, microphone_track=None, computer_sound_track=None, roles_from='none', separate_sound=False,
+                    tracks=[dict(track, title=None)])
+        self.valid({'channel': 'media:audio-tracks', 'payload': request, 'response': {'ok': True, 'value': none}})
+        setting = dict(request, microphone_track=2, computer_sound_track=3)
+        self.valid({'channel': 'media:audio-tracks-set', 'payload': setting, 'response': {'ok': True, 'value': view}})
+        self.valid({'channel': 'media:audio-tracks-set', 'payload': dict(request, microphone_track=None, computer_sound_track=None),
+                    'response': {'ok': True, 'value': none}})
+        for wrong in [dict(setting, path='/x.mkv'), dict(setting, microphone_track=0), dict(setting, computer_sound_track=17),
+                      dict(setting, media_id='../x'), {key: value for key, value in setting.items() if key != 'microphone_track'}]:
+            self.invalid({'channel': 'media:audio-tracks-set', 'payload': wrong, 'response': {'ok': True, 'value': view}})
+        for wrong in [dict(view, roles_from='guess'), dict(view, path='/x.mka'), dict(view, tracks=[dict(track, path='/x')]),
+                      dict(view, microphone_track=0)]:
+            self.invalid({'channel': 'media:audio-tracks', 'payload': request, 'response': {'ok': True, 'value': wrong}})
+        camera = {'schema_version': '1.0', 'project_id': 'project-1'}
+        aligned = dict(camera, method='audio', offset_us=1300000, confidence=0.93)
+        self.valid({'channel': 'camera:align', 'payload': camera, 'response': {'ok': True, 'value': aligned}})
+        self.valid({'channel': 'camera:align', 'payload': camera,
+                    'response': {'ok': True, 'value': dict(aligned, method='file_times', confidence=None)}})
+        for wrong in [dict(aligned, method='guess'), dict(aligned, confidence=1.5), dict(aligned, offset_us=900000000),
+                      dict(aligned, path='/x.mkv')]:
+            self.invalid({'channel': 'camera:align', 'payload': camera, 'response': {'ok': True, 'value': wrong}})
+
     def test_camera_and_layout_channels_carry_no_paths(self):
         view = {'schema_version': '1.0', 'project_id': 'project-1', 'linked': True, 'file_name': 'Camera.mkv',
                 'offset_us': 100000, 'width': 1280, 'height': 720}
