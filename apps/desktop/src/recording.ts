@@ -55,6 +55,13 @@ import {
   takeRecordName,
   type FinishedRecording,
 } from "../../../packages/recorder/src/session.ts";
+import {
+  PointerRecorder,
+  pointerTrackName,
+  summarizePointerFile,
+  type PointerFileSummary,
+  type Point,
+} from "../../../packages/recorder/src/pointer-track.ts";
 import { cleanMarkerNote } from "../../../packages/domain/src/recording-markers.ts";
 import {
   describeRecordingTest,
@@ -134,6 +141,11 @@ export interface PhysicalDisplay {
 /** The markers and separate sounds of a finished take, for the project. */
 export type CaptureExtras = Pick<FinishedRecording, "markers" | "stems"> & {
   durationUs: number;
+  /**
+   * The pointer track of a screen take (docs/36), still in the take folder:
+   * the receiver moves it away like the separate sounds.
+   */
+  pointer?: PointerFileSummary | null;
 };
 
 export interface RecorderOptions {
@@ -198,6 +210,12 @@ export interface RecorderOptions {
   encoders?(): Promise<HardwareEncoders>;
   /** How long the dialog's test take records (default: five seconds). */
   testTakeMs?: number;
+  /**
+   * The mouse pointer in physical screen pixels (the pixels the display list
+   * uses), or null when it cannot be read. With it, a screen take records
+   * its pointer as its own track (docs/36). Without it none is recorded.
+   */
+  cursorPoint?(): Point | null;
   /** Windows that can be recorded (default: a PowerShell listing). */
   listWindows?(): Promise<CaptureWindow[]>;
   /** DXGI adapters and outputs (default: a PowerShell listing). */
@@ -282,6 +300,8 @@ export class DesktopRecorder {
   private readonly ffmpeg: string;
   private readonly ffprobe: string;
   private displays = new Map<string, DisplayTarget>();
+  /** The running take's pointer sampler (a screen take, not a window). */
+  private pointer: PointerRecorder | null = null;
   /** Windows from the last listing, by their id (derived from the handle). */
   private windows = new Map<string, CaptureWindow>();
   private windowCache: { at: number; list: CaptureWindow[] } | null = null;
@@ -1311,8 +1331,43 @@ export class DesktopRecorder {
       throw new RecordingError(message);
     }
     this.wantRecording = true;
+    await this.startPointer(directory, session, prepared);
     this.view = { ...idle, status: "recording" };
     return this.get();
+  }
+
+  /**
+   * Starts the pointer track of a screen take (docs/36). Best effort: a
+   * track that cannot be written costs only the track. A window is not
+   * tracked (its position on the screen moves).
+   */
+  private async startPointer(
+    directory: string,
+    session: CaptureSession,
+    prepared: Awaited<ReturnType<DesktopRecorder["prepare"]>>,
+  ): Promise<void> {
+    const cursor = this.options.cursorPoint;
+    if (!cursor || prepared.grab?.method === "window") return;
+    const { x, y, width, height } = prepared.display;
+    const recorder = new PointerRecorder();
+    try {
+      await recorder.start({
+        path: join(directory, pointerTrackName),
+        area: { x, y, width, height },
+        cursor,
+        mediaTimeUs: () => session.mediaTimeUs(),
+      });
+      this.pointer = recorder;
+    } catch {
+      await recorder.stop().catch(() => undefined);
+    }
+  }
+
+  /** Stops and closes the pointer track; the file stays in the take folder. */
+  private async stopPointer(): Promise<void> {
+    const recorder = this.pointer;
+    this.pointer = null;
+    await recorder?.stop().catch(() => undefined);
   }
 
   /**
@@ -1621,7 +1676,11 @@ export class DesktopRecorder {
         await session.cancel();
         throw new RecordingError(recordingIssues.empty);
       }
+      await this.stopPointer();
       const finished = await session.stop();
+      const pointer = await summarizePointerFile(
+        join(this.directory!, pointerTrackName),
+      );
       // The file name becomes the source and project name.
       const named = join(this.directory!, `${takeName(new Date())}.mkv`);
       await renameWithRetry(finished.path, named);
@@ -1638,6 +1697,7 @@ export class DesktopRecorder {
         this.removeWorking(this.directory!, [
           named,
           ...(cameraNamed ? [cameraNamed] : []),
+          ...(pointer ? [pointer.path] : []),
           ...(finished.stems
             ? [
                 finished.stems.microphone.path,
@@ -1652,7 +1712,7 @@ export class DesktopRecorder {
         const cameraMedia = await this.options.importFile(cameraNamed);
         await this.options.onCamera?.(media.id, cameraMedia.id);
       }
-      extrasKept = await this.keepExtras(media.id, finished);
+      extrasKept = await this.keepExtras(media.id, finished, pointer);
     } catch (error) {
       // The take folder is kept only while the session can still use it.
       this.planShot = null;
@@ -1740,14 +1800,16 @@ export class DesktopRecorder {
   private async keepExtras(
     mediaId: string,
     finished: FinishedRecording,
+    pointer: PointerFileSummary | null = null,
   ): Promise<boolean> {
-    if (finished.markers.length === 0 && !finished.stems)
+    if (finished.markers.length === 0 && !finished.stems && !pointer)
       return !finished.stemsFailed;
     try {
       await this.options.onCapture?.(mediaId, {
         markers: finished.markers,
         stems: finished.stems,
         durationUs: finished.durationUs,
+        pointer,
       });
     } catch {
       return false;
@@ -1853,7 +1915,11 @@ export class DesktopRecorder {
         sha256: finished.sha256,
       });
       markerCount = finished.markers.length;
-      extrasKept = await this.keepExtras(media.id, finished);
+      extrasKept = await this.keepExtras(
+        media.id,
+        finished,
+        await summarizePointerFile(join(directory, pointerTrackName)),
+      );
     } catch {
       // The segments stay so the user can try again or discard them.
       throw new RecordingError(recordingIssues.recover);
@@ -1901,6 +1967,7 @@ export class DesktopRecorder {
   }
 
   private async discard(): Promise<void> {
+    await this.stopPointer();
     this.session = null;
     this.planShot = null;
     this.wantRecording = false;

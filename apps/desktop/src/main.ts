@@ -1,6 +1,7 @@
 import { DesktopCodex } from "./codex.ts";
 import { ShortcutService } from "./shortcuts.ts";
 import { RecordingExtras } from "./recording-extras.ts";
+import { physicalFromDip } from "../../../packages/recorder/src/pointer-track.ts";
 import {
   ObsBridge,
   ObsError,
@@ -1649,6 +1650,14 @@ async function start(): Promise<void> {
     onCamera: (screenMediaId, cameraMediaId) =>
       cameraLinks.rememberPending(screenMediaId, cameraMediaId),
     onCapture: (mediaId, capture) => recordingExtras.keep(mediaId, capture),
+    // The pointer of a screen take, in the physical pixels the display list
+    // uses (docs/36): Windows converts per monitor itself.
+    cursorPoint: () => {
+      const point = screen.getCursorScreenPoint();
+      return process.platform === "win32"
+        ? screen.dipToScreenPoint(point)
+        : physicalFromDip(point, screen.getAllDisplays());
+    },
     // "Recording for" a shot of the active project's plan (D2).
     planShots: planShotsFor(projectPlans, () => activeProjectId ?? null),
     displays: () =>

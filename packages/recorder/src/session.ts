@@ -4,6 +4,7 @@ import { createReadStream } from "node:fs";
 import { readFile, rename, rm, stat, writeFile } from "node:fs/promises";
 import { basename, join } from "node:path";
 import { killProcessTree } from "./process-tree.ts";
+import { pointerTrackName } from "./pointer-track.ts";
 import { startLoopbackHelper } from "./loopback.ts";
 import {
   audioAlignmentFilter,
@@ -589,6 +590,27 @@ export class CaptureSession {
     this.saveTake();
     this.options.onUpdate?.();
     return { timeUs, count: this.markers.length };
+  }
+
+  /**
+   * The take's media time now in microseconds, for the pointer track: the
+   * frames recorded so far plus the time since the running segment's count
+   * last grew (at most 0.2 s), the clock `mark` uses. Null unless a segment
+   * is recording, so pauses add no time.
+   */
+  mediaTimeUs(): number | null {
+    const running = this.current;
+    if (this.status !== "recording" || !running) return null;
+    const closed = this.segments.reduce(
+      (sum, segment) => sum + segment.frames,
+      0,
+    );
+    const since = Math.min(200, Math.max(0, Date.now() - running.frameSeenAt));
+    return (
+      frameUs(closed, this.frameRate) +
+      frameUs(running.counters.frames, this.frameRate) +
+      since * 1000
+    );
   }
 
   /**
@@ -1326,6 +1348,13 @@ export class CaptureSession {
           : Promise.resolve(null),
       ]);
       const markers = this.finishedMarkers(usable);
+      // The pointer track the app wrote beside the take (docs/36), if any.
+      const pointerTrack = await stat(
+        join(this.options.directory, pointerTrackName),
+      ).then(
+        (info) => info.isFile() && info.size > 0,
+        () => false,
+      );
       const record = join(this.options.directory, "session.json");
       await writeFile(
         record,
@@ -1345,6 +1374,8 @@ export class CaptureSession {
             pauses: this.pauses,
             frames,
             output_sha256: sha256,
+            cursor_telemetry: pointerTrack,
+            ...(pointerTrack ? { pointer_track: pointerTrackName } : {}),
             markers: markers.map((marker) => ({
               time_us: marker.timeUs,
               note: marker.note,

@@ -16,6 +16,10 @@ import {
   type ProjectMarker,
   type RecordingMarker,
 } from "../../../packages/domain/src/recording-markers.ts";
+import {
+  parsePointerTrack,
+  type PointerTrack,
+} from "../../../packages/recorder/src/pointer-track.ts";
 import type { CaptureExtras } from "./recording.ts";
 
 /**
@@ -26,8 +30,9 @@ import type { CaptureExtras } from "./recording.ts";
  * links; the recording itself is never changed. Schema:
  * `docs/schemas/recording_extras.schema.json`.
  *
- * Layout under the root: `<media id>.json` and, with separate sounds, the
- * folder `<media id>/` holding `microphone.mka` and `computer-sound.mka`.
+ * Layout under the root: `<media id>.json` and, with separate sounds or a
+ * pointer track, the folder `<media id>/` holding `microphone.mka` and
+ * `computer-sound.mka` and/or `pointer.jsonl` (docs/36).
  */
 export interface RecordingStems {
   /** Length of both files: exactly the recording's length. */
@@ -42,6 +47,15 @@ interface StemRecord {
   size_bytes: number;
 }
 
+interface PointerRecord {
+  file: "pointer.jsonl";
+  sha256: string;
+  size_bytes: number;
+  samples: number;
+  width: number;
+  height: number;
+}
+
 interface ExtrasRecord {
   schema_version: "1.0";
   media_id: string;
@@ -52,6 +66,8 @@ interface ExtrasRecord {
     microphone: StemRecord;
     computer_sound: StemRecord;
   } | null;
+  /** The pointer track of a screen take; absent when there is none. */
+  pointer?: PointerRecord;
 }
 
 const hash64 = /^[0-9a-f]{64}$/u;
@@ -64,8 +80,10 @@ function assertRecord(value: unknown, mediaId: string): ExtrasRecord {
   if (!value || typeof value !== "object" || Array.isArray(value)) invalid();
   const record = value as Record<string, unknown>;
   if (
-    Object.keys(record).sort().join() !==
-      "markers,media_id,schema_version,stems" ||
+    Object.keys(record)
+      .filter((key) => key !== "pointer")
+      .sort()
+      .join() !== "markers,media_id,schema_version,stems" ||
     record.schema_version !== "1.0" ||
     record.media_id !== mediaId ||
     !Array.isArray(record.markers)
@@ -77,6 +95,25 @@ function assertRecord(value: unknown, mediaId: string): ExtrasRecord {
       note: marker?.note,
     })),
   );
+  if (record.pointer !== undefined) {
+    const pointer = record.pointer as Record<string, unknown>;
+    if (
+      !pointer ||
+      typeof pointer !== "object" ||
+      Object.keys(pointer).sort().join() !==
+        "file,height,samples,sha256,size_bytes,width" ||
+      pointer.file !== "pointer.jsonl" ||
+      typeof pointer.sha256 !== "string" ||
+      !hash64.test(pointer.sha256) ||
+      ![
+        pointer.size_bytes,
+        pointer.samples,
+        pointer.width,
+        pointer.height,
+      ].every((value) => Number.isSafeInteger(value) && (value as number) > 0)
+    )
+      invalid();
+  }
   if (record.stems !== null) {
     const stems = record.stems as Record<string, unknown>;
     if (
@@ -172,6 +209,20 @@ export class RecordingExtras {
         ),
       };
     }
+    let pointer: PointerRecord | undefined;
+    if (capture.pointer) {
+      const folder = path.join(this.root, mediaId);
+      await mkdir(folder, { recursive: true, mode: 0o700 });
+      await moveFile(capture.pointer.path, path.join(folder, "pointer.jsonl"));
+      pointer = {
+        file: "pointer.jsonl",
+        sha256: capture.pointer.sha256,
+        size_bytes: capture.pointer.sizeBytes,
+        samples: capture.pointer.samples,
+        width: capture.pointer.width,
+        height: capture.pointer.height,
+      };
+    }
     const record: ExtrasRecord = {
       schema_version: "1.0",
       media_id: mediaId,
@@ -180,6 +231,7 @@ export class RecordingExtras {
         note: marker.note,
       })),
       stems,
+      ...(pointer ? { pointer } : {}),
     };
     assertRecord(record, mediaId);
     await mkdir(this.root, { recursive: true, mode: 0o700 });
@@ -249,6 +301,39 @@ export class RecordingExtras {
       microphonePath: paths[0]!,
       computerSoundPath: paths[1]!,
     };
+  }
+
+  /**
+   * Whether the recording has a pointer track, and how many samples (a
+   * cheap check; the views get only this, never the file's path).
+   */
+  async pointerSummary(
+    mediaId: string,
+  ): Promise<{ hasPointerTrack: boolean; samples: number }> {
+    const pointer = (await this.read(mediaId))?.pointer;
+    return {
+      hasPointerTrack: pointer !== undefined,
+      samples: pointer?.samples ?? 0,
+    };
+  }
+
+  /**
+   * The pointer track of a recording in source microseconds, once its size
+   * and hash match what was recorded; null when it has none or the file is
+   * missing or changed. Positions are pixels of the captured picture
+   * (`width` by `height`); `pointerAt` interpolates between samples.
+   */
+  async readPointerTrack(sourceId: string): Promise<PointerTrack | null> {
+    const pointer = (await this.read(sourceId))?.pointer;
+    if (!pointer) return null;
+    const file = path.join(this.root, sourceId, pointer.file);
+    try {
+      if ((await stat(file)).size !== pointer.size_bytes) return null;
+      if ((await hashOf(file)) !== pointer.sha256) return null;
+      return parsePointerTrack(await readFile(file, "utf8"));
+    } catch {
+      return null;
+    }
   }
 
   /** Forgets a recording's markers and sound files (the recording was removed). */
