@@ -11,7 +11,7 @@
  * node tests/native/recording.test.ts <packaged-executable>
  */
 import assert from "node:assert/strict";
-import { mkdir, mkdtemp, readdir, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, readdir, readFile, writeFile } from "node:fs/promises";
 import { join, resolve } from "node:path";
 import { _electron, expect } from "playwright/test";
 import { assertNativeTestEnvironment } from "../../scripts/native-test-environment.ts";
@@ -388,6 +388,20 @@ try {
   assert.deepEqual(await readdir(join(userData, "recordings", takes[0]!)), [
     "session.json",
   ]);
+  // The screen take also kept its mouse pointer as its own track (docs/36):
+  // a header and at least one sample, moved in beside the recording's note.
+  const extrasRoot = join(userData, "recording-extras");
+  const pointerFiles = [];
+  for (const entry of await readdir(extrasRoot).catch(() => [] as string[]))
+    if (!entry.endsWith(".json"))
+      pointerFiles.push(join(extrasRoot, entry, "pointer.jsonl"));
+  assert.equal(pointerFiles.length, 1, "one take has one pointer track");
+  const pointerLines = (await readFile(pointerFiles[0]!, "utf8"))
+    .trim()
+    .split("\n");
+  assert.equal(JSON.parse(pointerLines[0]!).schema_version, "1.0");
+  assert.ok(pointerLines.length > 1, "the pointer track has samples");
+  result.pointerSamples = pointerLines.length - 1;
   result.durationUs = durationUs;
   result.previewEqualsDecode = true;
 

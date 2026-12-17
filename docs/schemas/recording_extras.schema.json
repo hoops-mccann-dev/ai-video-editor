@@ -30,6 +30,20 @@
         }
       }
     },
+    "pointer": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["file", "sha256", "size_bytes", "samples", "width", "height"],
+      "description": "The pointer track of a screen take, kept as `<app data>/recording-extras/<media id>/pointer.jsonl` (format: pointer_track.schema.json). Optional: absent for imports, window takes and takes without a track. Hash and size are checked on every read.",
+      "properties": {
+        "file": { "const": "pointer.jsonl" },
+        "sha256": { "type": "string", "pattern": "^[0-9a-f]{64}$" },
+        "size_bytes": { "type": "integer", "minimum": 1 },
+        "samples": { "type": "integer", "minimum": 1 },
+        "width": { "type": "integer", "minimum": 1 },
+        "height": { "type": "integer", "minimum": 1 }
+      }
+    },
     "stems": {
       "anyOf": [
         { "type": "null" },
