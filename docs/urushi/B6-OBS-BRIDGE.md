@@ -36,3 +36,19 @@ The global hotkey `record.mark` goes to OBS while an OBS recording is being kept
 - Renderer: a connect/status surface and Start/Stop/Mark controls, and adding the imported library media to a project (the view returns its media id). Needs an image preview first.
 - A saved password cannot be forgotten from the UI yet (no channel for it beyond the spec'd eight).
 - The importer retries the file for about 5 s in case OBS is still closing it.
+
+
+## Recording in OBS for Urushi
+
+Not yet checked with a real OBS. The settings below follow OBS's documented options; the tests use synthetic files that imitate this layout. Urushi's own recorder stays the default.
+
+Separate sounds in one file:
+
+1. Settings, Output, Output Mode Advanced, Recording tab: Type Standard, Recording Format Matroska Video (.mkv) (it survives a crash; OBS can remux to MP4 afterwards through File, Remux Recordings), and tick Audio Track 1, 2 and 3.
+2. In the audio mixer, open Advanced Audio Properties (the gear in Audio Mixer, or Edit, Advanced Audio Properties) and, for each source, choose its tracks: the microphone on tracks 1 and 2, the game or desktop capture on tracks 1 and 3. Track 1 is then the usual mix, track 2 only the microphone, track 3 only the computer sound. Name the tracks Microphone and Desktop in Settings, Output, Recording if the option exists; Urushi reads track titles when there are any and otherwise uses that order.
+3. Record (or let Urushi start and stop OBS through the bridge). Import the file in Urushi; with two or more audio tracks it picks the microphone and computer sound as above, and the edit, preview and export use them like a native take's separate sounds. The mapping can be changed through `media:audio-tracks-set` (no screen yet).
+
+A camera in its own file:
+
+1. Install or enable the Source Record plugin (a separate OBS plugin, not part of OBS itself) and, on the camera source, add a Source Record filter that records to a file of its own (MKV, same folder). Start it with the main recording ("Record" in the filter's start mode) so the two files begin at about the same time.
+2. Add the camera file to the project in the Camera tool. Urushi compares the first minute of both files' sound and sets the offset; this needs sound in both files (give the camera source the same microphone, or leave the camera's own microphone on). Without sound in either file it falls back to the files' timestamps, which is accurate only to about a second, and the offset can be set by hand.

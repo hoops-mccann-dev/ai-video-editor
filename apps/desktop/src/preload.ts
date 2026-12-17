@@ -110,10 +110,16 @@ import {
   assertSoundsView,
 } from "../../../packages/domain/src/sound-view.ts";
 import {
+  assertCameraAlignView,
   assertCameraOffsetRequest,
   assertCameraRequest,
   assertCameraView,
 } from "../../../packages/domain/src/camera-view.ts";
+import {
+  assertAudioTracksRequest,
+  assertAudioTracksSetRequest,
+  assertAudioTracksView,
+} from "../../../packages/domain/src/audio-tracks-view.ts";
 import {
   assertShortClipRequest,
   assertShortClipsView,
@@ -466,6 +472,18 @@ const bridge: DesktopBridge = {
   setCameraOffset: (request) => {
     assertCameraOffsetRequest(request);
     return invoke(channels.cameraOffset, request, assertCameraView);
+  },
+  alignCamera: (request) => {
+    assertCameraRequest(request);
+    return invoke(channels.cameraAlign, request, assertCameraAlignView);
+  },
+  getAudioTracks: (request) => {
+    assertAudioTracksRequest(request);
+    return invoke(channels.audioTracksGet, request, assertAudioTracksView);
+  },
+  setAudioTracks: (request) => {
+    assertAudioTracksSetRequest(request);
+    return invoke(channels.audioTracksSet, request, assertAudioTracksView);
   },
   removeCamera: (request) => {
     assertCameraRequest(request);

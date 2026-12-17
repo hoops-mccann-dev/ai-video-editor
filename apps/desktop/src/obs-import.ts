@@ -18,6 +18,8 @@ export interface ObsImportParts {
   extras: {
     keep(mediaId: string, capture: CaptureExtras): Promise<void>;
   };
+  /** Maps a file's several audio tracks to microphone and computer sound. */
+  tracks?: { adopt(mediaId: string): Promise<void> };
   /** Waits between tries while OBS is still closing the file. */
   retryDelaysMs?: readonly number[];
   wait?: (ms: number) => Promise<void>;
@@ -47,6 +49,9 @@ export function obsRecordingImporter(parts: ObsImportParts) {
       }
     }
     if (!media) throw failure;
+    // An OBS file with track 1 mix, 2 microphone, 3 desktop sound gets its
+    // separate sounds like a native take (never fails the import).
+    await parts.tracks?.adopt(media.id);
     // A marker past the end (a clock that ran a little ahead) is dropped.
     const markers = finished.markers.filter(
       (marker) => marker.timeUs <= media.durationUs,

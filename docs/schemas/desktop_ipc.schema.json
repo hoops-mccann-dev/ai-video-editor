@@ -4562,6 +4562,105 @@
     {
       "type": "object",
       "additionalProperties": false,
+      "required": ["channel", "payload", "response"],
+      "properties": {
+        "channel": {
+          "const": "camera:align"
+        },
+        "payload": {
+          "$ref": "#/$defs/cameraRequest"
+        },
+        "response": {
+          "oneOf": [
+            {
+              "$ref": "#/$defs/error"
+            },
+            {
+              "type": "object",
+              "additionalProperties": false,
+              "required": ["ok", "value"],
+              "properties": {
+                "ok": {
+                  "const": true
+                },
+                "value": {
+                  "$ref": "#/$defs/cameraAlignView"
+                }
+              }
+            }
+          ]
+        }
+      }
+    },
+    {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["channel", "payload", "response"],
+      "properties": {
+        "channel": {
+          "const": "media:audio-tracks"
+        },
+        "payload": {
+          "$ref": "#/$defs/audioTracksRequest"
+        },
+        "response": {
+          "oneOf": [
+            {
+              "$ref": "#/$defs/error"
+            },
+            {
+              "type": "object",
+              "additionalProperties": false,
+              "required": ["ok", "value"],
+              "properties": {
+                "ok": {
+                  "const": true
+                },
+                "value": {
+                  "$ref": "#/$defs/audioTracksView"
+                }
+              }
+            }
+          ]
+        }
+      }
+    },
+    {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["channel", "payload", "response"],
+      "properties": {
+        "channel": {
+          "const": "media:audio-tracks-set"
+        },
+        "payload": {
+          "$ref": "#/$defs/audioTracksSetRequest"
+        },
+        "response": {
+          "oneOf": [
+            {
+              "$ref": "#/$defs/error"
+            },
+            {
+              "type": "object",
+              "additionalProperties": false,
+              "required": ["ok", "value"],
+              "properties": {
+                "ok": {
+                  "const": true
+                },
+                "value": {
+                  "$ref": "#/$defs/audioTracksView"
+                }
+              }
+            }
+          ]
+        }
+      }
+    },
+    {
+      "type": "object",
+      "additionalProperties": false,
       "required": ["channel", "response"],
       "properties": {
         "channel": {
@@ -10788,6 +10887,210 @@
           "type": "integer",
           "minimum": -600000000,
           "maximum": 600000000
+        }
+      }
+    },
+    "cameraAlignView": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "schema_version",
+        "project_id",
+        "method",
+        "offset_us",
+        "confidence"
+      ],
+      "properties": {
+        "schema_version": {
+          "const": "1.0"
+        },
+        "project_id": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]{1,127}$"
+        },
+        "method": {
+          "enum": ["audio", "file_times", "none"]
+        },
+        "offset_us": {
+          "type": "integer",
+          "minimum": -600000000,
+          "maximum": 600000000
+        },
+        "confidence": {
+          "oneOf": [
+            {
+              "type": "null"
+            },
+            {
+              "type": "number",
+              "minimum": 0,
+              "maximum": 1
+            }
+          ]
+        }
+      },
+      "description": "camera:align reads the camera file and the recording's first minute of sound in main, stores the offset it finds (not when method is none) and returns it. No path crosses this boundary."
+    },
+    "audioTracksRequest": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["schema_version", "media_id"],
+      "properties": {
+        "schema_version": {
+          "const": "1.0"
+        },
+        "media_id": {
+          "type": "string",
+          "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$"
+        }
+      }
+    },
+    "audioTracksSetRequest": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "schema_version",
+        "media_id",
+        "microphone_track",
+        "computer_sound_track"
+      ],
+      "properties": {
+        "schema_version": {
+          "const": "1.0"
+        },
+        "media_id": {
+          "type": "string",
+          "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$"
+        },
+        "microphone_track": {
+          "oneOf": [
+            {
+              "type": "null"
+            },
+            {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 16
+            }
+          ]
+        },
+        "computer_sound_track": {
+          "oneOf": [
+            {
+              "type": "null"
+            },
+            {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 16
+            }
+          ]
+        }
+      },
+      "description": "Both tracks (different) or both null. Main decodes the two tracks to separate sound files; the imported file is not changed."
+    },
+    "audioTracksView": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "schema_version",
+        "media_id",
+        "tracks",
+        "microphone_track",
+        "computer_sound_track",
+        "roles_from",
+        "separate_sound"
+      ],
+      "properties": {
+        "schema_version": {
+          "const": "1.0"
+        },
+        "media_id": {
+          "type": "string",
+          "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$"
+        },
+        "tracks": {
+          "type": "array",
+          "maxItems": 16,
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "track",
+              "stream_index",
+              "codec",
+              "channels",
+              "sample_rate",
+              "title"
+            ],
+            "properties": {
+              "track": {
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 16
+              },
+              "stream_index": {
+                "type": "integer",
+                "minimum": 0
+              },
+              "codec": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 80
+              },
+              "channels": {
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 64
+              },
+              "sample_rate": {
+                "type": "integer",
+                "minimum": 1
+              },
+              "title": {
+                "oneOf": [
+                  {
+                    "type": "null"
+                  },
+                  {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 80
+                  }
+                ]
+              }
+            }
+          }
+        },
+        "microphone_track": {
+          "oneOf": [
+            {
+              "type": "null"
+            },
+            {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 16
+            }
+          ]
+        },
+        "computer_sound_track": {
+          "oneOf": [
+            {
+              "type": "null"
+            },
+            {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 16
+            }
+          ]
+        },
+        "roles_from": {
+          "enum": ["default", "chosen", "none"]
+        },
+        "separate_sound": {
+          "type": "boolean"
         }
       }
     },
