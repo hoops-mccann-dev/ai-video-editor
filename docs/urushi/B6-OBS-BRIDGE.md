@@ -40,6 +40,8 @@ The global hotkey `record.mark` goes to OBS while an OBS recording is being kept
 
 ## Recording in OBS for Urushi
 
+An importable profile (`obs/Urushi-separate-tracks/`, keys read from OBS's own source) and a step-by-step guide are in `docs/urushi/obs/GUIDE.md`; both are untested on a real OBS. Settings below are the short version.
+
 Not yet checked with a real OBS. The settings below follow OBS's documented options; the tests use synthetic files that imitate this layout. Urushi's own recorder stays the default.
 
 Separate sounds in one file:

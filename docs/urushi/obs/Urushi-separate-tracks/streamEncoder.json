@@ -1,0 +1,6 @@
+{
+    "crf": 18,
+    "preset": "veryfast",
+    "profile": "high",
+    "rate_control": "CRF"
+}
