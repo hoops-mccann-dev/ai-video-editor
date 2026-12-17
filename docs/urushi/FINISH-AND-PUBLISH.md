@@ -27,3 +27,13 @@ States: `running`, `awaiting_approval`, `uploading`, `done`, `ready_without_uplo
 ## Limits
 
 No window UI (needs a design preview). Tests use fakes for queue, Claude, thumbnail, shorts and uploader plus the real Publisher, with `fetch` stubbed; no real export, Claude run or Google call was made, and the main-process wiring is checked by `tsc` only, not launched.
+
+## Hardening after the security review
+
+- The finish upload never continues an upload session it did not open: `YoutubePublisher.start(..., freshSession)` drops any saved session (for example one an earlier public or unlisted upload left) and opens a new private one.
+- The saved text is re-read after Claude's run, and the accept step re-checks each field against the plain draft at the moment of writing (`acceptProposal(..., onlyUntouched)`). Claude's title is taken only when both the title and the title ideas are still the draft's.
+- A cancel that lands while the upload is starting is kept (a pending-cancel flag in the publisher) and repeated once `start` returns; no bytes are sent. A cancel while Claude's run is starting, or its 20-minute timeout, interrupts the run.
+- Approve is refused while any other upload (for example from Publish) is running; it is never adopted.
+- A file's hash is cancellable and computed once per run (cached by path, size and modified time).
+- After a quit during an upload the run says the video may already be on YouTube as private and to check Publish for the receipt, not that nothing was uploaded.
+- A failed write of `finish-runs.json` is reported to the log, not silently dropped.

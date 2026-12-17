@@ -88,7 +88,11 @@ export interface FinishDeps {
     ): Promise<void>;
     hasThumbnail(projectId: string): Promise<boolean>;
     /** Draws one concept and saves it as the upload thumbnail. */
-    thumbnailFromConcept(projectId: string, index: number): Promise<void>;
+    thumbnailFromConcept(
+      projectId: string,
+      proposalId: string,
+      index: number,
+    ): Promise<void>;
   };
   shorts: {
     /** How many proposed clips are waiting to be rendered. */
@@ -105,7 +109,13 @@ export interface FinishDeps {
      * connection, saved text, the file, and not a duplicate of an earlier
      * upload. Never starts anything.
      */
-    prepare(projectId: string, file: string): Promise<UploadPreparation>;
+    prepare(
+      projectId: string,
+      file: string,
+      signal: AbortSignal,
+    ): Promise<UploadPreparation>;
+    /** True while any upload (also one started from Publish) is running. */
+    busy(): boolean;
     start(
       projectId: string,
       file: string,
@@ -114,6 +124,8 @@ export interface FinishDeps {
     status(projectId: string): Promise<YoutubeUploadView>;
     cancel(projectId: string): Promise<void>;
   };
+  /** Where a failed write of the runs file is reported (never shown to the person). */
+  log?(message: string): void;
   now(): number;
   sleep(ms: number, signal: AbortSignal): Promise<void>;
 }
@@ -260,9 +272,13 @@ export class FinishPipeline {
       const run = revive(raw);
       if (!run) continue;
       if (finishActive(run.state)) {
+        // An upload may already be on YouTube (private) when the app closed.
+        run.message =
+          run.state === "uploading"
+            ? finishMessages.uploadInterrupted
+            : finishMessages.interrupted;
         run.state = "interrupted";
         run.stage = null;
-        run.message = finishMessages.interrupted;
         for (const stage of run.stages)
           if (stage.status === "running") stage.status = "failed";
         changed = true;
@@ -349,6 +365,8 @@ export class FinishPipeline {
     if (run.state !== "awaiting_approval" || !run.upload_file)
       throw new Error(finishMessages.notAwaiting);
     if (this.busy()) throw new Error(finishMessages.busy);
+    // An upload from the Publish screen is never adopted as this run's.
+    if (this.deps.upload.busy()) throw new Error(finishMessages.uploadBusy);
     const controller = new AbortController();
     this.controllers.set(run.run_id, controller);
     run.state = "uploading";
@@ -585,21 +603,28 @@ export class FinishPipeline {
     this.begin(run, "text");
     await this.save(run);
     const { publish, claude } = this.deps;
-    const before = await publish.kit(run.project_id);
     let note: string | null = null;
     let proposal: PublishProposal | null = null;
     if (await claude.available(run.project_id).catch(() => false)) {
       try {
         await claude.startPublish(run.project_id);
+        // A stop that landed while the run was starting still stops it.
+        if (signal.aborted) throw new Cancelled();
         await claude.wait(run.project_id, signal);
         this.check(signal);
         proposal = await this.freshProposal(run);
       } catch (error) {
-        if (error instanceof Cancelled || signal.aborted) throw new Cancelled();
+        if (error instanceof Cancelled || signal.aborted) {
+          await claude.interrupt(run.project_id).catch(() => undefined);
+          throw new Cancelled();
+        }
         proposal = null;
       }
     }
     this.check(signal);
+    // The saved text as it is now: the person may have edited it during
+    // Claude's run, and those words are never replaced.
+    const before = await publish.kit(run.project_id);
     if (proposal) {
       try {
         const baseline = await publish.baseline(run.project_id);
@@ -658,7 +683,7 @@ export class FinishPipeline {
         this.end(run, "thumbnail", "skipped", "No thumbnail idea to draw.");
       } else {
         try {
-          await publish.thumbnailFromConcept(run.project_id, 0);
+          await publish.thumbnailFromConcept(run.project_id, proposal.id, 0);
           this.end(run, "thumbnail", "done", "First concept saved.");
         } catch {
           this.end(
@@ -713,7 +738,7 @@ export class FinishPipeline {
     this.begin(run, "upload");
     await this.save(run);
     const ready = await this.deps.upload
-      .prepare(run.project_id, run.upload_file!)
+      .prepare(run.project_id, run.upload_file!, signal)
       .catch((): UploadPreparation => ({
         ready: false,
         message: "The upload could not be prepared.",
@@ -754,8 +779,17 @@ export class FinishPipeline {
       await this.save(run);
     };
     try {
-      const ready = await upload.prepare(run.project_id, run.upload_file!);
+      const ready = await upload.prepare(
+        run.project_id,
+        run.upload_file!,
+        signal,
+      );
       this.check(signal);
+      if (upload.busy()) {
+        run.upload = null;
+        await settle("awaiting_approval", "pending", finishMessages.uploadBusy);
+        return;
+      }
       if (!ready.ready) {
         await settle(
           "ready_without_upload",
@@ -767,6 +801,11 @@ export class FinishPipeline {
       let view = await upload.start(run.project_id, run.upload_file!, {
         ...finishUploadChoices,
       });
+      // A cancel that landed while the upload was starting.
+      if (signal.aborted) {
+        await upload.cancel(run.project_id).catch(() => undefined);
+        throw new Cancelled();
+      }
       for (;;) {
         const next = {
           state: view.state,
@@ -818,6 +857,9 @@ export class FinishPipeline {
           await writeFile(temporary, body, { mode: 0o600 });
           await rename(temporary, this.deps.file);
         } catch {
+          this.deps.log?.(
+            "The finish runs file could not be written; the saved record may be out of date.",
+          );
           await rm(temporary, { force: true }).catch(() => undefined);
         }
       });

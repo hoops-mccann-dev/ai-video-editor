@@ -78,6 +78,10 @@ export const finishLimits = Object.freeze({
 export const finishMessages = Object.freeze({
   interrupted:
     "The app closed while this was running. Start it again to retry; nothing was uploaded.",
+  uploadInterrupted:
+    "The app closed during the upload. The video may be on YouTube as private; check Publish for its receipt before uploading again.",
+  uploadBusy:
+    "Another upload is still running. Wait for it to finish, then approve again.",
   noUploadClient:
     "Ready. To upload from here, add your own Google client (see the YouTube upload guide) and connect your account in Publish.",
   notConnected:
@@ -316,7 +320,12 @@ export function untouchedProposalFields(
   for (const field of publishProposalFields) {
     switch (field) {
       case "title":
-        if (proposal.titles.length > 0 && fresh((k) => k.youtube.title))
+        // Claude's title also replaces the title ideas, so both must be
+        // the plain draft's before it may be taken.
+        if (
+          proposal.titles.length > 0 &&
+          fresh((k) => [k.youtube.title, k.youtube.titleIdeas])
+        )
           fields.push(field);
         break;
       case "description":

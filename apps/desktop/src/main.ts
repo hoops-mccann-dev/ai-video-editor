@@ -25,7 +25,7 @@ import {
   SecretVault,
   YoutubeAuth,
 } from "./youtube-oauth.ts";
-import { hashFile, YoutubeLedger } from "./youtube-upload.ts";
+import { hashFileCached, YoutubeLedger } from "./youtube-upload.ts";
 import { FinishPipeline, sleepUnlessAborted } from "./finish.ts";
 import {
   assertFinishProjectRequest,
@@ -4104,6 +4104,9 @@ async function start(): Promise<void> {
           claude?.runKind(projectId) &&
           Date.now() < deadline
         );
+        // Out of time: stop Claude's run rather than leave it working.
+        if (!signal.aborted && claude?.runKind(projectId))
+          await claude.interruptThread(projectId).catch(() => undefined);
       },
       interrupt: async (projectId) => {
         if (claude?.runKind(projectId)) await claude.interruptThread(projectId);
@@ -4120,11 +4123,15 @@ async function start(): Promise<void> {
         (await publisher.proposalView(finishRequest(projectId), false))
           .proposal,
       accept: async (projectId, proposalId, fields) => {
-        await publisher.acceptProposal({
-          ...finishRequest(projectId),
-          proposal_id: proposalId,
-          fields,
-        });
+        await publisher.acceptProposal(
+          {
+            ...finishRequest(projectId),
+            proposal_id: proposalId,
+            fields,
+          },
+          // Re-checked against the saved text at the moment of writing.
+          true,
+        );
       },
       hasThumbnail: async (projectId) => {
         const project = await projectRuntime.view(projectId);
@@ -4134,9 +4141,13 @@ async function start(): Promise<void> {
         );
         return !!(await stat(file).catch(() => null))?.isFile();
       },
-      thumbnailFromConcept: async (projectId, index) => {
+      thumbnailFromConcept: async (projectId, proposalId, index) => {
         const request = finishRequest(projectId);
-        await publisher.renderThumbnail({ ...request, concept_index: index });
+        await publisher.renderThumbnail({
+          ...request,
+          concept_index: index,
+          proposal_id: proposalId,
+        });
         const jpeg = await readFile(
           await publisher.conceptFile(request, index),
         );
@@ -4176,7 +4187,7 @@ async function start(): Promise<void> {
       },
     },
     upload: {
-      prepare: async (projectId, file) => {
+      prepare: async (projectId, file, signal) => {
         const request = finishRequest(projectId);
         if (!(await readYoutubeConfig(youtubeDirectory)))
           return { ready: false, message: finishMessages.noUploadClient };
@@ -4184,12 +4195,19 @@ async function start(): Promise<void> {
           return { ready: false, message: finishMessages.notConnected };
         if (!(await publisher.view(request)).kit)
           return { ready: false, message: "Write the publishing text first." };
-        if (!(await stat(file).catch(() => null))?.isFile())
+        const info = await stat(file).catch(() => null);
+        if (!info?.isFile())
           return { ready: false, message: "The exported video is gone." };
         const earlier = await finishLedger.duplicate(
           projectId,
           projectId,
-          await hashFile(file, new AbortController().signal, () => undefined),
+          await hashFileCached(
+            file,
+            info.size,
+            info.mtimeMs,
+            signal,
+            () => undefined,
+          ),
         );
         if (earlier)
           return {
@@ -4199,12 +4217,15 @@ async function start(): Promise<void> {
         return { ready: true };
       },
       start: (projectId, file, choices) =>
-        youtube.start(finishRequest(projectId), choices, file),
+        // Always a new private session, never one an earlier upload opened.
+        youtube.start(finishRequest(projectId), choices, file, true),
+      busy: () => youtube.busy(),
       status: (projectId) => youtube.status(finishRequest(projectId)),
       cancel: async (projectId) => {
         await youtube.cancel(finishRequest(projectId));
       },
     },
+    log: (message) => console.error(`[finish] ${message}`),
     now: () => Date.now(),
     sleep: sleepUnlessAborted,
   });

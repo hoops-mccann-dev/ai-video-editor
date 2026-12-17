@@ -31,6 +31,7 @@ import {
   type RedditCommunityProfile,
   type TranscriptSection,
 } from "../../../packages/domain/src/publish.ts";
+import { untouchedProposalFields } from "../../../packages/domain/src/finish-view.ts";
 import {
   applyProposalFields,
   assertPublishProposal,
@@ -710,6 +711,12 @@ export class Publisher {
    */
   async acceptProposal(
     request: PublishProposalAcceptRequest,
+    /**
+     * The finish pipeline's accept: only fields still equal to the plain
+     * draft are taken, judged against the text as saved at this moment, so
+     * words the person typed while Claude worked are never replaced.
+     */
+    onlyUntouched = false,
   ): Promise<PublishProposalView> {
     const { proposal_id, fields, title_index, ...base } = request;
     const proposal = await this.readProposal(base.project_id);
@@ -732,11 +739,26 @@ export class Publisher {
         now: this.options.now(),
         ...(context.markers ? { markers: context.markers } : {}),
       });
-    const next = applyProposalFields(kit, proposal, fields, title_index ?? 0);
+    let taken = fields;
+    if (onlyUntouched) {
+      const baseline = draftKit({
+        kind: "video",
+        id: base.subject_id,
+        name: context.name,
+        durationUs: context.durationUs,
+        tone: base.tone ?? kit.tone,
+        words: context.words,
+        now: kit.updatedAt,
+        ...(context.markers ? { markers: context.markers } : {}),
+      });
+      const open = untouchedProposalFields(kit, baseline, proposal);
+      taken = fields.filter((field) => open.includes(field));
+    }
+    const next = applyProposalFields(kit, proposal, taken, title_index ?? 0);
     const saved = await this.save(base, next);
     const updated: PublishProposal = {
       ...proposal,
-      accepted: [...new Set([...proposal.accepted, ...fields])],
+      accepted: [...new Set([...proposal.accepted, ...taken])],
     };
     await this.storeProposal(updated, base.project_id);
     return {

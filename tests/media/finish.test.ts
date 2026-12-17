@@ -109,6 +109,14 @@ interface Options {
   shortsCount?: number;
   upload?: UploadPreparation;
   uploadStays?: boolean;
+  /** Another upload (from Publish) is running. */
+  uploadBusy?: boolean;
+  /** The upload's start waits for this. */
+  startGate?: Promise<void>;
+  /** What the person does while Claude works. */
+  duringClaude?: (publisher: Publisher) => Promise<void>;
+  /** Claude's run ends only when this opens (or the run is stopped). */
+  startPublishGate?: Promise<void>;
   /** Reuse an earlier directory (a restart). */
   root?: string;
   /** An edit already saved before the run. */
@@ -241,7 +249,9 @@ async function rig(options: Options = {}) {
       startPublish: async () => {
         log.claudeStarts += 1;
         if (options.claudeFails) throw new Error("Claude failed");
+        if (options.startPublishGate) await options.startPublishGate;
         await publisher.propose(projectId, proposalInput());
+        await options.duringClaude?.(publisher);
       },
       wait: async (_id, signal) => {
         if (options.claudeGate)
@@ -269,19 +279,26 @@ async function rig(options: Options = {}) {
       proposal: async () =>
         (await publisher.proposalView(request, false)).proposal,
       accept: async (_id, proposalId, fields) => {
-        await publisher.acceptProposal({
-          ...request,
-          proposal_id: proposalId,
-          fields,
-        });
+        await publisher.acceptProposal(
+          {
+            ...request,
+            proposal_id: proposalId,
+            fields,
+          },
+          true,
+        );
       },
       hasThumbnail: async () =>
         (await publisher.thumbnailFiles(request)).some(
           (file) => file.name === "thumbnail.jpg",
         ),
-      thumbnailFromConcept: async (_id, index) => {
+      thumbnailFromConcept: async (_id, proposalId, index) => {
         if (options.thumbnailGate) await options.thumbnailGate;
-        await publisher.renderThumbnail({ ...request, concept_index: index });
+        await publisher.renderThumbnail({
+          ...request,
+          concept_index: index,
+          proposal_id: proposalId,
+        });
         await publisher.saveThumbnail(
           request,
           await readFile(await publisher.conceptFile(request, index)),
@@ -312,7 +329,9 @@ async function rig(options: Options = {}) {
     },
     upload: {
       prepare: async () => options.upload ?? { ready: true },
+      busy: () => options.uploadBusy ?? false,
       start: async (_id, file, choices) => {
+        if (options.startGate) await options.startGate;
         log.uploads.push({ file, choices });
         upload.state = "uploading";
         return view("uploading");
@@ -651,7 +670,7 @@ test("cancel during Claude's run interrupts it and uploads nothing", async () =>
   await until(() => r.log.claudeStarts === 1, "claude");
   await r.pipeline.cancel(projectId, r.pipeline.get(projectId)!.run_id);
   await r.wait("cancelled");
-  assert.equal(r.log.claudeInterrupts, 1);
+  assert.ok(r.log.claudeInterrupts >= 1);
   assert.equal(r.log.uploads.length, 0);
   hold.open();
   await r.pipeline.idle();
@@ -807,4 +826,156 @@ test("a view with a path, a public privacy or a stray key is refused", async () 
     }),
   );
   await r.pipeline.idle();
+});
+
+test("the person's edit made while Claude works is kept, title ideas included", async () => {
+  const r = await rig({
+    claude: true,
+    prepare: async (publisher) => {
+      await publisher.draft(request);
+    },
+    duringClaude: async (publisher) => {
+      const kit = (await publisher.view(request)).kit!;
+      await publisher.save(request, {
+        ...kit,
+        youtube: {
+          ...kit.youtube,
+          title: "Typed during the run",
+          tags: ["typed"],
+        },
+      });
+    },
+  });
+  await r.pipeline.start(r.startRequest());
+  await r.wait("awaiting_approval");
+  const kit = (await r.publisher.view(request)).kit!;
+  assert.equal(kit.youtube.title, "Typed during the run");
+  assert.deepEqual(kit.youtube.tags, ["typed"]);
+  assert.deepEqual(
+    kit.youtube.titleIdeas,
+    [],
+    "Claude's titles were not taken",
+  );
+  assert.equal(kit.youtube.intro, "A walk through how I rebalanced the tree.");
+  await r.pipeline.idle();
+});
+
+test("a title idea the person edited keeps Claude's title out", async () => {
+  const r = await rig();
+  const view = await r.publisher.draft(request);
+  const baseline = await r.publisher.baselineKit(request);
+  await r.publisher.propose(projectId, proposalInput());
+  const proposal = (await r.publisher.proposalView(request, false)).proposal!;
+  const edited = {
+    ...view.kit!,
+    youtube: { ...view.kit!.youtube, titleIdeas: ["My idea"] },
+  };
+  assert.ok(
+    !untouchedProposalFields(edited, baseline, proposal).includes("title"),
+  );
+  assert.ok(
+    untouchedProposalFields(view.kit!, baseline, proposal).includes("title"),
+  );
+  await r.pipeline.idle();
+});
+
+test("accepting at write time skips a field changed after it was judged", async () => {
+  const r = await rig({
+    prepare: async (publisher) => {
+      await publisher.draft(request);
+    },
+  });
+  await r.publisher.propose(projectId, proposalInput());
+  const proposal = (await r.publisher.proposalView(request, false)).proposal!;
+  const kit = (await r.publisher.view(request)).kit!;
+  await r.publisher.save(request, {
+    ...kit,
+    youtube: { ...kit.youtube, title: "Changed late" },
+  });
+  await r.publisher.acceptProposal(
+    {
+      ...request,
+      proposal_id: proposal.id,
+      fields: ["title", "description"],
+    },
+    true,
+  );
+  const after = (await r.publisher.view(request)).kit!;
+  assert.equal(after.youtube.title, "Changed late");
+  assert.equal(after.youtube.intro, proposal.description);
+});
+
+test("cancel while the upload is starting cancels it again once start returns", async () => {
+  const hold = gate();
+  const r = await rig({ startGate: hold.opened });
+  await r.pipeline.start(r.startRequest());
+  await r.wait("awaiting_approval");
+  const run = r.pipeline.get(projectId)!.run_id;
+  await r.pipeline.approve(projectId, run);
+  await tick();
+  await r.pipeline.cancel(projectId, run);
+  assert.equal(r.log.uploadCancels, 1);
+  hold.open();
+  await r.wait("cancelled");
+  assert.equal(r.log.uploadCancels, 2, "cancelled again after start returned");
+  assert.equal(r.pipeline.get(projectId)!.message, finishMessages.cancelled);
+});
+
+test("an upload already running from Publish is not adopted", async () => {
+  const r = await rig({ uploadBusy: true });
+  await r.pipeline.start(r.startRequest());
+  await r.wait("awaiting_approval");
+  const run = r.pipeline.get(projectId)!.run_id;
+  await assert.rejects(
+    r.pipeline.approve(projectId, run),
+    new RegExp(finishMessages.uploadBusy.slice(0, 20), "u"),
+  );
+  assert.equal(r.state(), "awaiting_approval");
+  assert.equal(r.log.uploads.length, 0);
+});
+
+test("a quit during the upload says it may be on YouTube, not that nothing was uploaded", async () => {
+  const a = await rig({ uploadStays: true });
+  await a.pipeline.start(a.startRequest());
+  await a.wait("awaiting_approval");
+  await a.pipeline.approve(projectId, a.pipeline.get(projectId)!.run_id);
+  await until(() => a.log.uploads.length === 1, "the upload");
+  await a.pipeline.close();
+  const b = await rig({ root: a.root });
+  assert.equal(b.state(), "interrupted");
+  const message = b.pipeline.get(projectId)!.message!;
+  assert.equal(message, finishMessages.uploadInterrupted);
+  assert.doesNotMatch(message, /nothing was uploaded/iu);
+  assert.match(message, /private/u);
+});
+
+test("cancel while Claude's run is starting interrupts it", async () => {
+  const hold = gate();
+  const r = await rig({ claude: true, startPublishGate: hold.opened });
+  await r.pipeline.start(r.startRequest());
+  await until(() => r.log.claudeStarts === 1, "Claude's start");
+  await r.pipeline.cancel(projectId, r.pipeline.get(projectId)!.run_id);
+  hold.open();
+  await r.wait("cancelled");
+  assert.ok(r.log.claudeInterrupts >= 1);
+  assert.equal(r.log.uploads.length, 0);
+});
+
+test("a failed write of the runs file is reported to the log", async () => {
+  const base = resolve("test-results/finish");
+  await mkdir(base, { recursive: true });
+  const root = await mkdtemp(join(base, "case-"));
+  // A directory where the file should be makes the rename fail.
+  await mkdir(join(root, "finish-runs.json"), { recursive: true });
+  const seen: string[] = [];
+  const r = await rig({ root });
+  const pipeline = await FinishPipeline.open({
+    ...r.deps,
+    file: join(root, "finish-runs.json"),
+    log: (message) => seen.push(message),
+  });
+  await pipeline.start(r.startRequest());
+  await pipeline.idle();
+  assert.ok(seen.length > 0);
+  assert.doesNotMatch(seen.join(" "), /finish-runs|[A-Za-z]:[\\/]/u);
 });

@@ -724,3 +724,97 @@ test("what YouTube says about privacy is what is recorded", async () => {
     await r.cleanup();
   }
 });
+
+test("a finish upload never continues an earlier public session: it opens a new private one", async () => {
+  const r = await rig({ size: 900_000 });
+  try {
+    // An earlier upload opened an unlisted session and was left unfinished.
+    r.google.faults.alwaysFail = true;
+    await r.publisher.start(request, { privacy: "unlisted", thumbnail: false });
+    const failed = await finish(r.publisher);
+    assert.equal(failed.state, "failed");
+    assert.equal(r.google.uploads.length, 1);
+    const first = r.google.uploads[0]!.resource as {
+      status: Record<string, unknown>;
+    };
+    assert.equal(first.status.privacyStatus, "unlisted");
+
+    r.google.faults.alwaysFail = false;
+    await r.publisher.start(
+      request,
+      { privacy: "private", thumbnail: false },
+      r.video,
+      true,
+    );
+    const view = await finish(r.publisher);
+    assert.equal(view.state, "done", view.message ?? "");
+    assert.equal(r.google.uploads.length, 2, "a new session, not the old one");
+    const second = r.google.uploads[1]!.resource as {
+      status: Record<string, unknown>;
+    };
+    assert.equal(second.status.privacyStatus, "private");
+    assert.equal(r.google.uploads[0]!.done, false, "the old session was left");
+    assert.equal(view.receipt?.privacy, "private");
+  } finally {
+    await r.cleanup();
+  }
+});
+
+test("a cancel that lands while the upload is being set up sends nothing", async () => {
+  const r = await rig({ size: 900_000 });
+  try {
+    const starting = r.publisher.start(request, undefined);
+    // The cancel arrives before start has returned.
+    await r.publisher.cancel(request);
+    await starting;
+    const view = await finish(r.publisher);
+    assert.equal(view.state, "cancelled");
+    assert.equal(r.google.chunkRequests, 0);
+    assert.equal(r.google.uploads.length, 0);
+    assert.equal(view.receipt, null);
+  } finally {
+    await r.cleanup();
+  }
+});
+
+test("hashing stops when cancelled and a cached hash is reused", async () => {
+  const r = await rig({ size: 300_000 });
+  try {
+    const { hashFileCached } =
+      await import("../../apps/desktop/src/youtube-upload.ts");
+    const info = await stat(r.video);
+    const stopped = new AbortController();
+    stopped.abort();
+    await assert.rejects(
+      hashFileCached(
+        r.video,
+        info.size,
+        info.mtimeMs,
+        stopped.signal,
+        () => undefined,
+      ),
+    );
+    let reads = 0;
+    const live = new AbortController();
+    const one = await hashFileCached(
+      r.video,
+      info.size,
+      info.mtimeMs,
+      live.signal,
+      () => reads++,
+    );
+    const again = await hashFileCached(
+      r.video,
+      info.size,
+      info.mtimeMs,
+      live.signal,
+      () => reads++,
+    );
+    assert.equal(one, again);
+    const afterFirst = reads;
+    assert.ok(afterFirst > 0);
+    assert.equal(reads, afterFirst, "the second look read nothing");
+  } finally {
+    await r.cleanup();
+  }
+});
