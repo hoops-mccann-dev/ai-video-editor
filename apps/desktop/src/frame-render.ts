@@ -136,18 +136,21 @@ export async function renderDraftFrames(
           ...(options.signal ? { signal: options.signal } : {}),
         });
       }
-      // The camera, when a layout shows it at this moment.
-      const layoutSource = (planned.snapshot.draft.timeline.layouts ?? []).find(
-        (item) => item.kind !== "screen",
-      )?.source_id;
-      if (layouts.length && layoutSource && options.camera) {
-        const source = await options.camera(options.projectId, layoutSource);
-        if (source) {
+      // The camera, when a layout shows it at this moment: each stretch
+      // shows its own recording's camera, or none.
+      if (layouts.length && options.camera) {
+        const cameras: Record<string, CameraSource> = {};
+        for (const sourceId of new Set(
+          plan.clips.map((clip) => clip.sourceId),
+        )) {
+          const source = await options.camera(options.projectId, sourceId);
+          if (source) cameras[sourceId] = source;
+        }
+        if (Object.keys(cameras).length) {
           const cameraTrack = await renderCameraTrack({
             ffmpeg,
             directory,
-            camera: source,
-            cameraSourceId: layoutSource,
+            cameras,
             canvas: { width: video.width, height: video.height },
             frameRate: video.frameRate,
             clips: plan.clips,

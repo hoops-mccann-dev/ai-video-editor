@@ -197,8 +197,8 @@ interface Job {
   graphics: GraphicInterval[];
   /** Camera and screen arrangements in the exported output's own time. */
   layouts: LayoutInterval[];
-  /** The recording whose camera the layouts show, with the camera file. */
-  camera: { sourceId: string; source: CameraSource } | null;
+  /** Each recording's linked camera file, by recording; null when none has one. */
+  cameras: Record<string, CameraSource> | null;
   /** Music and effects with their verified files, ready to mix. */
   sounds: SoundMixLayer[];
   /** The recordings' separate sound files and the computer sound level. */
@@ -586,21 +586,23 @@ export class DesktopExports {
       return this.get(projectId);
     }
     const { plan, snapshot, zooms, gains, graphics, layouts, sounds } = draft;
-    // The camera that goes with the layouts' recording, found before the
-    // save dialog so a missing camera file stops the export early.
-    let camera: Job["camera"] = null;
-    if (layouts.length) {
-      const layoutSource = (snapshot.draft.timeline.layouts ?? []).find(
-        (item) => item.kind !== "screen",
-      )?.source_id;
-      if (layoutSource && this.options.camera) {
-        try {
-          const found = await this.options.camera(projectId, layoutSource);
-          if (found) camera = { sourceId: layoutSource, source: found };
-        } catch (error) {
-          this.fail(projectId, profile, error);
-          return this.get(projectId);
+    // The camera of every recording the output uses (each stretch shows its
+    // own recording's), found before the save dialog so a missing camera file
+    // stops the export early.
+    let cameras: Job["cameras"] = null;
+    if (layouts.length && this.options.camera) {
+      try {
+        const found: Record<string, CameraSource> = {};
+        for (const sourceId of new Set(
+          plan.clips.map((clip) => clip.sourceId),
+        )) {
+          const source = await this.options.camera(projectId, sourceId);
+          if (source) found[sourceId] = source;
         }
+        if (Object.keys(found).length) cameras = found;
+      } catch (error) {
+        this.fail(projectId, profile, error);
+        return this.get(projectId);
       }
     }
     const project = snapshot.project;
@@ -777,7 +779,7 @@ export class DesktopExports {
       gains,
       graphics,
       layouts,
-      camera,
+      cameras,
       sounds: soundLayers,
       stems,
       projectId,
@@ -824,19 +826,18 @@ export class DesktopExports {
       // Graphics and the camera are rendered first, then composed over the
       // frames: the camera goes under the graphics.
       let graphics: GraphicsTrack | null = null;
-      if (job.camera || job.graphics.length)
+      if (job.cameras || job.graphics.length)
         scratch = await mkdtemp(
           path.join(tmpdir(), "ai-video-editor-graphics-"),
         );
       let cameraTrack: GraphicsTrack | null = null;
-      if (job.camera && scratch) {
+      if (job.cameras && scratch) {
         const cameraScratch = scratch;
         cameraTrack = await renderCameraTrack({
           ffmpeg: this.options.ffmpeg ?? "ffmpeg",
           directory: cameraScratch,
           signal: job.controller.signal,
-          camera: job.camera.source,
-          cameraSourceId: job.camera.sourceId,
+          cameras: job.cameras,
           canvas: {
             width: plan.format.video.width,
             height: plan.format.video.height,

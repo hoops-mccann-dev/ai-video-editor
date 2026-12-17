@@ -16,4 +16,16 @@ The product's purpose is a talk recorded as a screen and a face camera, which th
 
 ## Not done
 
-Face detection (framing and zooming on the face by hand or by Claude's picture reading), audio cross-correlation for a camera made elsewhere, a side-by-side layout, a border and shadow for the corner camera, short clips with layouts, per-source cameras for multi-recording projects (the first recording's camera only), real camera devices tested on Windows and macOS (the guest records a labelled test pattern).
+Face detection (framing and zooming on the face by hand or by Claude's picture reading), audio cross-correlation for a camera made elsewhere, a side-by-side layout, a border and shadow for the corner camera, short clips with layouts, real camera devices tested on Windows and macOS (the guest records a labelled test pattern).
+
+## Addendum (2026-12-17): each recording shows its own camera
+
+A project with several recordings no longer uses only the first recording's camera. Every place that picks the camera picks it per clip: the camera linked to that clip's recording, with that link's own offset, and no camera when the recording has none (pip and camera arrangements then show the screen alone for that stretch, as in a project without a camera). Layout changes stay anchored to a recording moment; the arrangement in effect carries across a join, the camera that fills it changes with the clip.
+
+- Preview: `camera:get` also lists `cameras` (recording, offset, size) for every linked recording. Each camera plays from its own copy (`camera-<recording>`), one video per recording and layer, all loaded in advance; the pure model `packages/domain/src/camera-sources.ts` picks the camera of the clip under the playhead and the next one to wait at its first moment, so a join only switches which video is shown.
+- Export and `media.get_frames`: `renderCameraTrack` takes `cameras` by recording; each clip is cut from its own camera with its own offset and aspect, and frames of a recording without a camera are transparent, so the alpha layer stays frame-aligned. A stretch made only of recordings without a camera writes no file.
+- Shorts: the stacked framing uses the camera of the one recording the clip is cut from (a clip from the second recording uses the second camera). A clip assembled from several recordings still has no camera panel.
+- `layout.plan` proposes arrangements only where the stretch's recording has a camera (`plannedWithCameras`), shaped around the first available camera's picture. Tool descriptions did not mention "first recording" and are unchanged.
+- A project made from two recordings brings the camera each was recorded with (`projects:create-two`).
+
+Limits: the Camera tool (add, remove, nudge, align) still acts on the first recording's camera; a later recording gets its camera only from being recorded with one. Tested with synthetic sources (`tests/media/camera-per-source.test.ts`); the packaged native check lists the camera of the single recording only, and no multi-recording native run exists.

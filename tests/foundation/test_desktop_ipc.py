@@ -274,12 +274,18 @@ class DesktopIpcContractTests(unittest.TestCase):
 
     def test_camera_and_layout_channels_carry_no_paths(self):
         view = {'schema_version': '1.0', 'project_id': 'project-1', 'linked': True, 'file_name': 'Camera.mkv',
-                'offset_us': 100000, 'width': 1280, 'height': 720}
-        idle = dict(view, linked=False, file_name=None, offset_us=0, width=None, height=None)
+                'offset_us': 100000, 'width': 1280, 'height': 720,
+                'cameras': [{'source_id': 'source-a', 'offset_us': 100000, 'width': 1280, 'height': 720},
+                            {'source_id': 'source-b', 'offset_us': -5000, 'width': 1920, 'height': 1080}]}
+        idle = dict(view, linked=False, file_name=None, offset_us=0, width=None, height=None, cameras=[])
         request = {'schema_version': '1.0', 'project_id': 'project-1'}
         for channel in ['camera:get', 'camera:choose', 'camera:remove']:
             self.valid({'channel': channel, 'payload': request, 'response': {'ok': True, 'value': view}})
             self.valid({'channel': channel, 'payload': request, 'response': {'ok': True, 'value': idle}})
+        for wrong in [dict(view, cameras=[dict(view['cameras'][0], path='/x.mkv')]),
+                      dict(view, cameras=[dict(view['cameras'][0], source_id='../x')]),
+                      {key: value for key, value in view.items() if key != 'cameras'}]:
+            self.invalid({'channel': 'camera:get', 'payload': request, 'response': {'ok': True, 'value': wrong}})
         self.valid({'channel': 'camera:offset', 'payload': dict(request, offset_us=-100000), 'response': {'ok': True, 'value': view}})
         for wrong in [dict(request, path='/home/user/camera.mkv'), dict(request, offset_us=900000000)]:
             self.invalid({'channel': 'camera:offset', 'payload': wrong, 'response': {'ok': True, 'value': view}})

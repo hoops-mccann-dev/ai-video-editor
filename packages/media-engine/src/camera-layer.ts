@@ -32,7 +32,13 @@ export interface CameraTrackOptions {
   ffmpeg: string;
   directory: string;
   signal?: AbortSignal;
-  camera: CameraSource;
+  /**
+   * One camera for every clip (or only the clips of `cameraSourceId`). Use
+   * `cameras` when recordings have their own.
+   */
+  camera?: CameraSource;
+  /** Each recording's own camera, by recording id; a recording without one shows no camera. */
+  cameras?: Readonly<Record<string, CameraSource>>;
   /** The size of the screen's frames. */
   canvas: { width: number; height: number };
   frameRate: { numerator: number; denominator: number };
@@ -275,15 +281,28 @@ const quiet = ["-hide_banner", "-loglevel", "error", "-nostdin"];
 export async function renderCameraTrack(
   options: CameraTrackOptions,
 ): Promise<{ segments: CameraSegment[] }> {
-  const { canvas, frameRate, camera } = options;
+  const { canvas, frameRate } = options;
   const frameUs = (frameRate.denominator * 1_000_000) / frameRate.numerator;
-  const layout: Layout = {
+  /** The camera of a clip: its own recording's, or none. */
+  const cameraOf = (clip: { sourceId?: string }): CameraSource | null => {
+    if (options.cameras)
+      return (clip.sourceId && options.cameras[clip.sourceId]) || null;
+    if (!options.camera) return null;
+    if (
+      options.cameraSourceId !== undefined &&
+      clip.sourceId !== options.cameraSourceId
+    )
+      return null;
+    return options.camera;
+  };
+  const layoutOf = (camera: CameraSource): Layout => ({
     canvas,
     geometry: {
       canvasAspect: canvas.width / canvas.height,
       cameraAspect: camera.width / camera.height,
     },
-  };
+  });
+  const blank = Buffer.alloc(canvas.width * canvas.height * 4);
   const totalUs = options.frameCount * frameUs;
   const pieces = cameraPieces(options.intervals, totalUs);
   // Output frame where each planned clip starts.
@@ -309,6 +328,16 @@ export async function renderCameraTrack(
     const first = Math.max(0, Math.ceil(piece.startUs / frameUs));
     const end = Math.min(options.frameCount, Math.ceil(piece.endUs / frameUs));
     if (end <= first) continue;
+    // A stretch made only of recordings without a camera draws nothing.
+    if (
+      !options.clips.some(
+        (clip, clipIndex) =>
+          starts[clipIndex]! < end &&
+          starts[clipIndex]! + clip.outputFrames > first &&
+          cameraOf(clip) !== null,
+      )
+    )
+      continue;
     const path = join(options.directory, `camera-${index}.mkv`);
     // Frame-aligned times, so a fade or glide spans whole frames.
     const aligned = {
@@ -350,11 +379,6 @@ export async function renderCameraTrack(
     encoded.catch(() => undefined);
     try {
       for (const [clipIndex, clip] of options.clips.entries()) {
-        if (
-          options.cameraSourceId !== undefined &&
-          clip.sourceId !== options.cameraSourceId
-        )
-          continue;
         const clipStart = starts[clipIndex]!;
         const from = Math.max(first, clipStart);
         const to = Math.min(end, clipStart + clip.outputFrames);
@@ -362,6 +386,18 @@ export async function renderCameraTrack(
         if (options.signal?.aborted)
           throw new MediaError("CANCELLED", "Export cancelled.");
         const count = to - from;
+        const camera = cameraOf(clip);
+        if (!camera) {
+          // No camera for this recording: transparent frames keep the piece's
+          // frames in step with the output.
+          for (let blanked = 0; blanked < count; blanked += 1)
+            if (!encoder.stdin!.write(blank))
+              await new Promise<void>((resolve) =>
+                encoder.stdin!.once("drain", () => resolve()),
+              );
+          continue;
+        }
+        const layout = layoutOf(camera);
         // Screen frame (and so recording time) of the first output frame.
         const slot = clip.firstFrame + (from - clipStart) * clip.speed;
         const recordingSeconds =
@@ -423,5 +459,6 @@ export async function renderCameraTrack(
     }
     segments.push({ path, startFrame: first, frameCount: end - first });
   }
+  options.onProgress?.(1);
   return { segments };
 }

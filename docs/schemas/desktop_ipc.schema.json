@@ -5911,7 +5911,14 @@
       ],
       "properties": {
         "state": {
-          "enum": ["off", "connecting", "ready", "recording", "paused", "saving"]
+          "enum": [
+            "off",
+            "connecting",
+            "ready",
+            "recording",
+            "paused",
+            "saving"
+          ]
         },
         "connected": {
           "type": "boolean"
@@ -10372,7 +10379,14 @@
     "waveformView": {
       "type": "object",
       "additionalProperties": false,
-      "required": ["schema_version", "project_id", "source_id", "peaks_per_second", "count", "peaks"],
+      "required": [
+        "schema_version",
+        "project_id",
+        "source_id",
+        "peaks_per_second",
+        "count",
+        "peaks"
+      ],
       "properties": {
         "schema_version": {
           "const": "1.0"
@@ -11104,7 +11118,8 @@
         "file_name",
         "offset_us",
         "width",
-        "height"
+        "height",
+        "cameras"
       ],
       "properties": {
         "schema_version": {
@@ -11155,6 +11170,29 @@
               "minimum": 1
             }
           ]
+        },
+        "cameras": {
+          "type": "array",
+          "maxItems": 16,
+          "description": "The linked camera of every recording that has one; a stretch of the timeline shows its own recording's camera.",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["source_id", "offset_us", "width", "height"],
+            "properties": {
+              "source_id": {
+                "type": "string",
+                "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]{1,127}$"
+              },
+              "offset_us": {
+                "type": "integer",
+                "minimum": -600000000,
+                "maximum": 600000000
+              },
+              "width": { "type": "integer", "minimum": 1 },
+              "height": { "type": "integer", "minimum": 1 }
+            }
+          }
         }
       },
       "description": "The camera recording linked to the project's recording, if any. Camera time is recording time plus offset_us."

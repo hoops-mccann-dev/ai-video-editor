@@ -220,6 +220,10 @@ try {
   assert.equal(linked.value.linked, true);
   assert.equal(linked.value.width, 1280);
   assert.equal(linked.value.offset_us, 0);
+  // Every recording's camera is listed with its own recording (ADR 0029):
+  // here the project's only recording.
+  assert.equal(linked.value.cameras.length, 1);
+  assert.equal(linked.value.cameras[0]!.width, 1280);
   chosen = cameraPath;
   // The offset buttons move the camera by a tenth of a second.
   await page.locator("#camera-later").click();
