@@ -3825,6 +3825,39 @@
       "required": ["channel", "payload", "response"],
       "properties": {
         "channel": {
+          "const": "projects:manual-cold-open"
+        },
+        "payload": {
+          "$ref": "#/$defs/manualColdOpenRequest"
+        },
+        "response": {
+          "oneOf": [
+            {
+              "$ref": "#/$defs/error"
+            },
+            {
+              "type": "object",
+              "additionalProperties": false,
+              "required": ["ok", "value"],
+              "properties": {
+                "ok": {
+                  "const": true
+                },
+                "value": {
+                  "$ref": "#/$defs/projectDraftView"
+                }
+              }
+            }
+          ]
+        }
+      }
+    },
+    {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["channel", "payload", "response"],
+      "properties": {
+        "channel": {
           "const": "projects:manual-zoom-remove"
         },
         "payload": {
@@ -8254,6 +8287,9 @@
             "$ref": "#/$defs/transitionEffect"
           }
         },
+        "coldOpen": {
+          "$ref": "timeline.schema.json#/$defs/cold_open"
+        },
         "layouts": {
           "type": "array",
           "maxItems": 256,
@@ -9017,9 +9053,12 @@
         },
         "speed": {
           "enum": [2, 3, 4, 8]
+        },
+        "coldOpen": {
+          "const": true
         }
       },
-      "description": "Half-open committed clip map; runtime additionally validates ordered source identity, contiguity, a timeline span of ceil(source span / speed) (speed omitted at normal speed), and total duration."
+      "description": "Half-open committed clip map; clips flagged coldOpen are the repeats of the cold open (ADR 0033) and lead the list, contiguous from 0, outside the ordered-source rule; runtime additionally validates ordered source identity, contiguity, a timeline span of ceil(source span / speed) (speed omitted at normal speed), and total duration."
     },
     "projectTimelineView": {
       "type": "object",
@@ -9117,6 +9156,9 @@
           "items": {
             "$ref": "#/$defs/transitionEffect"
           }
+        },
+        "coldOpen": {
+          "$ref": "timeline.schema.json#/$defs/cold_open"
         },
         "layouts": {
           "type": "array",
@@ -9496,6 +9538,51 @@
         }
       },
       "description": "Plays an output-timeline half-open range at a whole-number speed (1 restores normal speed) as one undoable edit. Main injects manual authority."
+    },
+    "manualColdOpenRequest": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "schema_version",
+        "projectId",
+        "draftId",
+        "baseRevisionId",
+        "expectedSequence",
+        "expectedTimelineSha256",
+        "range"
+      ],
+      "properties": {
+        "schema_version": { "const": "1.0" },
+        "projectId": {
+          "type": "string",
+          "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$"
+        },
+        "draftId": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]{1,127}$"
+        },
+        "baseRevisionId": {
+          "type": "string",
+          "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$"
+        },
+        "expectedSequence": { "type": "integer", "minimum": 0, "maximum": 9007199254740991 },
+        "expectedTimelineSha256": { "type": "string", "pattern": "^[a-f0-9]{64}$" },
+        "range": {
+          "oneOf": [
+            {
+              "type": "object",
+              "additionalProperties": false,
+              "required": ["startUs", "endUs"],
+              "properties": {
+                "startUs": { "type": "integer", "minimum": 0, "maximum": 9007199254740991 },
+                "endUs": { "type": "integer", "minimum": 1000000, "maximum": 9007199254740991 }
+              }
+            },
+            { "type": "null" }
+          ]
+        }
+      },
+      "description": "Also plays an output-time range of 1 to 30 seconds, within the edit itself, at the very start (the cold open, ADR 0033) as one undoable edit; a null range removes the cold open. Main maps the range to one recording and injects manual authority."
     },
     "manualZoomRemoveRequest": {
       "type": "object",

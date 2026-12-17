@@ -155,6 +155,7 @@ import type {
   ManualRangeCutRequest,
   ManualZoomRequest,
   ManualZoomRemoveRequest,
+  ManualColdOpenRequest,
   ManualSpeedRequest,
   ManualGraphicRequest,
   ManualGraphicRemoveRequest,
@@ -305,6 +306,10 @@ export interface DesktopBridge {
   ): Promise<Reply<ProjectDraftView>>;
   removeManualZoom(
     request: ManualZoomRemoveRequest,
+  ): Promise<Reply<ProjectDraftView>>;
+  /** Plays a marked range first as well, or removes it (ADR 0033). */
+  applyManualColdOpen(
+    request: ManualColdOpenRequest,
   ): Promise<Reply<ProjectDraftView>>;
   getAudioSettings(
     request: AudioSettingsRequest,
@@ -582,6 +587,7 @@ export const channels = Object.freeze({
   playbackGet: "playback:get",
   projectManualZoom: "projects:manual-zoom",
   projectManualZoomRemove: "projects:manual-zoom-remove",
+  projectManualColdOpen: "projects:manual-cold-open",
   projectManualSpeed: "projects:manual-speed",
   projectManualGraphic: "projects:manual-graphic",
   projectManualGraphicRemove: "projects:manual-graphic-remove",

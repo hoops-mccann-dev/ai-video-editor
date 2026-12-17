@@ -172,6 +172,7 @@ import {
   assertManualRangeCutRequest,
   assertManualZoomRequest,
   assertManualZoomRemoveRequest,
+  assertManualColdOpenRequest,
   assertManualSpeedRequest,
   assertManualGraphicRequest,
   assertManualGraphicRemoveRequest,
@@ -494,6 +495,14 @@ const bridge: DesktopBridge = {
   applyManualZoom: (request) => {
     assertManualZoomRequest(request);
     return invoke(channels.projectManualZoom, request, assertProjectDraftView);
+  },
+  applyManualColdOpen: (request) => {
+    assertManualColdOpenRequest(request);
+    return invoke(
+      channels.projectManualColdOpen,
+      request,
+      assertProjectDraftView,
+    );
   },
   removeManualZoom: (request) => {
     assertManualZoomRemoveRequest(request);

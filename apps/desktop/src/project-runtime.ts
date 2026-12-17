@@ -1,5 +1,10 @@
 import path from "node:path";
 import { sourceAt } from "../../../packages/domain/src/speed.ts";
+import {
+  effectiveClips,
+  effectiveDurationUs,
+  viewClipOf,
+} from "../../../packages/domain/src/cold-open.ts";
 
 import type {
   DraftProjectReadResult,
@@ -76,18 +81,13 @@ export function committedDraftView(result: DraftReadResult): ProjectDraftView {
     },
     timeline: {
       id: draft.timeline.timeline_id,
-      durationUs: draft.timeline.duration_us,
+      durationUs: effectiveDurationUs(draft.timeline),
       frameRate: structuredClone(draft.timeline.frame_rate),
     },
-    clips: draft.timeline.clips.map((clip) => ({
-      id: clip.clip_id,
-      sourceId: clip.source_id,
-      timelineStartUs: clip.timeline_start_us,
-      timelineEndUs: clip.timeline_end_us,
-      sourceStartUs: clip.source_start_us,
-      sourceEndUs: clip.source_end_us,
-      ...(clip.speed ? { speed: clip.speed } : {}),
-    })),
+    ...(draft.timeline.cold_open
+      ? { coldOpen: structuredClone(draft.timeline.cold_open) }
+      : {}),
+    clips: effectiveClips(draft.timeline).map(viewClipOf),
     transcriptEdits: structuredClone(draft.timeline.transcript_edits ?? []),
     zooms: structuredClone(draft.timeline.zooms ?? []),
     graphics: structuredClone(draft.timeline.graphics ?? []),
@@ -116,6 +116,7 @@ export async function invokeWithProjectDraftRefresh<T>(options: {
     options.toolName === "transcript.cut_words" ||
     options.toolName === "timeline.split" ||
     options.toolName === "timeline.ripple_delete" ||
+    options.toolName === "cold_open.set" ||
     options.toolName === "zoom.set" ||
     options.toolName === "zoom.remove" ||
     options.toolName === "speed.set" ||
@@ -227,6 +228,7 @@ export class DesktopProjectRuntime {
       graphics: draft.graphics ?? [],
       transitions: draft.transitions ?? [],
       layouts: draft.layouts ?? [],
+      ...(draft.coldOpen ? { coldOpen: draft.coldOpen } : {}),
       ...(markers.length > 0 ? { markers } : {}),
       ...(separateSounds ? { separateSounds: true as const } : {}),
       ...(snapshot.schema_version === "1.1" ? { sources: summaries } : {}),
@@ -281,7 +283,7 @@ export class DesktopProjectRuntime {
     const frames: ProjectStripView["frames"] = [];
     for (const timelineTimeUs of request.timesUs) {
       signal?.throwIfAborted();
-      const clip = draft.timeline.clips.find(
+      const clip = effectiveClips(draft.timeline).find(
         (candidate) =>
           candidate.enabled &&
           timelineTimeUs >= candidate.timeline_start_us &&
@@ -327,13 +329,13 @@ export class DesktopProjectRuntime {
     if (!matchesHead(before, request))
       return { status: "stale", draft: committedDraftView(before) };
     if (
-      request.timelineTimeUs >= draft.timeline.duration_us ||
+      request.timelineTimeUs >= effectiveDurationUs(draft.timeline) ||
       draft.timeline.clips.length < 1 ||
       draft.timeline.clips.length > 4096 ||
       draft.timeline.speed_ids.length !== 0
     )
       invalid();
-    const clip = draft.timeline.clips.find(
+    const clip = effectiveClips(draft.timeline).find(
       (candidate) =>
         request.timelineTimeUs >= candidate.timeline_start_us &&
         request.timelineTimeUs < candidate.timeline_end_us,

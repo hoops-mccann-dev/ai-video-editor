@@ -69,7 +69,8 @@
           { "$ref": "#/$defs/captions_operation" },
           { "$ref": "#/$defs/audio_operation" },
           { "$ref": "#/$defs/sound_operation" },
-          { "$ref": "#/$defs/gain_operation" }
+          { "$ref": "#/$defs/gain_operation" },
+          { "$ref": "#/$defs/cold_open_operation" }
         ]
       }
     },
@@ -218,6 +219,21 @@
         "properties": {
           "operations": {
             "contains": { "$ref": "#/$defs/gain_operation" }
+          }
+        },
+        "required": ["operations"]
+      },
+      "then": {
+        "properties": {
+          "operations": { "minItems": 1, "maxItems": 1 }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "operations": {
+            "contains": { "$ref": "#/$defs/cold_open_operation" }
           }
         },
         "required": ["operations"]
@@ -623,6 +639,32 @@
         }
       },
       "description": "Sets a louder or quieter part of the recordings' audio (set) or removes one (remove, gain null). It is the only operation in its transaction; its inverse restores the previous gains and the clip map is unchanged."
+    },
+    "cold_open_operation": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["schema_version", "operation_id", "operation_type", "action", "cold_open_id", "cold_open", "before", "after", "inverse"],
+      "properties": {
+        "schema_version": { "const": "1.0" },
+        "operation_id": { "$ref": "#/$defs/id" },
+        "operation_type": { "const": "cold_open" },
+        "action": { "enum": ["set", "remove"] },
+        "cold_open_id": { "$ref": "#/$defs/id" },
+        "cold_open": { "oneOf": [ { "$ref": "timeline.schema.json#/$defs/cold_open" }, { "type": "null" } ] },
+        "before": { "oneOf": [ { "$ref": "timeline.schema.json#/$defs/cold_open" }, { "type": "null" } ] },
+        "after": { "oneOf": [ { "$ref": "timeline.schema.json#/$defs/cold_open" }, { "type": "null" } ] },
+        "inverse": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["type", "cold_open", "expected_after_sha256"],
+          "properties": {
+            "type": { "const": "restore_cold_open" },
+            "cold_open": { "oneOf": [ { "$ref": "timeline.schema.json#/$defs/cold_open" }, { "type": "null" } ] },
+            "expected_after_sha256": { "$ref": "#/$defs/hash" }
+          }
+        }
+      },
+      "description": "Sets the stretch that also plays first (set; replaces an earlier one) or removes it (remove, cold_open null). It is the only operation in its transaction; its inverse restores the previous cold open and the clip map is unchanged."
     },
     "graphic_operation": {
       "type": "object",

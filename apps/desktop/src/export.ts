@@ -34,6 +34,11 @@ import {
 import type { ShortExportOptions } from "../../../packages/domain/src/short-clips-view.ts";
 import { MediaError } from "../../../packages/media-engine/src/process.ts";
 import { recordExportFolder, redactPaths } from "./private-notes.ts";
+import {
+  effectiveClips,
+  effectiveDurationUs,
+  type EffectiveClip,
+} from "../../../packages/domain/src/cold-open.ts";
 import { draftWindowClips } from "../../../packages/domain/src/short-clips.ts";
 import {
   windowZoomIntervals,
@@ -292,7 +297,15 @@ export async function planDraft(
     project.schema_version === "1.1"
       ? project.source_probes
       : [project.source_probe];
-  const ordered = [...snapshot.draft.timeline.clips]
+  // The video plays the cold open first (ADR 0033). A short clip is a window
+  // of the draft's own timeline and is unaffected.
+  const timeline = snapshot.draft.timeline;
+  const durationUs = window
+    ? timeline.duration_us
+    : effectiveDurationUs(timeline);
+  const ordered = (
+    window ? (timeline.clips as EffectiveClip[]) : effectiveClips(timeline)
+  )
     .filter((clip) => clip.enabled)
     .sort((a, b) => a.timeline_start_us - b.timeline_start_us);
   const mapped = ordered.map((clip) => ({
@@ -302,6 +315,7 @@ export async function planDraft(
     sourceStartUs: clip.source_start_us,
     sourceEndUs: clip.source_end_us,
     ...(clip.speed ? { speed: clip.speed } : {}),
+    ...(clip.cold_open ? { coldOpen: true as const } : {}),
   }));
   const factor = window?.speed ?? 1;
   const allZooms = zoomIntervals(snapshot.draft.timeline.zooms ?? [], mapped);
@@ -319,12 +333,12 @@ export async function planDraft(
     ...graphicIntervals(
       snapshot.draft.timeline.graphics ?? [],
       mapped,
-      snapshot.draft.timeline.duration_us,
+      durationUs,
     ),
     ...transitionGraphicIntervals(
       snapshot.draft.timeline.transitions ?? [],
       mapped,
-      snapshot.draft.timeline.duration_us,
+      durationUs,
     ),
   ].sort((a, b) => a.startUs - b.startUs || a.layer - b.layer);
   const graphics = window
@@ -408,11 +422,7 @@ export async function planDraft(
   // clip of a window of the draft carries none.
   const sounds = window
     ? []
-    : soundIntervals(
-        snapshot.draft.timeline.sounds ?? [],
-        mapped,
-        snapshot.draft.timeline.duration_us,
-      );
+    : soundIntervals(snapshot.draft.timeline.sounds ?? [], mapped, durationUs);
   return {
     plan: planExport(clips, exportSources),
     snapshot,

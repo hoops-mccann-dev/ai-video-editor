@@ -35,6 +35,8 @@ export function setupTimelineStrip(options: {
   time: (us: number) => string;
   /** Called with the playhead position and the markers on the timeline. */
   moved?: (us: number, markers: readonly TimelineMarker[]) => void;
+  /** Removes the cold open; its block in the strip offers it. */
+  removeColdOpen?: () => void;
 }): {
   render(
     project: ProjectView | undefined,
@@ -346,6 +348,26 @@ export function setupTimelineStrip(options: {
             sourceIndex > 0 ? "timeline-clip second-source" : "timeline-clip";
           if (clip.speed) block.classList.add("sped");
           if (index > 0) block.classList.add("cut");
+          // The repeated start (ADR 0033) is one block named Cold open.
+          if (clip.coldOpen) {
+            block.classList.add("cold-open");
+            if (index === 0) {
+              const label = document.createElement("span");
+              label.className = "timeline-cold-label";
+              label.textContent = "Cold open";
+              const remove = document.createElement("button");
+              remove.type = "button";
+              remove.className = "timeline-cold-remove";
+              remove.textContent = "×";
+              remove.setAttribute("aria-label", "Remove cold open");
+              remove.title = "Remove cold open";
+              remove.addEventListener("click", (event) => {
+                event.stopPropagation();
+                options.removeColdOpen?.();
+              });
+              block.append(label, remove);
+            }
+          }
           const share =
             (clip.timelineEndUs - clip.timelineStartUs) /
             Math.max(1, durationUs);

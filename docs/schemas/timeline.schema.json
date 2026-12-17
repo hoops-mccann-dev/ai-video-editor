@@ -283,6 +283,10 @@
       "items": { "$ref": "#/$defs/gain_range" },
       "description": "Louder or quieter parts of the recordings' audio (docs/15), anchored to source time. Omitted when the draft has none."
     },
+    "cold_open": {
+      "$ref": "#/$defs/cold_open",
+      "description": "One stretch of the recordings that also plays at the very start (ADR 0033). Omitted when the draft has none."
+    },
     "audio": {
       "$ref": "#/$defs/audio_settings",
       "description": "The draft's export audio treatment. Omitted until the first change, like captions."
@@ -329,6 +333,18 @@
           "maximum": 6
         }
       }
+    },
+    "cold_open": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["cold_open_id", "source_id", "source_start_us", "source_end_us"],
+      "properties": {
+        "cold_open_id": { "type": "string", "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]{1,127}$", "maxLength": 100 },
+        "source_id": { "type": "string", "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]{1,127}$" },
+        "source_start_us": { "type": "integer", "minimum": 0 },
+        "source_end_us": { "type": "integer", "minimum": 1000000 }
+      },
+      "description": "A stretch of one recording (at least 1 s) repeated before everything else. It is anchored to source time like a zoom, so it follows later trims and cuts; as played it lasts 1 to 30 s when set. The stretch also stays in its place. One per draft."
     },
     "gain_range": {
       "type": "object",

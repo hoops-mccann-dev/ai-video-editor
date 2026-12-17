@@ -13,6 +13,7 @@
  * project and played in a sealed child page of the stage. Its html and css
  * are then empty.
  */
+import { viewColdOpenEndUs } from "./cold-open.ts";
 import { viewTimelineAt } from "./speed.ts";
 
 export interface GraphicEffect {
@@ -209,6 +210,8 @@ export interface GraphicClip {
   sourceStartUs: number;
   sourceEndUs: number;
   speed?: number;
+  /** A repeat of the cold open (ADR 0033). */
+  coldOpen?: true;
 }
 
 /** A graphic placed in output time. */
@@ -234,33 +237,39 @@ export function graphicIntervals(
   durationUs: number,
 ): GraphicInterval[] {
   const placed: GraphicInterval[] = [];
-  for (const graphic of graphics) {
-    const clip = clips.find(
-      (item) =>
-        item.sourceId === graphic.source_id &&
-        graphic.source_us >= item.sourceStartUs &&
-        graphic.source_us < item.sourceEndUs,
-    );
-    if (!clip) continue;
-    const startUs = Math.min(
-      clip.timelineEndUs - 1,
-      viewTimelineAt(clip, graphic.source_us),
-    );
-    const endUs = Math.min(durationUs, startUs + graphic.duration_us);
-    if (endUs <= startUs) continue;
-    placed.push({
-      graphicId: graphic.graphic_id,
-      name: graphic.name,
-      startUs,
-      endUs,
-      layer: graphic.layer,
-      html: graphic.html,
-      css: graphic.css,
-      ...(graphic.composition_sha256
-        ? { composition: graphic.composition_sha256 }
-        : {}),
-    });
-  }
+  // A graphic anchored in the cold open also plays there (clamped to it).
+  for (const graphic of graphics)
+    for (const clip of clips) {
+      if (
+        clip.sourceId !== graphic.source_id ||
+        graphic.source_us < clip.sourceStartUs ||
+        graphic.source_us >= clip.sourceEndUs
+      )
+        continue;
+      const startUs = Math.min(
+        clip.timelineEndUs - 1,
+        viewTimelineAt(clip, graphic.source_us),
+      );
+      const endUs = Math.min(
+        clip.coldOpen ? viewColdOpenEndUs(clips) : durationUs,
+        startUs + graphic.duration_us,
+      );
+      if (endUs <= startUs) continue;
+      placed.push({
+        graphicId: clip.coldOpen
+          ? `${graphic.graphic_id}.cold`
+          : graphic.graphic_id,
+        name: graphic.name,
+        startUs,
+        endUs,
+        layer: graphic.layer,
+        html: graphic.html,
+        css: graphic.css,
+        ...(graphic.composition_sha256
+          ? { composition: graphic.composition_sha256 }
+          : {}),
+      });
+    }
   return placed.sort((a, b) => a.startUs - b.startUs || a.layer - b.layer);
 }
 
