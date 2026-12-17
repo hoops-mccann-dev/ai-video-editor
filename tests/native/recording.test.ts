@@ -56,6 +56,7 @@ try {
   step = "quality";
   // The synthetic capture reports no hardware encoder, so only Lossless is
   // offered and the dialog says why.
+  await expect(page.locator("#record-quality-lean")).toBeHidden();
   await expect(page.locator("#record-quality-high")).toBeHidden();
   await expect(page.locator("#record-quality-lossless")).toHaveAttribute(
     "aria-checked",

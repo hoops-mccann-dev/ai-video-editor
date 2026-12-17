@@ -2186,10 +2186,18 @@
                 <button
                   type="button"
                   role="radio"
-                  id="record-quality-high"
+                  id="record-quality-lean"
                   aria-checked="true"
                 >
-                  High quality, smaller</button
+                  Smaller files</button
+                ><button
+                  type="button"
+                  role="radio"
+                  id="record-quality-high"
+                  aria-checked="false"
+                  tabindex="-1"
+                >
+                  High quality</button
                 ><button
                   type="button"
                   role="radio"
@@ -2225,7 +2233,8 @@
               </div>
             </div>
             <p id="record-sizes" class="muted record-sizes">
-              <span id="record-size-high"></span
+              <span id="record-size-lean"></span
+              ><span id="record-size-high"></span
               ><span id="record-size-lossless"></span>
             </p>
             <p id="record-quality-note" class="muted" hidden>

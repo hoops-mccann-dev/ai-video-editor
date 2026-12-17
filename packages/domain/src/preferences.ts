@@ -23,8 +23,8 @@ export interface Preferences {
   /** Keyboard shortcuts the user changed; the defaults apply to the rest. */
   shortcuts?: ShortcutChoices;
   /**
-   * How new recordings are stored (Settings). The small hardware preset in
-   * H.264 at 30 fps when absent; lossless is a deliberate choice (owner
+   * How new recordings are stored (Settings). The lean preset (Smaller files, a
+   * bitrate cap, HEVC else H.264) at 30 fps when absent; lossless is a deliberate choice (owner
    * decision U-009, docs/06).
    */
   recordingFormat?: RecordingFormatPreference;
@@ -38,14 +38,14 @@ export interface RecordingFormatPreference {
   plannedMinutes?: PlannedMinutes;
 }
 
-/** The recording format in effect: the small preset unless chosen otherwise. */
+/** The recording format in effect: the lean preset unless chosen otherwise. */
 export function effectiveRecordingFormat(
   preferences: Preferences,
 ): RecordingFormatPreference {
   return (
     preferences.recordingFormat ?? {
-      quality: "high_quality",
-      codec: "h264",
+      quality: "lean",
+      codec: "hevc",
       frameRate: 30,
     }
   );

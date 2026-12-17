@@ -181,9 +181,11 @@ export function setupRecordPanel(options: {
   const areaChoice = element("record-area");
   const windowSelect = element<HTMLSelectElement>("record-window");
   const windowNote = element("record-window-note");
+  const qualityLean = element<HTMLButtonElement>("record-quality-lean");
   const qualityHigh = element<HTMLButtonElement>("record-quality-high");
   const qualityLossless = element<HTMLButtonElement>("record-quality-lossless");
   const qualityNote = element("record-quality-note");
+  const sizeLean = element("record-size-lean");
   const sizeHigh = element("record-size-high");
   const sizeLossless = element("record-size-lossless");
   const planned = element<HTMLSelectElement>("record-planned");
@@ -261,7 +263,7 @@ export function setupRecordPanel(options: {
           ? { region }
           : {}),
       quality: choice.quality,
-      ...(choice.quality === "high_quality" ? { codec: choice.codec } : {}),
+      ...(choice.quality !== "lossless" ? { codec: choice.codec } : {}),
       frame_rate: choice.frameRate,
       planned_minutes: choice.plannedMinutes,
     };
@@ -283,6 +285,7 @@ export function setupRecordPanel(options: {
     // A failed check keeps the sizes already shown.
     if (view) {
       const sizes = sizeLines(view);
+      sizeLean.textContent = sizes.lean ? `Smaller files: ${sizes.lean}` : "";
       sizeHigh.textContent = sizes.high_quality
         ? `High quality: ${sizes.high_quality}`
         : "";
@@ -368,15 +371,21 @@ export function setupRecordPanel(options: {
 
   function renderQuality(): void {
     if (!choice) return;
+    const lean = choice.quality === "lean";
     const high = choice.quality === "high_quality";
+    const lossless = choice.quality === "lossless";
+    qualityLean.hidden = choice.losslessOnly;
     qualityHigh.hidden = choice.losslessOnly;
     qualityNote.hidden = !choice.losslessOnly;
+    sizeLean.hidden = choice.losslessOnly;
     sizeHigh.hidden = choice.losslessOnly;
     planned.value = String(choice.plannedMinutes);
+    qualityLean.setAttribute("aria-checked", String(lean));
     qualityHigh.setAttribute("aria-checked", String(high));
-    qualityLossless.setAttribute("aria-checked", String(!high));
+    qualityLossless.setAttribute("aria-checked", String(lossless));
+    qualityLean.tabIndex = lean ? 0 : -1;
     qualityHigh.tabIndex = high ? 0 : -1;
-    qualityLossless.tabIndex = high ? -1 : 0;
+    qualityLossless.tabIndex = lossless ? 0 : -1;
     const sixty = choice.frameRate === 60;
     fps30.setAttribute("aria-checked", String(!sixty));
     fps60.setAttribute("aria-checked", String(sixty));
@@ -456,9 +465,14 @@ export function setupRecordPanel(options: {
       });
     }
   }
-  segmented([qualityHigh, qualityLossless], (button) =>
+  segmented([qualityLean, qualityHigh, qualityLossless], (button) =>
     pickQuality({
-      quality: button === qualityHigh ? "high_quality" : "lossless",
+      quality:
+        button === qualityLean
+          ? "lean"
+          : button === qualityHigh
+            ? "high_quality"
+            : "lossless",
     }),
   );
   segmented([fps30, fps60], (button) =>

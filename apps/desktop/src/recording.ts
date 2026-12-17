@@ -289,6 +289,15 @@ function even(value: number): number {
   return Math.max(2, Math.floor(value / 2) * 2);
 }
 
+/**
+ * The lean preset records the camera at 1080p30 when it offers it (else the
+ * closest smaller picture): the camera again, with that mode.
+ */
+function withLeanMode(camera: VideoInput): VideoInput {
+  if (!camera.modes || camera.modes.length === 0) return camera;
+  return { ...camera, mode: chooseCameraMode(camera.modes, 1080) };
+}
+
 /** Bytes the files of a take folder hold now (what is unreadable counts 0). */
 export async function folderBytes(directory: string): Promise<number> {
   let total = 0;
@@ -486,7 +495,9 @@ export class DesktopRecorder {
           "-i",
           `video=${camera.device}`,
         ]);
-        camera.mode = chooseCameraMode(parseDshowModes(options));
+        const modes = parseDshowModes(options);
+        camera.modes = modes;
+        camera.mode = chooseCameraMode(modes);
       }
       return {
         microphones: parseDshowAudio(text),
@@ -1096,6 +1107,13 @@ export class DesktopRecorder {
       request.codec && available.includes(request.codec)
         ? request.codec
         : (available[0] ?? null);
+    // The lean preset prefers HEVC, then H.264 (at a higher rate).
+    const leanCodec =
+      request.codec && available.includes(request.codec)
+        ? request.codec
+        : ((["hevc", "h264"] as const).find((item) =>
+            available.includes(item),
+          ) ?? null);
     const whole = this.displays.get(request.display_id);
     const region = request.region;
     const windowId = request.window_id ?? null;
@@ -1112,10 +1130,14 @@ export class DesktopRecorder {
           : whole && !region
             ? whole
             : null;
-    const camera =
+    const listed =
       request.camera_id === undefined || request.camera_id === null
         ? null
         : (this.cameras.get(request.camera_id) ?? null);
+    const camera =
+      listed && resolved.format.quality === "lean"
+        ? withLeanMode(listed)
+        : listed;
     // A camera that reports no picture size is asked for its own default,
     // which may be large: plan for 1080p.
     const picture = camera
@@ -1142,6 +1164,7 @@ export class DesktopRecorder {
       format: resolved.format,
       formatProblem: resolved.problem,
       highQualityCodec,
+      leanCodec,
       plannedMinutes: request.planned_minutes ?? defaultPlannedMinutes,
       folder: {
         path: folder.root,
@@ -1233,10 +1256,14 @@ export class DesktopRecorder {
         ? null
         : this.microphones.get(request.microphone_id);
     const platform = this.platform()!;
-    const camera =
+    const listedCamera =
       request.camera_id === undefined || request.camera_id === null
         ? null
         : this.cameras.get(request.camera_id);
+    const camera =
+      listedCamera && inspected.resolved.format.quality === "lean"
+        ? withLeanMode(listedCamera)
+        : listedCamera;
     // A window is recorded through gdigrab; the window must still be open.
     let grab: ScreenGrab | undefined;
     if (inspected.windowEntry) {
@@ -1259,10 +1286,13 @@ export class DesktopRecorder {
     if (!display || microphone === undefined || camera === undefined)
       throw new RecordingError(recordingIssues.device);
     const format: CaptureFormat | undefined =
-      inspected.resolved.format.quality === "high_quality"
+      inspected.resolved.format.quality !== "lossless"
         ? {
             quality: "high_quality",
             encoder: inspected.encoders[inspected.resolved.format.codec]!,
+            ...(inspected.resolved.format.quality === "lean"
+              ? { rate: "lean" as const }
+              : {}),
           }
         : undefined;
     return {

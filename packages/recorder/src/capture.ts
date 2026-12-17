@@ -5,6 +5,10 @@
  * the dropped-frame evidence. No browser MediaRecorder path is used, because
  * it cannot provide lossless samples.
  */
+import {
+  leanCameraBitsPerSecond,
+  leanScreenBitsPerSecond,
+} from "../../domain/src/recording-rates.ts";
 
 export type CapturePlatform = "linux" | "win32" | "darwin" | "test";
 
@@ -48,6 +52,11 @@ export interface VideoInput {
    * standard 1280 by 720 at 30.
    */
   mode?: CameraMode | null;
+  /**
+   * Every picture the camera reported (Windows), so a take that wants a
+   * larger one (the lean preset records 1080p) can choose again.
+   */
+  modes?: CameraMode[];
 }
 
 export interface CameraMode {
@@ -84,7 +93,15 @@ export type VideoCodec = "h264" | "hevc";
  */
 export type CaptureFormat =
   | { quality: "lossless" }
-  | { quality: "high_quality"; encoder: HardwareEncoder };
+  | {
+      quality: "high_quality";
+      encoder: HardwareEncoder;
+      /**
+       * `lean`: a bitrate cap (recording-rates.ts) instead of a constant
+       * quantiser. Everything else of the hardware preset is the same.
+       */
+      rate?: "lean";
+    };
 
 export const losslessFormat: CaptureFormat = Object.freeze({
   quality: "lossless",
@@ -99,6 +116,87 @@ export const losslessFormat: CaptureFormat = Object.freeze({
 export const screenQp: Record<VideoCodec, number> = { h264: 16, hevc: 18 };
 /** The camera is smaller and softer; a slightly coarser quantiser is enough. */
 export const cameraQp: Record<VideoCodec, number> = { h264: 18, hevc: 20 };
+
+/**
+ * The encoder options for the lean preset: variable bitrate with a hard
+ * maximum, no B-frames and an IDR every second like the constant-quantiser
+ * preset (so the joins and the crash recovery are unchanged). The target and
+ * the maximum are the same rate and the buffer two seconds of it, so no
+ * stretch of the take runs above the rate the size model plans.
+ */
+export function cappedEncoderArguments(
+  encoder: HardwareEncoder,
+  bitsPerSecond: number,
+  frameRate: number,
+): string[] {
+  const codec = encoderCodec(encoder);
+  const rate = String(Math.round(bitsPerSecond));
+  const buffer = String(Math.round(bitsPerSecond * 2));
+  const gop = String(Math.round(frameRate));
+  const profile = codec === "h264" ? ["-profile:v", "high"] : [];
+  if (encoder.endsWith("_amf"))
+    return [
+      "-c:v",
+      encoder,
+      "-rc",
+      "vbr_peak",
+      "-b:v",
+      rate,
+      "-maxrate",
+      rate,
+      "-bufsize",
+      buffer,
+      ...(codec === "h264" ? ["-bf", "0"] : []),
+      "-g",
+      gop,
+      ...profile,
+    ];
+  if (encoder.endsWith("_nvenc"))
+    return [
+      "-c:v",
+      encoder,
+      "-preset",
+      "p5",
+      "-tune",
+      "hq",
+      "-rc",
+      "vbr",
+      "-b:v",
+      rate,
+      "-maxrate",
+      rate,
+      "-bufsize",
+      buffer,
+      "-bf",
+      "0",
+      "-g",
+      gop,
+      "-forced-idr",
+      "1",
+      ...profile,
+    ];
+  return [
+    "-c:v",
+    encoder,
+    "-preset",
+    "medium",
+    "-b:v",
+    rate,
+    "-maxrate",
+    rate,
+    "-bufsize",
+    buffer,
+    "-look_ahead",
+    "0",
+    "-bf",
+    "0",
+    "-g",
+    gop,
+    "-idr_interval",
+    "0",
+    ...profile,
+  ];
+}
 
 export function encoderCodec(encoder: HardwareEncoder): VideoCodec {
   return encoder.startsWith("hevc") ? "hevc" : "h264";
@@ -459,11 +557,22 @@ function screenEncodeArguments(request: SegmentRequest): string[] {
   if (format?.quality === "high_quality")
     return [
       ...filter,
-      ...hardwareEncoderArguments(
-        format.encoder,
-        screenQp[encoderCodec(format.encoder)],
-        request.frameRate,
-      ),
+      ...(format.rate === "lean"
+        ? cappedEncoderArguments(
+            format.encoder,
+            leanScreenBitsPerSecond(
+              encoderCodec(format.encoder),
+              captureSize(request.display).width,
+              captureSize(request.display).height,
+              request.frameRate,
+            ),
+            request.frameRate,
+          )
+        : hardwareEncoderArguments(
+            format.encoder,
+            screenQp[encoderCodec(format.encoder)],
+            request.frameRate,
+          )),
       "-pix_fmt",
       "nv12",
       ...colorArguments(format),
@@ -492,6 +601,39 @@ function screenEncodeArguments(request: SegmentRequest): string[] {
   ];
 }
 
+/** The picture size a camera is asked for (its mode, else the standard). */
+export function cameraPicture(camera: VideoInput | null | undefined): {
+  width: number;
+  height: number;
+} {
+  const mode = camera?.mode;
+  return mode
+    ? { width: mode.width, height: mode.height }
+    : { width: cameraCapture.width, height: cameraCapture.height };
+}
+
+/**
+ * The camera's hardware encoder options: the lean cap for its own picture
+ * size (at most 1080p's rate), or the constant quantiser. The camera file is
+ * always written at its own 30 fps rate of GOP (one second).
+ */
+export function cameraRateArguments(
+  format: Extract<CaptureFormat, { quality: "high_quality" }>,
+  camera: VideoInput | null | undefined,
+  frameRate: number,
+): string[] {
+  const codec = encoderCodec(format.encoder);
+  if (format.rate === "lean") {
+    const size = cameraPicture(camera);
+    return cappedEncoderArguments(
+      format.encoder,
+      leanCameraBitsPerSecond(codec, size.width, size.height),
+      frameRate,
+    );
+  }
+  return hardwareEncoderArguments(format.encoder, cameraQp[codec], frameRate);
+}
+
 /** The camera file's encoder and pixel format. */
 function cameraEncodeArguments(request: SegmentRequest): string[] {
   const format = request.format;
@@ -499,11 +641,7 @@ function cameraEncodeArguments(request: SegmentRequest): string[] {
     return [
       "-vf",
       "format=nv12",
-      ...hardwareEncoderArguments(
-        format.encoder,
-        cameraQp[encoderCodec(format.encoder)],
-        request.frameRate,
-      ),
+      ...cameraRateArguments(format, request.camera, request.frameRate),
       "-pix_fmt",
       "nv12",
     ];
@@ -1005,11 +1143,19 @@ export function parseDshowModes(text: string): CameraMode[] {
  */
 export function chooseCameraMode(
   modes: readonly CameraMode[],
+  target: 720 | 1080 = 720,
 ): CameraMode | null {
   if (modes.length === 0) return null;
   const smooth = modes.filter((mode) => mode.frameRate >= 23.9);
   const pool = smooth.length > 0 ? smooth : modes;
   const rank = (mode: CameraMode): number => {
+    // The lean preset records 1080p: exactly that when offered, else the
+    // closest below it (never above: the rate is capped at 1080p).
+    if (target === 1080) {
+      if (mode.height === 1080 && mode.width === 1920) return 0;
+      if (mode.height < 1080) return 1 + (1080 - mode.height) / 10_000;
+      return 5 + mode.height / 10_000;
+    }
     if (mode.width === 1280 && mode.height === 720) return 0;
     if (mode.height > 720 && mode.height <= 1080)
       return 1 + mode.height / 10_000;
