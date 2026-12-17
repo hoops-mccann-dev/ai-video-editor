@@ -211,6 +211,7 @@ export const recordingIssues = Object.freeze({
     "The computer sound could not be recorded. Turn off Record computer sound, or try again.",
   interrupted:
     "Recording stopped unexpectedly. The part recorded so far was kept.",
+  diskFull: "Recording stopped: the disk is full. The take is saved.",
   finish: "The recording could not be saved. Try recording again.",
   extras:
     "The recording was saved, but its markers or separate sound files could not be kept.",
@@ -225,6 +226,13 @@ export const recordingIssues = Object.freeze({
   regionUnavailable:
     "Recording part of the screen is not available on this device.",
 } as const);
+
+/**
+ * The warning the bar shows while the drive runs low (the one message with a
+ * number in it): "Disk nearly full: about 12 minutes left".
+ */
+export const diskNearlyFullPattern =
+  /^Disk nearly full: about \d{1,5} minutes? left$/u;
 
 const messages = new Set<string>(Object.values(recordingIssues));
 const statuses = new Set<string>([
@@ -278,7 +286,11 @@ function id(value: unknown): void {
 }
 
 function message(value: unknown): void {
-  if (value !== null && (typeof value !== "string" || !messages.has(value)))
+  if (
+    value !== null &&
+    (typeof value !== "string" ||
+      !(messages.has(value) || diskNearlyFullPattern.test(value)))
+  )
     invalid();
 }
 

@@ -101,10 +101,17 @@ import {
   type RecordingView,
 } from "../../../packages/domain/src/recording-view.ts";
 import {
+  DiskWatch,
+  diskNearlyFullPattern,
+  diskNearlyFullWords,
+  diskWatchIntervalMs,
+} from "../../../packages/domain/src/disk-watch.ts";
+import {
   assertRecordingCheckView,
   assertRecordingLevelsView,
   checkRecording,
   defaultPlannedMinutes,
+  estimateForFacts,
   recordingCheckMessages,
   resolveRecordingFormat,
   type RecordingCheckFacts,
@@ -204,6 +211,13 @@ export interface RecorderOptions {
    */
   freeBytes?(directory: string): Promise<number | null>;
   /**
+   * How often the disk is watched while a take records, in milliseconds
+   * (default: ten seconds), and its clock (default: `Date.now`). Overridable
+   * for tests.
+   */
+  diskWatchMs?: number;
+  diskNow?(): number;
+  /**
    * What this computer can encode in hardware (default: probed once with the
    * recorder's FFmpeg; with the test capture it is none unless this is set).
    */
@@ -275,6 +289,16 @@ function even(value: number): number {
   return Math.max(2, Math.floor(value / 2) * 2);
 }
 
+/** Bytes the files of a take folder hold now (what is unreadable counts 0). */
+export async function folderBytes(directory: string): Promise<number> {
+  let total = 0;
+  for (const name of await readdir(directory).catch(() => [] as string[]))
+    total += await stat(join(directory, name))
+      .then((info) => (info.isFile() ? info.size : 0))
+      .catch(() => 0);
+  return total;
+}
+
 /** "Recording 2026-10-07 14.32" in local time; valid on every platform. */
 export function takeName(date: Date): string {
   const two = (value: number) => String(value).padStart(2, "0");
@@ -321,6 +345,16 @@ export class DesktopRecorder {
   private planShot: { projectId: string; shotId: string } | null = null;
   private view: RecordingView = idle;
   private wantRecording = false;
+  /** The running take's disk watch (docs/06, "A long take and the disk"). */
+  private disk: {
+    watch: DiskWatch;
+    timer: ReturnType<typeof setInterval>;
+    ticking: boolean;
+  } | null = null;
+  /** Set when the app itself stopped the take because the drive ran full. */
+  private diskStopped = false;
+  /** The finish in progress, so a second Stop waits for the same one. */
+  private finishing: Promise<RecordingView> | null = null;
   /** The camera picture in the recording dialog, while it is open. */
   private preview: {
     cameraId: string;
@@ -1231,7 +1265,16 @@ export class DesktopRecorder {
             encoder: inspected.encoders[inspected.resolved.format.codec]!,
           }
         : undefined;
-    return { root, platform, display, microphone, camera, grab, format };
+    return {
+      root,
+      platform,
+      display,
+      microphone,
+      camera,
+      grab,
+      format,
+      estimate: estimateForFacts(inspected.facts),
+    };
   }
 
   private captureSession(
@@ -1333,6 +1376,8 @@ export class DesktopRecorder {
     this.wantRecording = true;
     await this.startPointer(directory, session, prepared);
     this.view = { ...idle, status: "recording" };
+    this.diskStopped = false;
+    this.startDiskWatch(directory, prepared.estimate);
     return this.get();
   }
 
@@ -1641,6 +1686,7 @@ export class DesktopRecorder {
   async pause(): Promise<RecordingView> {
     if (this.session && this.view.status === "recording") {
       this.wantRecording = false;
+      this.disk?.watch.pause();
       await this.session.pause();
       this.view = { ...this.get(), status: "paused" };
     }
@@ -1657,15 +1703,30 @@ export class DesktopRecorder {
         throw new RecordingError(message);
       }
       this.wantRecording = true;
+      this.disk?.watch.pause();
       this.view = { ...this.get(), status: "recording", message: null };
     }
     return this.get();
   }
 
-  async stop(): Promise<RecordingView> {
+  /**
+   * Stops and saves the take. A second Stop while one is finishing (the
+   * person's, and the app's own when the drive ran full) waits for the same.
+   */
+  stop(): Promise<RecordingView> {
+    if (this.finishing) return this.finishing;
+    const finishing = this.finishTake().finally(() => {
+      if (this.finishing === finishing) this.finishing = null;
+    });
+    this.finishing = finishing;
+    return finishing;
+  }
+
+  private async finishTake(): Promise<RecordingView> {
     const session = this.session;
     if (!session || !["recording", "paused"].includes(this.view.status))
       return this.get();
+    this.stopDiskWatch();
     this.wantRecording = false;
     const last = this.get();
     this.view = { ...last, status: "finishing" };
@@ -1745,14 +1806,94 @@ export class DesktopRecorder {
       elapsedUs: media.durationUs,
       missedFrames: last.missedFrames,
       media,
-      message: extrasKept
-        ? planLinked
-          ? null
-          : recordingIssues.planLink
-        : recordingIssues.extras,
+      message: this.diskStopped
+        ? recordingIssues.diskFull
+        : extrasKept
+          ? planLinked
+            ? null
+            : recordingIssues.planLink
+          : recordingIssues.extras,
       markers: last.markers ?? 0,
     };
     return this.get();
+  }
+
+  /**
+   * Watches the recordings drive while the take records: every few seconds
+   * the free space and the take's own size are read, and the minutes left are
+   * worked out from the growth of the last minute (the size model until a
+   * minute has passed). Under 15 minutes the bar says so; under 3 minutes, or
+   * with less room than Stop needs, the take is finished through the normal
+   * Stop so the capture never meets a full disk.
+   */
+  private startDiskWatch(
+    directory: string,
+    estimate: ReturnType<typeof estimateForFacts>,
+  ): void {
+    this.stopDiskWatch();
+    const total = Math.max(1, estimate.total);
+    const disk = {
+      watch: new DiskWatch({
+        bytesPerMinute: total,
+        finishingFactor: Math.max(1, estimate.peak / total),
+      }),
+      timer: setInterval(
+        () => void this.watchDisk(directory),
+        this.options.diskWatchMs ?? diskWatchIntervalMs,
+      ),
+      ticking: false,
+    };
+    disk.timer.unref?.();
+    this.disk = disk;
+  }
+
+  private stopDiskWatch(): void {
+    if (this.disk) clearInterval(this.disk.timer);
+    this.disk = null;
+  }
+
+  /** One look at the drive; public so tests can drive it without a timer. */
+  async watchDisk(directory: string | null = this.directory): Promise<void> {
+    const disk = this.disk;
+    if (!disk || disk.ticking || !directory || directory !== this.directory)
+      return;
+    disk.ticking = true;
+    try {
+      const [free, taken] = await Promise.all([
+        (this.options.freeBytes ?? freeSpace)(directory).catch(() => null),
+        folderBytes(directory),
+      ]);
+      // The take may have ended, or paused, while the drive was read.
+      if (
+        this.disk !== disk ||
+        !["recording", "paused"].includes(this.view.status)
+      )
+        return;
+      // An unreadable drive is no news; the next look tries again.
+      if (free === null) return;
+      // A pause grows nothing: the rate is measured afresh after it.
+      if (this.view.status === "paused") disk.watch.pause();
+      const verdict = disk.watch.add({
+        atMs: (this.options.diskNow ?? Date.now)(),
+        freeBytes: free,
+        takeBytes: taken,
+      });
+      if (verdict.action === "stop") {
+        this.diskStopped = true;
+        await this.stop();
+        return;
+      }
+      const warning =
+        verdict.action === "warn" ? diskNearlyFullWords(verdict.minutes) : null;
+      const current = this.view.message;
+      if (
+        warning !== null ||
+        (current !== null && diskNearlyFullPattern.test(current))
+      )
+        this.view = { ...this.view, message: warning };
+    } finally {
+      disk.ticking = false;
+    }
   }
 
   /** Links a finished take to its shot; false when that could not be done. */
@@ -1967,6 +2108,7 @@ export class DesktopRecorder {
   }
 
   private async discard(): Promise<void> {
+    this.stopDiskWatch();
     await this.stopPointer();
     this.session = null;
     this.planShot = null;

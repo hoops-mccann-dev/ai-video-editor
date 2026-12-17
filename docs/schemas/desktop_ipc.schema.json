@@ -5909,8 +5909,14 @@
             "This computer cannot record in the chosen video format. Choose H.264, or lossless.",
             "The recordings folder is not available. Connect its drive, or choose another folder or the default one.",
             "That folder cannot be written to. Choose another folder.",
-            "The recording was saved, but its markers or separate sound files could not be kept."
+            "The recording was saved, but its markers or separate sound files could not be kept.",
+            "Recording stopped: the disk is full. The take is saved."
           ]
+        },
+        {
+          "description": "The warning of a running take whose drive is running low.",
+          "type": "string",
+          "pattern": "^Disk nearly full: about [0-9]{1,5} minutes? left$"
         }
       ]
     },

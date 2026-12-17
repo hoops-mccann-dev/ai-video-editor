@@ -424,6 +424,37 @@ function worst(
 }
 
 /**
+ * The size model of the take the facts describe, in `format` (the request's
+ * own by default): the same estimate the check words and the disk watch of a
+ * running take starts from.
+ */
+export function estimateForFacts(
+  facts: RecordingCheckFacts,
+  format: RecordingFormat = facts.format,
+): TakeEstimate {
+  const size = facts.screen ?? { width: 0, height: 0 };
+  const hasSound =
+    facts.microphone === "present" || facts.computerSound === "present";
+  return estimateTakeBytesPerMinute({
+    width: size.width,
+    height: size.height,
+    frameRate: facts.frameRate,
+    format,
+    camera:
+      facts.camera.state === "present"
+        ? { width: facts.camera.width, height: facts.camera.height }
+        : null,
+    audioChannels: hasSound ? 2 : 0,
+    sampleRate: 48_000,
+    // Both sounds recorded: each also kept as its own file.
+    stemFiles:
+      facts.microphone === "present" && facts.computerSound === "present"
+        ? 2
+        : 0,
+  });
+}
+
+/**
  * The verdict for a recording about to be started: one problem per thing the
  * person can act on, the worst one deciding `status`. Block means Record
  * should not be offered; warn means it can go ahead.
@@ -461,25 +492,7 @@ export function checkRecording(facts: RecordingCheckFacts): RecordingCheckView {
     add("warn", "microphone", recordingCheckMessages.noSound);
 
   // The size of a take, from what will actually be recorded.
-  const size = facts.screen ?? { width: 0, height: 0 };
-  const take = (format: RecordingFormat) =>
-    estimateTakeBytesPerMinute({
-      width: size.width,
-      height: size.height,
-      frameRate: facts.frameRate,
-      format,
-      camera:
-        facts.camera.state === "present"
-          ? { width: facts.camera.width, height: facts.camera.height }
-          : null,
-      audioChannels: hasSound ? 2 : 0,
-      sampleRate: 48_000,
-      // Both sounds recorded: each also kept as its own file.
-      stemFiles:
-        facts.microphone === "present" && facts.computerSound === "present"
-          ? 2
-          : 0,
-    });
+  const take = (format: RecordingFormat) => estimateForFacts(facts, format);
   const estimate = take(facts.format);
   const perMinute = Math.max(1, estimate.total);
   const peak = Math.max(1, estimate.peak);

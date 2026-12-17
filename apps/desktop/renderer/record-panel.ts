@@ -202,6 +202,8 @@ export function setupRecordPanel(options: {
   let region: RecordingRegion | null = null;
   let picking = false;
   let poll: number | undefined;
+  /** A take main finished and saved itself (a full drive), until opened. */
+  let savedByMain: MediaSummary | null = null;
   let busy = false;
   let active = false;
   let counting = false;
@@ -1084,6 +1086,20 @@ export function setupRecordPanel(options: {
     poll = window.setInterval(async () => {
       const reply = await window.desktop.getRecording().catch(() => null);
       if (!reply?.ok || !active) return;
+      // Main finished the take by itself (the drive ran full): say so and
+      // let the person open it; the take is already saved and imported.
+      if (reply.value.status === "finished" && reply.value.media) {
+        stopPolling();
+        savedByMain = reply.value.media;
+        pause.hidden = true;
+        mark.hidden = true;
+        markHint.hidden = true;
+        stop.disabled = false;
+        stop.textContent = "Open recording";
+        health.textContent = reply.value.message ?? "The recording is saved.";
+        showError(null);
+        return;
+      }
       renderView(reply.value);
     }, 250);
   }
@@ -1158,6 +1174,7 @@ export function setupRecordPanel(options: {
     if (!request || busy || start.disabled) return;
     busy = true;
     active = true;
+    savedByMain = null;
     showError(null);
     // A shown test take is deleted when a take starts.
     if (testShown) {
@@ -1229,6 +1246,17 @@ export function setupRecordPanel(options: {
       return;
     }
     if (busy) return;
+    if (savedByMain) {
+      const media = savedByMain;
+      savedByMain = null;
+      busy = true;
+      await window.desktop.cancelRecording().catch(() => null);
+      busy = false;
+      active = false;
+      dialog.close();
+      await options.finished(media);
+      return;
+    }
     busy = true;
     stopPolling();
     stop.disabled = true;
