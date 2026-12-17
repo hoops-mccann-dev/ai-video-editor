@@ -4,6 +4,7 @@ import {
   readdir,
   readFile,
   rename,
+  rm,
   stat,
   writeFile,
 } from "node:fs/promises";
@@ -544,6 +545,34 @@ export class Publisher {
     );
   }
 
+  private conceptStamp(file: string): string {
+    return `${file}.proposal`;
+  }
+
+  /**
+   * The drawn picture of a concept of the stored proposal, or null when it
+   * has not been drawn for that proposal (a picture of an earlier proposal
+   * does not count).
+   */
+  async drawnConceptFile(
+    request: PublishRequest,
+    conceptIndex: number,
+    proposalId?: string,
+  ): Promise<string | null> {
+    const proposal = await this.readProposal(request.project_id);
+    if (!proposal || (proposalId !== undefined && proposal.id !== proposalId))
+      return null;
+    const file = await this.conceptFile(request, conceptIndex);
+    try {
+      const stamp = await readFile(this.conceptStamp(file), "utf8");
+      if (stamp !== proposal.id) return null;
+      await stat(file);
+    } catch {
+      return null;
+    }
+    return file;
+  }
+
   /**
    * Renders one thumbnail concept of the stored proposal to a JPEG beside the
    * saved thumbnail (never over `thumbnail.jpg`, which the person chooses).
@@ -556,7 +585,9 @@ export class Publisher {
       throw new Error("Thumbnails cannot be rendered here.");
     const proposal = await this.readProposal(request.project_id);
     const concept = proposal?.thumbnails[request.concept_index];
-    if (!proposal || !concept)
+    if (!proposal || proposal.id !== request.proposal_id)
+      throw new Error("That proposal is no longer there. Ask Claude again.");
+    if (!concept)
       throw new Error("There is no such thumbnail concept. Ask Claude again.");
     const context = await this.options.context(request);
     if (context.durationUs !== proposal.duration_us)
@@ -583,13 +614,44 @@ export class Publisher {
       throw new Error("The thumbnail must be a JPEG under 2 MB.");
     const target = await this.conceptFile(request, request.concept_index);
     await mkdir(path.dirname(target), { recursive: true });
+    // The picture is bound to its proposal by a sidecar written last; a
+    // picture without a matching sidecar is never shown or used.
+    await rm(this.conceptStamp(target), { force: true });
     const staged = `${target}.tmp`;
     await writeFile(staged, jpeg);
     await rename(staged, target);
+    await writeFile(this.conceptStamp(target), proposal.id, "utf8");
     return {
       bytes: jpeg.length,
       version: createHash("sha256").update(jpeg).digest("hex").slice(0, 12),
     };
+  }
+
+  /**
+   * Makes a rendered concept the video's upload thumbnail: its picture is
+   * copied (through the same checks as any saved thumbnail) to
+   * `thumbnail.jpg`. The concept must belong to the stored proposal and the
+   * edit must still be the one it was made for.
+   */
+  async useConcept(
+    request: PublishThumbnailRenderRequest,
+  ): Promise<PublishView> {
+    const { concept_index: index, proposal_id: id, ...base } = request;
+    const proposal = await this.readProposal(base.project_id);
+    if (!proposal || proposal.id !== id)
+      throw new Error("That proposal is no longer there. Ask Claude again.");
+    if (!proposal.thumbnails[index])
+      throw new Error("There is no such thumbnail concept. Ask Claude again.");
+    const context = await this.options.context(base);
+    if (context.durationUs !== proposal.duration_us)
+      throw new Error(
+        "The edit changed since this proposal. Ask Claude again.",
+      );
+    const file = await this.drawnConceptFile(base, index, id);
+    if (!file) throw new Error("That thumbnail has not been drawn yet.");
+    const saved = await this.saveThumbnail(base, await readFile(file));
+    // Nothing about where the file lives goes back to the window.
+    return { kit: saved.kit, folder: null, message: "Thumbnail saved." };
   }
 
   /**

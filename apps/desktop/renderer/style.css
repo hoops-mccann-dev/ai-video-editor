@@ -5003,6 +5003,95 @@ button.short-preview:hover:not(:disabled) {
 .publish-thumb-box button {
   align-self: stretch;
 }
+.publish-claude {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+  align-items: center;
+}
+.publish-claude[hidden],
+.publish-claude button[hidden] {
+  display: none;
+}
+.publish-claude button.link-button,
+.publish-field-head button.link-button {
+  padding: var(--space-1) var(--space-2);
+}
+.publish-field-head {
+  display: flex;
+  gap: var(--space-3);
+  align-items: center;
+  justify-content: space-between;
+}
+.publish-field-head button[hidden] {
+  display: none;
+}
+.publish-concepts {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+}
+.publish-concepts:empty {
+  display: none;
+}
+button.publish-concept {
+  position: relative;
+  display: block;
+  padding: 0;
+  overflow: hidden;
+  aspect-ratio: 16 / 9;
+  background: #000;
+  border: 2px solid transparent;
+  border-radius: var(--radius);
+}
+button.publish-concept img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+button.publish-concept[aria-checked="true"] {
+  border-color: var(--accent);
+}
+button.publish-concept[aria-checked="true"]::after {
+  position: absolute;
+  top: var(--space-2);
+  right: var(--space-2);
+  display: grid;
+  width: 24px;
+  height: 24px;
+  color: #fff;
+  font-weight: 700;
+  background: var(--accent);
+  border-radius: 50%;
+  content: "✓";
+  place-items: center;
+}
+button.publish-concept .concept-waiting {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  color: #fff;
+  place-items: center;
+}
+.publish-concept-bar {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-3);
+  align-items: center;
+}
+.publish-concept-bar[hidden] {
+  display: none;
+}
+.publish-concept-bar img {
+  width: 128px;
+  height: 72px;
+  object-fit: cover;
+  border-radius: var(--radius);
+}
+.publish-concept-bar button {
+  margin-left: auto;
+}
 
 /* Magic Edit: the other ways to edit are always in view, as two cards. */
 .auto-edit-actions {
@@ -5976,4 +6065,134 @@ button.transcript-word.cut {
   #viewer[data-editor="full"] .transcript-lines {
     max-height: 360px;
   }
+}
+
+/* Export: the YouTube sizes, "Add to queue" and the render queue's list. */
+.export-youtube {
+  display: flex;
+  flex-basis: 100%;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2) var(--space-3);
+}
+.export-youtube strong {
+  margin-right: var(--space-2);
+  font-size: var(--text-body);
+  font-weight: 600;
+}
+.export-chip,
+.export-chip:hover:not(:disabled) {
+  min-height: 36px;
+  padding: 0 var(--space-4);
+  color: var(--text);
+  font-size: var(--text-small);
+  font-weight: 500;
+  background: var(--surface);
+  border: 1.5px solid var(--border-strong);
+  border-radius: 999px;
+}
+.export-chip[aria-pressed="true"],
+.export-chip[aria-pressed="true"]:hover:not(:disabled) {
+  color: var(--on-accent, #fff);
+  background: var(--accent);
+  border-color: var(--accent);
+}
+.action-bar > #export-enqueue {
+  flex: none;
+  min-height: 48px;
+  margin-left: auto;
+  font-size: var(--text-body);
+  border-radius: 999px;
+}
+.action-bar > #export-enqueue:not([hidden]) + #export-start {
+  margin-left: 0;
+}
+.render-queue {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  padding-top: var(--space-3);
+  border-top: 1px solid var(--border);
+}
+.render-queue-head {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+}
+.render-queue-head h3 {
+  margin: 0 auto 0 0;
+  font-size: var(--text-body);
+  font-weight: 600;
+}
+.render-queue-list {
+  display: flex;
+  flex-direction: column;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  font-size: var(--text-small);
+}
+.render-queue-list li {
+  display: grid;
+  grid-template-columns: 20px minmax(0, 1.2fr) minmax(0, 1fr) auto;
+  gap: var(--space-3);
+  align-items: center;
+  min-height: 34px;
+  border-bottom: 1px solid var(--border);
+}
+.render-queue-list li:last-child {
+  border-bottom: 0;
+}
+.render-queue-list .queue-icon {
+  display: grid;
+  place-items: center;
+  width: 20px;
+  height: 20px;
+  color: var(--text-2);
+}
+.render-queue-list .queue-icon svg {
+  width: 18px;
+  height: 18px;
+}
+.render-queue-list li[data-state="running"] .queue-icon::before {
+  width: 9px;
+  height: 9px;
+  content: "";
+  background: var(--accent);
+  border-radius: 50%;
+}
+.render-queue-list li[data-state="done"] .queue-icon {
+  color: var(--success);
+}
+.render-queue-list li[data-state="failed"] .queue-icon,
+.render-queue-list li[data-state="interrupted"] .queue-icon {
+  color: var(--warning-text);
+}
+.render-queue-list .queue-label {
+  min-width: 0;
+  overflow: hidden;
+  color: var(--text);
+  font-size: var(--text-body);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.render-queue-list .queue-status {
+  display: flex;
+  gap: var(--space-3);
+  align-items: center;
+  color: var(--text-2);
+}
+.render-queue-list .queue-status progress {
+  flex: 1;
+  min-width: 0;
+}
+.render-queue-list li[data-state="done"] .queue-status {
+  color: var(--success);
+}
+.render-queue-list li[data-state="failed"] .queue-status,
+.render-queue-list li[data-state="interrupted"] .queue-status {
+  color: var(--warning-text);
+}
+.render-queue-list button.link-button {
+  justify-self: end;
 }

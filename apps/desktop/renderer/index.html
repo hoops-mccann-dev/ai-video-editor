@@ -991,6 +991,7 @@
                         role="radio"
                         class="quality-card"
                         data-profile="youtube_1080p"
+                        hidden
                         aria-checked="false"
                       >
                         <strong>YouTube 1080p</strong>
@@ -1001,6 +1002,7 @@
                         role="radio"
                         class="quality-card"
                         data-profile="youtube_1440p"
+                        hidden
                         aria-checked="false"
                       >
                         <strong>YouTube 1440p</strong>
@@ -1011,6 +1013,7 @@
                         role="radio"
                         class="quality-card"
                         data-profile="youtube_4k"
+                        hidden
                         aria-checked="false"
                       >
                         <strong>YouTube 4K</strong>
@@ -1025,6 +1028,39 @@
                       <option value="youtube_4k">YouTube 4K</option>
                     </select>
                     <p id="export-profile-note"></p>
+                    <div
+                      id="export-youtube"
+                      class="export-youtube"
+                      role="group"
+                      aria-label="YouTube"
+                      hidden
+                    >
+                      <strong>YouTube</strong>
+                      <button
+                        type="button"
+                        class="export-chip"
+                        data-chip="youtube_1080p"
+                        aria-pressed="false"
+                      >
+                        1080p
+                      </button>
+                      <button
+                        type="button"
+                        class="export-chip"
+                        data-chip="youtube_1440p"
+                        aria-pressed="false"
+                      >
+                        1440p
+                      </button>
+                      <button
+                        type="button"
+                        class="export-chip"
+                        data-chip="youtube_4k"
+                        aria-pressed="false"
+                      >
+                        4K
+                      </button>
+                    </div>
                     <div class="export-options">
                       <label class="opt"
                         ><span>Loudness</span>
@@ -1034,9 +1070,13 @@
                           <option value="-14">-14 LUFS (YouTube)</option>
                         </select></label
                       >
-                      <label class="switch" for="export-with-clips"
+                      <label
+                        id="export-with-clips-label"
+                        class="switch"
+                        for="export-with-clips"
+                        hidden
                         ><input id="export-with-clips" type="checkbox" />Also
-                        render my clips</label
+                        export the Shorts</label
                       >
                     </div>
                   </div>
@@ -1069,6 +1109,31 @@
                     </button>
                   </div>
                   <p id="export-error" role="alert" hidden></p>
+                  <section
+                    id="render-queue"
+                    class="render-queue"
+                    aria-labelledby="render-queue-title"
+                    hidden
+                  >
+                    <div class="render-queue-head">
+                      <h3 id="render-queue-title">Queue</h3>
+                      <button
+                        id="render-queue-cancel-all"
+                        class="link-button"
+                        type="button"
+                      >
+                        Cancel all
+                      </button>
+                      <button
+                        id="render-queue-clear"
+                        class="link-button"
+                        type="button"
+                      >
+                        Clear finished
+                      </button>
+                    </div>
+                    <ul id="render-queue-list" class="render-queue-list"></ul>
+                  </section>
                 </section>
                 <section
                   id="done-actions"
@@ -1285,6 +1350,14 @@
                 Refine
               </button>
             </div>
+            <button
+              id="export-enqueue"
+              class="outline large"
+              type="button"
+              hidden
+            >
+              Add to queue
+            </button>
             <button
               id="export-start"
               class="primary large"
@@ -1719,6 +1792,15 @@
         >
           Posts
         </button>
+        <button
+          type="button"
+          id="publish-tab-thumbnails"
+          aria-pressed="false"
+          data-tab="thumbnails"
+          hidden
+        >
+          Thumbnails
+        </button>
       </div>
       <div id="publish-body" class="publish-body">
         <div id="publish-youtube" class="publish-pane" data-brand="youtube">
@@ -1742,15 +1824,73 @@
             <span id="publish-title-count" class="count-text"></span>
           </div>
           <div id="publish-ideas" class="publish-ideas"></div>
-          <label class="field-label" for="publish-intro">Description</label>
+          <div id="publish-claude" class="publish-claude" hidden>
+            <button type="button" id="publish-ask" class="link-button">
+              Ask Claude
+            </button>
+            <button
+              type="button"
+              id="publish-ask-stop"
+              class="link-button"
+              hidden
+            >
+              Stop
+            </button>
+            <button
+              type="button"
+              id="publish-more-titles"
+              class="link-button"
+              aria-expanded="false"
+              aria-controls="publish-claude-titles"
+              hidden
+            ></button>
+          </div>
+          <div
+            id="publish-claude-titles"
+            class="publish-ideas"
+            aria-label="Claude's title ideas"
+            hidden
+          ></div>
+          <p id="publish-claude-note" class="muted" role="status" hidden></p>
+          <div class="publish-field-head">
+            <label class="field-label" for="publish-intro">Description</label>
+            <button
+              type="button"
+              id="publish-use-description"
+              class="link-button"
+              hidden
+            >
+              Use Claude's
+            </button>
+          </div>
           <textarea id="publish-intro" rows="5" maxlength="4000"></textarea>
           <div id="publish-chapters-box" hidden>
-            <span class="field-label">Chapters</span>
+            <div class="publish-field-head">
+              <span class="field-label">Chapters</span>
+              <button
+                type="button"
+                id="publish-use-chapters"
+                class="link-button"
+                hidden
+              >
+                Use Claude's
+              </button>
+            </div>
             <ol id="publish-chapters" class="publish-chapters"></ol>
           </div>
           <div class="publish-lower">
             <div class="publish-tags-box">
-              <label class="field-label" for="publish-tag-input">Tags</label>
+              <div class="publish-field-head">
+                <label class="field-label" for="publish-tag-input">Tags</label>
+                <button
+                  type="button"
+                  id="publish-use-tags"
+                  class="link-button"
+                  hidden
+                >
+                  Use Claude's
+                </button>
+              </div>
               <div id="publish-tag-editor" class="tag-editor">
                 <span id="publish-tag-chips" class="tag-chips"></span>
                 <input
@@ -1774,6 +1914,43 @@
                 Save thumbnail
               </button>
             </div>
+          </div>
+        </div>
+        <div id="publish-thumbnails" class="publish-pane" hidden>
+          <div class="publish-field-head">
+            <strong id="publish-concepts-title">From your footage</strong>
+            <button type="button" id="publish-concepts-new" class="link-button">
+              Make new ones
+            </button>
+            <button
+              type="button"
+              id="publish-concepts-stop"
+              class="link-button"
+              hidden
+            >
+              Stop
+            </button>
+          </div>
+          <p
+            id="publish-concepts-status"
+            class="muted"
+            role="status"
+            hidden
+          ></p>
+          <div
+            id="publish-concepts"
+            class="publish-concepts"
+            role="radiogroup"
+            aria-labelledby="publish-concepts-title"
+          ></div>
+          <p id="publish-concepts-note" class="muted" role="status" hidden></p>
+          <div id="publish-concept-bar" class="publish-concept-bar" hidden>
+            <strong>Selected thumbnail</strong>
+            <img id="publish-concept-chosen" alt="" width="128" height="72" />
+            <span class="muted">1280 x 720, under 2 MB</span>
+            <button type="button" id="publish-concept-use" class="primary">
+              Use this thumbnail
+            </button>
           </div>
         </div>
         <div id="publish-posts" class="publish-pane" hidden>

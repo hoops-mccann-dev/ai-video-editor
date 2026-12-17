@@ -551,3 +551,35 @@ test(
     }
   },
 );
+
+test("Show reveals only a finished export's file in its folder", async () => {
+  const root = await scratch();
+  try {
+    const fake = controlled();
+    const shown: string[] = [];
+    const queue = await RenderQueue.open({
+      file: join(root, "queue.json"),
+      run: fake.run,
+      folderLabel: () => "Videos",
+      projectName: async () => "Talk",
+      reveal: (file) => shown.push(file),
+    });
+    const out = join(root, "out");
+    const view = await queue.enqueue(
+      [entry("project-a", "youtube_1080p"), entry("project-a", "youtube_4k")],
+      out,
+    );
+    await until(() => fake.started.length === 1);
+    queue.reveal(view.jobs[0]!.id);
+    queue.reveal(view.jobs[1]!.id);
+    assert.deepEqual(shown, [], "a running or waiting job has no file yet");
+    fake.gates[0]!(okOutcome("Talk 1080p.mp4"));
+    await until(() => queue.get().jobs[0]!.state === "done");
+    queue.reveal(view.jobs[0]!.id);
+    assert.deepEqual(shown, [join(out, "Talk 1080p.mp4")]);
+    await queue.cancelAll();
+    await queue.idle();
+  } finally {
+    await rm(root, { recursive: true, force: true });
+  }
+});

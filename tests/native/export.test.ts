@@ -383,8 +383,9 @@ try {
   await page.locator("#export-again").click();
   await expect(page.locator("#export-setup")).toBeVisible();
   await page.locator('[data-profile="smaller_mp4"]').click();
+  // One chip (1080p) is chosen, so Export makes that YouTube size.
   await expect(page.locator("#export-profile-note")).toContainText(
-    "Compressed",
+    "1920 × 1080",
   );
   const share = join(outputs, "Talk share.mp4");
   await savePath(electron, share);
@@ -395,10 +396,12 @@ try {
   );
   const shared = await decode(share, "yuv420p", "f32le");
   assert.equal(
-    shared.video.length / frameBytes,
+    shared.video.length / rawFrameBytes("yuv420p", 1920, 1080),
     exported.video.length / frameBytes,
   );
-  result.smallerMp4 = { frames: shared.video.length / frameBytes };
+  result.smallerMp4 = {
+    frames: shared.video.length / rawFrameBytes("yuv420p", 1920, 1080),
+  };
 
   step = "cancel";
   await page.locator("#export-again").click();
@@ -416,6 +419,64 @@ try {
     "Talk master.mkv",
     "Talk share.mp4",
   ]);
+
+  step = "queue";
+  const queued = join(evidence, "queued");
+  await mkdir(queued, { mode: 0o700 });
+  // "Add to queue" asks for one folder for the whole batch.
+  await electron.evaluate(({ dialog }, folder) => {
+    dialog.showOpenDialog = async () => ({
+      canceled: false,
+      filePaths: [folder],
+    });
+  }, queued);
+  await page.locator('[data-profile="lossless_master"]').click();
+  await expect(page.locator("#export-youtube")).toBeHidden();
+  await expect(page.locator("#render-queue")).toBeHidden();
+  await page.locator('[data-profile="smaller_mp4"]').click();
+  await expect(page.locator("#export-youtube")).toBeVisible();
+  const chip = (size: string) =>
+    page.locator(`#export-youtube [data-chip="youtube_${size}"]`);
+  await expect(chip("1080p")).toHaveAttribute("aria-pressed", "true");
+  await chip("1440p").click();
+  await expect(chip("1440p")).toHaveAttribute("aria-pressed", "true");
+  // Two sizes: Export would be ambiguous, so it waits for one size.
+  await expect(page.locator("#export-start")).toBeDisabled();
+  await expect(page.locator("#export-profile-note")).toContainText(
+    "Several sizes",
+  );
+  await page.locator("#export-enqueue").click();
+  const rows = page.locator("#render-queue-list li");
+  await expect(rows).toHaveCount(2, { timeout: 30_000 });
+  await expect(rows.nth(0)).toContainText("YouTube 1080p");
+  await expect(rows.nth(1)).toContainText("YouTube 1440p");
+  await expect(rows.nth(1)).toContainText("Waiting");
+  await page.screenshot({ path: join(evidence, "export-queue.png") });
+  // Cancel the waiting one; the running one finishes and is shown.
+  await rows
+    .nth(1)
+    .getByRole("button", { name: /^Cancel/u })
+    .click();
+  await expect(rows.nth(1)).toContainText("Cancelled", { timeout: 30_000 });
+  await expect(rows.nth(0)).toContainText("Done", { timeout: 300_000 });
+  await rows
+    .nth(0)
+    .getByRole("button", { name: /^Show in folder/u })
+    .click();
+  await expect
+    .poll(() =>
+      electron.evaluate(
+        () =>
+          (globalThis as unknown as { __revealed: string[] }).__revealed.length,
+      ),
+    )
+    .toBeGreaterThan(0);
+  assert.ok(
+    (await readdir(queued)).some((name) => /1080p.*\.mp4$/u.test(name)),
+  );
+  await page.getByRole("button", { name: "Clear finished" }).click();
+  await expect(page.locator("#render-queue")).toBeHidden();
+  result.queue = { presets: 2, cancelled: 1, finished: 1 };
 
   step = "unchanged-source";
   assert.equal(sha(await readFile(sourcePath)), sourceHash);

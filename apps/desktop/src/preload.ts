@@ -868,6 +868,10 @@ const bridge: DesktopBridge = {
     assertRenderQueueRequest(request);
     return invoke(channels.renderQueueClear, request, assertRenderQueueView);
   },
+  revealRender: (request) => {
+    assertRenderQueueJobRequest(request);
+    return invoke(channels.renderQueueReveal, request, assertRenderQueueView);
+  },
   onRenderQueueChanged: (listener) => {
     if (typeof listener !== "function")
       throw new Error("Invalid render queue listener");
@@ -929,6 +933,10 @@ const bridge: DesktopBridge = {
       request,
       assertPublishThumbnailRenderView,
     );
+  },
+  usePublishThumbnail: (request) => {
+    assertPublishThumbnailRenderRequest(request);
+    return invoke(channels.publishThumbnailUse, request, assertPublishView);
   },
   getYoutubeUpload: (request) => {
     assertPublishRequest(request);

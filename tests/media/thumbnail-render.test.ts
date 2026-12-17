@@ -133,13 +133,14 @@ async function fixture() {
     ],
   });
   assert.deepEqual(proposed, { accepted: true, problems: [] });
+  const proposal = (await publisher.proposalView(request, false)).proposal!;
   return {
     root,
     source,
     sourceHash,
     videos,
     publisher,
-    request,
+    request: { ...request, proposal_id: proposal.id },
     render,
     style,
     duration,
@@ -375,6 +376,7 @@ test("the render request and result are validated and carry no path", () => {
     kind: "video",
     subject_id: "p-1",
     concept_index: 2,
+    proposal_id: "abc123",
   };
   assertPublishThumbnailRenderRequest(request);
   for (const wrong of [
@@ -382,6 +384,8 @@ test("the render request and result are validated and carry no path", () => {
     { ...request, concept_index: 1.5 },
     { ...request, kind: "short" },
     { ...request, path: "C:/x.jpg" },
+    { ...request, proposal_id: "../x" },
+    { ...request, proposal_id: undefined },
   ])
     assert.throws(() => assertPublishThumbnailRenderRequest(wrong));
   const view = {
