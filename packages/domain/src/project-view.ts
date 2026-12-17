@@ -15,6 +15,7 @@ import {
   type LayoutShape,
 } from "./layouts.ts";
 import { isClipSpeed, speedLength } from "./speed.ts";
+import { assertColdOpen, coldOpenLimits, type ColdOpen } from "./cold-open.ts";
 import {
   assertGraphicEffect,
   graphicLimits,
@@ -166,6 +167,12 @@ export interface ProjectDraftView {
   transitions?: TransitionEffect[];
   /** Camera and screen arrangements anchored to moments. */
   layouts?: LayoutChange[];
+  /**
+   * The stretch that also plays first (ADR 0033); its repeated clips lead
+   * `clips`, flagged `coldOpen`, and the other clips and the duration
+   * include their length. Absent means none.
+   */
+  coldOpen?: ColdOpen;
 }
 export interface ProjectDraftIntegrityView {
   draft: ProjectDraftView;
@@ -181,6 +188,8 @@ export interface ProjectClipView {
   sourceEndUs: number;
   /** Whole-number speed-up; absent means normal speed. */
   speed?: number;
+  /** A repeat of the cold open (ADR 0033), not a clip of the draft itself. */
+  coldOpen?: true;
 }
 /** Path-free view of a committed project, never a renderer-owned persistence model. */
 export interface ProjectView extends Omit<ProjectDraftView, "projectId"> {
@@ -364,6 +373,20 @@ export interface ManualZoomRemoveRequest {
   expectedSequence: number;
   expectedTimelineSha256: string;
   zoomId: string;
+}
+/**
+ * Plays output range `range` first as well (the cold open, ADR 0033), or
+ * removes the cold open when `range` is null. The range is in the output
+ * time of the played video, within the edit itself (not the cold open).
+ */
+export interface ManualColdOpenRequest {
+  schema_version: "1.0";
+  projectId: string;
+  draftId: string;
+  baseRevisionId: string;
+  expectedSequence: number;
+  expectedTimelineSha256: string;
+  range: { startUs: number; endUs: number } | null;
 }
 /** Exact source-time interval confirmed missing from the active draft. */
 export interface ManualRestoreRangeRequest {
@@ -910,6 +933,26 @@ export function assertManualZoomRemoveRequest(
   assertManualHead(value);
   opaqueId(value.zoomId);
 }
+export function assertManualColdOpenRequest(
+  value: unknown,
+): asserts value is ManualColdOpenRequest {
+  exact(value, [
+    "schema_version",
+    "projectId",
+    "draftId",
+    "baseRevisionId",
+    "expectedSequence",
+    "expectedTimelineSha256",
+    "range",
+  ]);
+  assertManualHead(value);
+  if (value.range === null) return;
+  exact(value.range, ["startUs", "endUs"]);
+  integer(value.range.startUs);
+  positive(value.range.endUs);
+  const length = value.range.endUs - value.range.startUs;
+  if (length < coldOpenLimits.minUs || length > coldOpenLimits.maxUs) invalid();
+}
 export function assertManualRestoreRangeRequest(
   value: unknown,
 ): asserts value is ManualRestoreRangeRequest {
@@ -1078,10 +1121,16 @@ export function assertProjectDraftView(
     typeof value === "object" &&
     !Array.isArray(value) &&
     Object.hasOwn(value, "layouts");
+  const hasColdOpen =
+    value !== null &&
+    typeof value === "object" &&
+    !Array.isArray(value) &&
+    Object.hasOwn(value, "coldOpen");
   exact(value, [
     "projectId",
     "draft",
     "timeline",
+    ...(hasColdOpen ? ["coldOpen"] : []),
     ...(hasClips ? ["clips"] : []),
     ...(hasTranscriptEdits ? ["transcriptEdits"] : []),
     ...(hasZooms ? ["zooms"] : []),
@@ -1133,11 +1182,16 @@ export function assertProjectDraftView(
     const completedSources = new Set<string>();
     let activeSource: string | undefined;
     let priorSourceEnd = 0;
+    let bodyStarted = false;
     for (const clip of value.clips) {
       const sped =
         clip !== null &&
         typeof clip === "object" &&
         Object.hasOwn(clip, "speed");
+      const repeat =
+        clip !== null &&
+        typeof clip === "object" &&
+        Object.hasOwn(clip, "coldOpen");
       exact(clip, [
         "id",
         "sourceId",
@@ -1146,8 +1200,41 @@ export function assertProjectDraftView(
         "sourceStartUs",
         "sourceEndUs",
         ...(sped ? ["speed"] : []),
+        ...(repeat ? ["coldOpen"] : []),
       ]);
       if (sped && (!isClipSpeed(clip.speed) || clip.speed === 1)) invalid();
+      if (repeat) {
+        // Repeats of the cold open lead the clips: contiguous, each one a
+        // clip of its own, in no source order of their own.
+        if (
+          clip.coldOpen !== true ||
+          !hasColdOpen ||
+          bodyStarted ||
+          (value.coldOpen as { source_id?: unknown }).source_id !==
+            clip.sourceId
+        )
+          invalid();
+        opaqueId(clip.id);
+        integer(clip.timelineStartUs);
+        positive(clip.timelineEndUs);
+        integer(clip.sourceStartUs);
+        positive(clip.sourceEndUs);
+        if (
+          clipIds.has(clip.id) ||
+          clip.timelineStartUs !== position ||
+          clip.sourceStartUs >= clip.sourceEndUs ||
+          clip.timelineEndUs - clip.timelineStartUs !==
+            speedLength(
+              (clip.sourceEndUs as number) - (clip.sourceStartUs as number),
+              sped ? (clip.speed as number) : 1,
+            )
+        )
+          invalid();
+        clipIds.add(clip.id);
+        position = clip.timelineEndUs;
+        continue;
+      }
+      bodyStarted = true;
       opaqueId(clip.id);
       id(clip.sourceId);
       integer(clip.timelineStartUs);
@@ -1181,6 +1268,7 @@ export function assertProjectDraftView(
       invalid();
     if (position !== value.timeline.durationUs) invalid();
   }
+  if (hasColdOpen) assertColdOpen(value.coldOpen);
   if (hasTranscriptEdits) assertTranscriptTextOverrides(value.transcriptEdits);
   if (hasZooms) assertViewZooms(value.zooms);
   if (hasGraphics) assertViewGraphics(value.graphics);
@@ -1298,8 +1386,14 @@ export function assertProjectView(
     typeof value === "object" &&
     !Array.isArray(value) &&
     Object.hasOwn(value, "markers");
+  const hasColdOpen =
+    value !== null &&
+    typeof value === "object" &&
+    !Array.isArray(value) &&
+    Object.hasOwn(value, "coldOpen");
   exact(value, [
     ...keys,
+    ...(hasColdOpen ? ["coldOpen"] : []),
     ...(hasMarkers ? ["markers"] : []),
     ...(hasSeparateSounds ? ["separateSounds"] : []),
     ...(hasSources ? ["sources"] : []),
@@ -1360,6 +1454,7 @@ export function assertProjectView(
     ...(hasGraphics ? { graphics: value.graphics } : {}),
     ...(hasTransitions ? { transitions: value.transitions } : {}),
     ...(hasLayouts ? { layouts: value.layouts } : {}),
+    ...(hasColdOpen ? { coldOpen: value.coldOpen } : {}),
   };
   assertProjectDraftView(draftView);
   if (hasTranscriptEdits)
@@ -1378,6 +1473,11 @@ export function assertProjectView(
     let sourceIndex = -1;
     for (const clip of clips) {
       const clipSourceIndex = sourceIds.indexOf(clip.sourceId);
+      // A repeat of the cold open leads the clips in no source order.
+      if (clip.coldOpen) {
+        if (clipSourceIndex === -1) invalid();
+        continue;
+      }
       if (
         clipSourceIndex < sourceIndex ||
         clipSourceIndex === -1 ||

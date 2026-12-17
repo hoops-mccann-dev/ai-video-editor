@@ -186,6 +186,8 @@ export interface LayoutClip {
   sourceStartUs: number;
   sourceEndUs: number;
   speed?: number;
+  /** A repeat of the cold open (ADR 0033). */
+  coldOpen?: true;
 }
 
 /** What the picture looks like from `startUs` until the next change. */
@@ -236,6 +238,70 @@ function stateOf(layout: LayoutChange): LayoutState {
  * Sorted by time; a later change at the same time wins.
  */
 export function layoutIntervals(
+  layouts: readonly LayoutChange[],
+  clips: readonly LayoutClip[],
+): LayoutInterval[] {
+  const open = clips.filter((clip) => clip.coldOpen);
+  if (open.length === 0) return bodyLayoutIntervals(layouts, clips);
+  // The cold open (ADR 0033) repeats a stretch at the start: it opens with the
+  // arrangement in effect at each piece's moment, follows the changes inside
+  // it, and hands over to the body's own opening arrangement with a hard cut.
+  const body = bodyLayoutIntervals(
+    layouts,
+    clips.filter((clip) => !clip.coldOpen),
+  );
+  const endUs = Math.max(...open.map((clip) => clip.timelineEndUs));
+  const state = (sourceId: string, us: number): LayoutState => {
+    let found: LayoutChange | undefined;
+    for (const layout of layouts)
+      if (
+        layout.source_id === sourceId &&
+        layout.source_us <= us &&
+        (!found || layout.source_us >= found.source_us)
+      )
+        found = layout;
+    return found ? stateOf(found) : defaultLayoutState;
+  };
+  const prefix: LayoutInterval[] = [];
+  for (const clip of [...open].sort(
+    (a, b) => a.timelineStartUs - b.timelineStartUs,
+  )) {
+    prefix.push({
+      layoutId: `cold-open.${prefix.length + 1}`,
+      startUs: clip.timelineStartUs,
+      moveUs: 0,
+      state: state(clip.sourceId, clip.sourceStartUs),
+    });
+    for (const layout of [...layouts].sort(
+      (a, b) => a.source_us - b.source_us,
+    )) {
+      if (
+        layout.source_id !== clip.sourceId ||
+        layout.source_us <= clip.sourceStartUs ||
+        layout.source_us >= clip.sourceEndUs
+      )
+        continue;
+      const startUs = viewTimelineAt(clip, layout.source_us);
+      if (startUs >= clip.timelineEndUs) continue;
+      prefix.push({
+        layoutId: `${layout.layout_id}.cold`,
+        startUs,
+        moveUs: layout.move_us ?? layoutLimits.defaultMoveUs,
+        state: stateOf(layout),
+      });
+    }
+  }
+  if (!body.some((item) => item.startUs === endUs))
+    body.unshift({
+      layoutId: "cold-open.end",
+      startUs: endUs,
+      moveUs: 0,
+      state: defaultLayoutState,
+    });
+  return [...prefix, ...body];
+}
+
+function bodyLayoutIntervals(
   layouts: readonly LayoutChange[],
   clips: readonly LayoutClip[],
 ): LayoutInterval[] {

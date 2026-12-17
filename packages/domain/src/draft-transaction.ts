@@ -32,6 +32,11 @@ import {
 } from "./graphics.ts";
 import { assertGainRange, assertGainRanges, type GainRange } from "./gain.ts";
 import {
+  assertColdOpen,
+  assertColdOpenFor,
+  type ColdOpen,
+} from "./cold-open.ts";
+import {
   assertSoundLayer,
   assertSoundLayers,
   type SoundLayer,
@@ -59,6 +64,8 @@ export type DraftTimeline = InitialProjectSnapshot["timeline"] & {
   sounds?: SoundLayer[];
   /** Louder or quieter parts of the recordings' audio; absent means none. */
   gains?: GainRange[];
+  /** A stretch of the recordings repeated at the very start; absent means none. */
+  cold_open?: ColdOpen;
   /**
    * Caption choices for this draft. Absent means the project's earlier
    * per-project choice (or the default) still applies.
@@ -190,6 +197,17 @@ export interface SetGainIntent {
   gain: GainRange;
 }
 
+/** Also plays a stretch of the recordings first (ADR 0033); replaces an earlier one. */
+export interface SetColdOpenIntent {
+  type: "set_cold_open";
+  cold_open: ColdOpen;
+}
+
+export interface RemoveColdOpenIntent {
+  type: "remove_cold_open";
+  cold_open_id: string;
+}
+
 export interface RemoveGainIntent {
   type: "remove_gain";
   gain_id: string;
@@ -231,6 +249,8 @@ export type DraftEditIntent =
   | RemoveLayoutIntent
   | SetSoundIntent
   | RemoveSoundIntent
+  | SetColdOpenIntent
+  | RemoveColdOpenIntent
   | SetGainIntent
   | RemoveGainIntent
   | SetSpeedIntent
@@ -527,6 +547,23 @@ export interface GainOperationRecord {
   };
 }
 
+export interface ColdOpenOperationRecord {
+  schema_version: "1.0";
+  operation_id: string;
+  operation_type: "cold_open";
+  action: "set" | "remove";
+  cold_open_id: string;
+  /** The cold open set, or null when removing. */
+  cold_open: ColdOpen | null;
+  before: ColdOpen | null;
+  after: ColdOpen | null;
+  inverse: {
+    type: "restore_cold_open";
+    cold_open: ColdOpen | null;
+    expected_after_sha256: string;
+  };
+}
+
 export interface CaptionsOperationRecord {
   schema_version: "1.0";
   operation_id: string;
@@ -559,6 +596,7 @@ export type DraftOperationRecord =
   | AudioOperationRecord
   | SoundOperationRecord
   | GainOperationRecord
+  | ColdOpenOperationRecord
   | GraphicOperationRecord
   | TransitionOperationRecord
   | LayoutOperationRecord
@@ -804,6 +842,7 @@ export function assertDraftTimeline(
       "layouts",
       "sounds",
       "gains",
+      "cold_open",
       "captions",
       "audio",
     ],
@@ -822,6 +861,8 @@ export function assertDraftTimeline(
     assertSoundLayers(value.sounds, baseline.clips);
   if (Object.hasOwn(value, "gains"))
     assertGainRanges(value.gains, baseline.clips);
+  if (Object.hasOwn(value, "cold_open"))
+    assertColdOpenFor(value.cold_open, baseline.clips);
   if (Object.hasOwn(value, "transcript_edits"))
     assertTranscriptTextOverrides(
       value.transcript_edits,
@@ -1050,6 +1091,18 @@ export function assertApplyDraftTransactionRequest(
       if (value.operations.length !== 1) invalid();
       exact(operation, ["type", "gain_id"]);
       id(operation.gain_id);
+      continue;
+    }
+    if (operation?.type === "set_cold_open") {
+      if (value.operations.length !== 1) invalid();
+      exact(operation, ["type", "cold_open"]);
+      assertColdOpen(operation.cold_open);
+      continue;
+    }
+    if (operation?.type === "remove_cold_open") {
+      if (value.operations.length !== 1) invalid();
+      exact(operation, ["type", "cold_open_id"]);
+      id(operation.cold_open_id);
       continue;
     }
     if (operation?.type === "set_zoom") {

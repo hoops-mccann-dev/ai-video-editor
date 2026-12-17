@@ -10,6 +10,7 @@
  * bytes changed.
  */
 import { graphicAnchor } from "./graphics.ts";
+import { viewColdOpenEndUs } from "./cold-open.ts";
 import { viewTimelineAt } from "./speed.ts";
 
 export type SoundKind = "music" | "effect";
@@ -230,6 +231,8 @@ export interface SoundClip {
   sourceStartUs: number;
   sourceEndUs: number;
   speed?: number;
+  /** A repeat of the cold open (ADR 0033). */
+  coldOpen?: true;
 }
 
 /** A sound layer placed in output time. */
@@ -263,11 +266,14 @@ export function soundIntervals(
   const placed: SoundInterval[] = [];
   for (const sound of sounds) {
     let startUs: number;
-    if (sound.start.type === "output") startUs = sound.start.start_us;
+    // Sound layers belong to the body of the edit: they start after a cold open.
+    if (sound.start.type === "output")
+      startUs = sound.start.start_us + viewColdOpenEndUs(clips);
     else {
       const anchor = sound.start;
       const clip = clips.find(
         (item) =>
+          !item.coldOpen &&
           item.sourceId === anchor.source_id &&
           anchor.source_us >= item.sourceStartUs &&
           anchor.source_us < item.sourceEndUs,

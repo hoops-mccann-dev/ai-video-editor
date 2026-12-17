@@ -222,7 +222,7 @@ export function zoomSourceRange(
   const first = at(startUs);
   const last = at(endUs - 1);
   if (!first || !last || first.source_id !== last.source_id) return null;
-  return {
+  const range = {
     source_id: first.source_id,
     source_start_us: sourceAt(first, startUs),
     source_end_us:
@@ -230,6 +230,8 @@ export function zoomSourceRange(
         ? last.source_end_us
         : sourceAt(last, endUs),
   };
+  // A range across the cold open and the edit is not one stretch of source.
+  return range.source_end_us > range.source_start_us ? range : null;
 }
 
 /** Output-time pieces of each zoom that the clip map keeps visible. */

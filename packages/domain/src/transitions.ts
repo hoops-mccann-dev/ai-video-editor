@@ -128,6 +128,8 @@ export interface TransitionClip {
   sourceStartUs: number;
   sourceEndUs: number;
   speed?: number;
+  /** A repeat of the cold open (ADR 0033): its cuts take no transition. */
+  coldOpen?: true;
 }
 
 /** A boundary between two clips where the picture jumps. */
@@ -157,6 +159,7 @@ export function transitionCuts(
   for (let index = 1; index < ordered.length; index++) {
     const before = ordered[index - 1]!;
     const after = ordered[index]!;
+    if (before.coldOpen || after.coldOpen) continue;
     if (
       before.sourceId === after.sourceId &&
       before.sourceEndUs === after.sourceStartUs

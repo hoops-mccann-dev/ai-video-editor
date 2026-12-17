@@ -8,6 +8,7 @@ import {
 import { iconElement, setupIcons } from "./icons.ts";
 import { setupBrandMark } from "./brand-mark.ts";
 import { setupTimelineStrip } from "./timeline-strip.ts";
+import { coldOpenLimits } from "../../../packages/domain/src/cold-open.ts";
 import { setupDidList, setupToolPopovers } from "./refine.ts";
 import { setupCaptions } from "./captions-panel.ts";
 import { setupShortsPanel } from "./shorts-panel.ts";
@@ -147,6 +148,8 @@ const editActions = element("edit-actions"),
   zoomTarget = element<HTMLButtonElement>("zoom-target"),
   zoomRemove = element<HTMLButtonElement>("zoom-remove"),
   zoomHint = element("zoom-hint"),
+  coldOpenAdd = element<HTMLButtonElement>("cold-open-add"),
+  coldOpenRemove = element<HTMLButtonElement>("cold-open-remove"),
   speedSelect = element<HTMLSelectElement>("speed"),
   speedScope = element("speed-scope");
 const transitionTools = setupTransitionTools({
@@ -453,10 +456,14 @@ function closeFullEditor(): void {
 }
 actionSecondary.addEventListener("click", () => secondaryAction?.());
 fullEditorDone.addEventListener("click", closeFullEditor);
+/** The clips of the edit itself: without the repeats of the cold open. */
+function bodyClips(project: ProjectView): NonNullable<ProjectView["clips"]> {
+  return (project.clips ?? []).filter((clip) => !clip.coldOpen);
+}
 function currentClip(): NonNullable<ProjectView["clips"]>[number] | undefined {
   if (!activeProject?.clips) return undefined;
   const position = Number(seek.value);
-  return activeProject.clips.find(
+  return bodyClips(activeProject).find(
     (clip) => position >= clip.timelineStartUs && position < clip.timelineEndUs,
   );
 }
@@ -847,7 +854,7 @@ function renderSpeechCandidateReview(
         item.append(earlier);
       }
       const outputTime = mapSourceTimeToOutputTime(
-        project.clips,
+        bodyClips(project),
         project.timeline.durationUs,
         group.result.source_id,
         candidate.source_start_us,
@@ -991,7 +998,7 @@ function renderTranscriptWordChoices(force = false): void {
       word.word_id,
       word.text,
     );
-    const visibleInDraft = project.clips?.some(
+    const visibleInDraft = bodyClips(project).some(
       (clip) =>
         clip.sourceId === sourceId &&
         word.start_us >= clip.sourceStartUs &&
@@ -1043,7 +1050,7 @@ function transcriptCutRange(
   const first = words[startIndex]!;
   const last = words[endIndex]!;
   if (first.start_us >= last.end_us) return undefined;
-  const clip = project.clips.find(
+  const clip = bodyClips(project).find(
     (item) =>
       item.sourceId === result.source_id &&
       item.sourceStartUs <= first.start_us &&
@@ -1068,7 +1075,7 @@ function wordTimelineUs(
   sourceId: string,
   startUs: number,
 ): number | undefined {
-  const clip = project.clips?.find(
+  const clip = bodyClips(project).find(
     (item) =>
       item.sourceId === sourceId &&
       startUs >= item.sourceStartUs &&
@@ -1634,6 +1641,7 @@ async function cutSelectedTranscriptWords(): Promise<void> {
 }
 const timelineStrip = setupTimelineStrip({
   host: element("timeline-strip"),
+  removeColdOpen: () => void submitColdOpen(null),
   seek: (us) => {
     playback.stop();
     requestFrame(us);
@@ -1735,14 +1743,13 @@ function renderEditTools(): void {
       !!clip &&
       position > clip.timelineStartUs &&
       position < clip.timelineEndUs;
+  const parts = bodyClips(project);
   const part =
-    clip && project.clips.length > 1
-      ? `part ${project.clips.indexOf(clip) + 1}`
-      : "clip";
-  editClip.hidden = !clip || project.clips.length === 1;
+    clip && parts.length > 1 ? `part ${parts.indexOf(clip) + 1}` : "clip";
+  editClip.hidden = !clip || parts.length === 1;
   editClip.textContent = editClip.hidden
     ? ""
-    : `Part ${project.clips.indexOf(clip!) + 1}`;
+    : `Part ${parts.indexOf(clip!) + 1}`;
   trimStart.setAttribute("aria-label", `Trim start of ${part} to playhead`);
   trimEnd.setAttribute("aria-label", `Trim end of ${part} to playhead`);
   splitClip.setAttribute("aria-label", `Split ${part} at playhead`);
@@ -1778,6 +1785,7 @@ function renderEditTools(): void {
   renderRefineTools(project, clip, interior);
   didList.render(project, !fullEditor);
   renderZoomTools(project, inUs, outUs);
+  renderColdOpenTools(project, inUs, outUs);
   renderSpeedTools(project, inUs, outUs);
   transitionTools.render(project);
   cameraTools.render(project);
@@ -1800,7 +1808,7 @@ function renderEditTools(): void {
       source !== undefined &&
       sourceStartUs !== undefined &&
       sourceEndUs !== undefined &&
-      project.clips.some(
+      bodyClips(project).some(
         (candidate) =>
           candidate.sourceId === source.id &&
           sourceStartUs < candidate.sourceEndUs &&
@@ -1865,7 +1873,7 @@ function renderRefineTools(
     saving ??
       (!clip
         ? "Move the playhead onto the part you want to delete."
-        : project.clips!.length < 2
+        : bodyClips(project).length < 2
           ? "Split the video first, then delete the part you do not want."
           : null),
   );
@@ -2992,7 +3000,8 @@ function markBoundary(edge: "in" | "out"): void {
 /** Refine's Delete part: the whole part under the playhead, as a range cut. */
 async function submitDeletePart(): Promise<void> {
   const clip = currentClip();
-  if (!clip || !activeProject?.clips || activeProject.clips.length < 2) return;
+  if (!clip || !activeProject?.clips || bodyClips(activeProject).length < 2)
+    return;
   const { timelineStartUs: startUs, timelineEndUs: endUs } = clip;
   await runManualEdit(
     (project) =>
@@ -3068,7 +3077,7 @@ async function submitManualRestoreRange(): Promise<void> {
     project !== undefined &&
     sourceStartUs !== undefined &&
     sourceEndUs !== undefined &&
-    project.clips?.some(
+    bodyClips(project).some(
       (clip) =>
         clip.sourceId === sourceId &&
         sourceStartUs < clip.sourceEndUs &&
@@ -3461,6 +3470,73 @@ function renderZoomTools(
   zoomTarget.disabled = busy || zoomPicking !== undefined;
   zoomRemove.disabled = busy || zoomPicking !== undefined;
 }
+/**
+ * The marked range that Play first repeats at the start: inside the edit
+ * itself (after any cold open already there) and 1 to 30 seconds long.
+ */
+function coldOpenRange(
+  project: ProjectView,
+  inUs: number | undefined,
+  outUs: number | undefined,
+): { startUs: number; endUs: number } | undefined {
+  if (inUs === undefined || outUs === undefined) return undefined;
+  const openEndUs = (project.clips ?? [])
+    .filter((clip) => clip.coldOpen)
+    .reduce((end, clip) => Math.max(end, clip.timelineEndUs), 0);
+  const length = outUs - inUs;
+  return inUs >= openEndUs &&
+    outUs <= project.timeline.durationUs &&
+    length >= coldOpenLimits.minUs &&
+    length <= coldOpenLimits.maxUs
+    ? { startUs: inUs, endUs: outUs }
+    : undefined;
+}
+function renderColdOpenTools(
+  project: ProjectView,
+  inUs: number | undefined,
+  outUs: number | undefined,
+): void {
+  const busy = manualEditPending || navigating;
+  coldOpenAdd.disabled = busy || !coldOpenRange(project, inUs, outUs);
+  coldOpenAdd.title =
+    inUs === undefined || outUs === undefined
+      ? "Mark 1 to 30 seconds, then play them at the very start as well"
+      : "Also play the marked range at the very start";
+  coldOpenRemove.hidden = !project.coldOpen;
+  coldOpenRemove.disabled = busy;
+}
+async function submitColdOpen(
+  range: { startUs: number; endUs: number } | null,
+): Promise<void> {
+  await runManualEdit(
+    (project) =>
+      window.desktop.applyManualColdOpen({
+        schema_version: "1.0",
+        projectId: project.id,
+        draftId: project.draft.id,
+        baseRevisionId: project.draft.baseRevisionId,
+        expectedSequence: project.draft.sequence,
+        expectedTimelineSha256: project.draft.timelineSha256,
+        range,
+      }),
+    range
+      ? "The cold open could not be added. Try again."
+      : "The cold open could not be removed. Try again.",
+    0,
+  );
+}
+coldOpenAdd.addEventListener("click", () => {
+  const project = activeProject;
+  if (!project || project.stage !== "edit" || manualEditPending) return;
+  const currentMarks = markHead === currentHeadKey(project),
+    range = coldOpenRange(
+      project,
+      currentMarks ? markInUs : undefined,
+      currentMarks ? markOutUs : undefined,
+    );
+  if (range) void submitColdOpen(range);
+});
+coldOpenRemove.addEventListener("click", () => void submitColdOpen(null));
 function previewMedia(): HTMLCanvasElement | HTMLVideoElement {
   return (
     canvas.parentElement!.querySelector<HTMLVideoElement>(

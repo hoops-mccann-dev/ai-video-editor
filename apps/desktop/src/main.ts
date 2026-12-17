@@ -143,6 +143,7 @@ import {
   assertManualRangeCutRequest,
   assertManualZoomRequest,
   assertManualZoomRemoveRequest,
+  assertManualColdOpenRequest,
   assertManualSpeedRequest,
   assertManualGraphicRequest,
   assertManualGraphicRemoveRequest,
@@ -377,6 +378,12 @@ import {
 import type { ProjectDraftNotice } from "./project-runtime.ts";
 import type { ClipSpeed } from "../../../packages/domain/src/speed.ts";
 import { zoomSourceRange } from "../../../packages/domain/src/zoom.ts";
+import {
+  coldOpenLengthUs,
+  effectiveClips,
+  effectiveDurationUs,
+  bodyViewClips,
+} from "../../../packages/domain/src/cold-open.ts";
 import { graphicAnchor } from "../../../packages/domain/src/graphics.ts";
 import { cutAt } from "../../../packages/domain/src/transitions.ts";
 import { renderGraphicsTrack } from "./graphics-render.ts";
@@ -1244,15 +1251,16 @@ async function start(): Promise<void> {
     );
     const placed = soundIntervals(
       sounds,
-      draft.timeline.clips.map((clip) => ({
+      effectiveClips(draft.timeline).map((clip) => ({
         sourceId: clip.source_id,
         timelineStartUs: clip.timeline_start_us,
         timelineEndUs: clip.timeline_end_us,
         sourceStartUs: clip.source_start_us,
         sourceEndUs: clip.source_end_us,
         ...(clip.speed ? { speed: clip.speed } : {}),
+        ...(clip.cold_open ? { coldOpen: true as const } : {}),
       })),
-      draft.timeline.duration_us,
+      effectiveDurationUs(draft.timeline),
     );
     const view: SoundsView = {
       schema_version: "1.0",
@@ -1421,8 +1429,16 @@ async function start(): Promise<void> {
                 name: asset.name,
                 kind: request.kind,
                 asset,
+                // Sound belongs to the edit itself: after the cold open.
                 startUs: Math.min(
-                  request.start_us,
+                  Math.max(
+                    0,
+                    request.start_us -
+                      coldOpenLengthUs(
+                        draft.timeline.cold_open,
+                        draft.timeline.clips,
+                      ),
+                  ),
                   Math.max(0, draft.timeline.duration_us - 1),
                 ),
               },
@@ -1474,7 +1490,7 @@ async function start(): Promise<void> {
     return soundsView(request.project_id);
   });
   /** Captions for the current draft when they are on and a transcript exists. */
-  const draftCaptions = async (projectId: string) => {
+  const draftCaptions = async (projectId: string, withColdOpen = true) => {
     const settings = await effectiveCaptions(projectId);
     if (!settings.enabled) return null;
     const view = await transcription!.get({
@@ -1484,10 +1500,14 @@ async function start(): Promise<void> {
     });
     if (view.results.length === 0) return null;
     const project = await projectRuntime.view(projectId);
+    // A picture of a window of the draft (the assistant's frames) and short
+    // clips use the draft's own time, without the cold open (ADR 0033).
     const cues = buildCaptionCues(
       captionWordsForDraft(
         captionSourceWords(view.results, project.transcriptEdits ?? []),
-        project.clips ?? [],
+        withColdOpen
+          ? (project.clips ?? [])
+          : bodyViewClips(project.clips ?? []),
       ),
     );
     return cues.length ? { cues, settings } : null;
@@ -1504,7 +1524,7 @@ async function start(): Promise<void> {
     mkdirSync(folder, { recursive: true });
     return folder;
   };
-  const draftWordsOf = async (projectId: string) => {
+  const draftWordsOf = async (projectId: string, withColdOpen = false) => {
     const project = await projectRuntime.view(projectId);
     const view = await transcription!.get({
       schema_version: "1.0",
@@ -1518,7 +1538,9 @@ async function start(): Promise<void> {
           : collapseStutter(
               captionWordsForDraft(
                 captionSourceWords(view.results, project.transcriptEdits ?? []),
-                project.clips ?? [],
+                withColdOpen
+                  ? (project.clips ?? [])
+                  : bodyViewClips(project.clips ?? []),
               ),
             ),
       sequence: project.draft.sequence,
@@ -1535,7 +1557,7 @@ async function start(): Promise<void> {
     renderGraphics: (request) =>
       renderGraphicsTrack(request, `${origin}/stage.html`),
     drafts,
-    draftWords: draftWordsOf,
+    draftWords: (projectId) => draftWordsOf(projectId),
     captionSettings: effectiveCaptions,
     audioSettings: effectiveAudio,
     stems: (_projectId, sourceId) => stemFiles(sourceId),
@@ -2429,7 +2451,7 @@ async function start(): Promise<void> {
         maxWidth,
         signal,
         sheet: layout === "sheet",
-        captions: () => draftCaptions(projectId),
+        captions: () => draftCaptions(projectId, false),
         renderGraphics: (request) =>
           renderGraphicsTrack(request, `${origin}/stage.html`),
         camera: (project, source) => cameraSourceFor(project, source),
@@ -3776,7 +3798,11 @@ async function start(): Promise<void> {
     videos: () => app.getPath("videos"),
     context: async (request) => {
       const project = await projectRuntime.view(request.project_id);
-      const words = (await draftWordsOf(request.project_id)).words ?? [];
+      // The video plays its cold open first; a short clip is a window of the
+      // draft's own time (ADR 0033).
+      const words =
+        (await draftWordsOf(request.project_id, request.kind === "video"))
+          .words ?? [];
       if (request.kind === "video")
         return {
           projectName: project.name,
@@ -4526,10 +4552,33 @@ async function start(): Promise<void> {
       if (stripRequest === controller) stripRequest = undefined;
     }
   });
+  /**
+   * The draft stores its own time; the played video also holds the cold open
+   * first (ADR 0033). A position the renderer sends is in played time.
+   */
+  const bodyTime = async (
+    projectId: string,
+    ...positionsUs: number[]
+  ): Promise<number[]> => {
+    const { draft } = await drafts.snapshotWithProject(projectId);
+    const length = coldOpenLengthUs(
+      draft.timeline.cold_open,
+      draft.timeline.clips,
+    );
+    if (positionsUs.some((us) => us < length))
+      throw new UserFacingError(
+        "The repeated start is edited in its own place in the video. Choose a position after it.",
+      );
+    return positionsUs.map((us) => us - length);
+  };
   register(channels.projectManualTrim, async (request) => {
     assertManualTrimRequest(request);
     if (activeProjectId !== request.projectId)
       throw new UserFacingError("Open this project before editing it.");
+    const [trimAtUs] = await bodyTime(
+      request.projectId,
+      request.timelinePositionUs,
+    );
     try {
       const committed = await invokeWithProjectDraftRefresh({
         toolName: "cut.trim_edge",
@@ -4553,7 +4602,7 @@ async function start(): Promise<void> {
                 type: "trim",
                 clip_id: request.clipId,
                 edge: request.edge,
-                timeline_position_us: request.timelinePositionUs,
+                timeline_position_us: trimAtUs!,
               },
             ],
           }),
@@ -4569,6 +4618,10 @@ async function start(): Promise<void> {
     assertManualSplitRequest(request);
     if (activeProjectId !== request.projectId)
       throw new UserFacingError("Open this project before editing it.");
+    const [splitAtUs] = await bodyTime(
+      request.projectId,
+      request.timelinePositionUs,
+    );
     try {
       const committed = await invokeWithProjectDraftRefresh({
         toolName: "timeline.split",
@@ -4591,7 +4644,7 @@ async function start(): Promise<void> {
               {
                 type: "split",
                 clip_id: request.clipId,
-                timeline_position_us: request.timelinePositionUs,
+                timeline_position_us: splitAtUs!,
               },
             ],
           }),
@@ -4607,6 +4660,11 @@ async function start(): Promise<void> {
     assertManualRangeCutRequest(request);
     if (activeProjectId !== request.projectId)
       throw new UserFacingError("Open this project before editing it.");
+    const [cutFromUs, cutToUs] = await bodyTime(
+      request.projectId,
+      request.startUs,
+      request.endUs,
+    );
     try {
       const committed = await invokeWithProjectDraftRefresh({
         toolName: "timeline.ripple_delete",
@@ -4628,8 +4686,8 @@ async function start(): Promise<void> {
             operations: [
               {
                 type: "ripple_delete",
-                start_us: request.startUs,
-                end_us: request.endUs,
+                start_us: cutFromUs!,
+                end_us: cutToUs!,
               },
             ],
           }),
@@ -4662,7 +4720,11 @@ async function start(): Promise<void> {
       throw new UserFacingError("That zoom was removed. Add it again.");
     const range =
       existing ??
-      zoomSourceRange(draft.timeline.clips, request.startUs, request.endUs);
+      zoomSourceRange(
+        effectiveClips(draft.timeline),
+        request.startUs,
+        request.endUs,
+      );
     if (!range)
       throw new UserFacingError(
         "A zoom must stay within footage from one recording.",
@@ -4724,7 +4786,10 @@ async function start(): Promise<void> {
       draft.timeline_sha256 !== request.expectedTimelineSha256
     )
       throw new UserFacingError("The draft changed. Try again.");
-    const anchor = graphicAnchor(draft.timeline.clips, request.startUs);
+    const anchor = graphicAnchor(
+      effectiveClips(draft.timeline),
+      request.startUs,
+    );
     if (!anchor)
       throw new UserFacingError(
         "Choose a time inside the edit for the graphic.",
@@ -4817,7 +4882,7 @@ async function start(): Promise<void> {
       draft.timeline_sha256 !== request.expectedTimelineSha256
     )
       throw new UserFacingError("The draft changed. Try again.");
-    const clip = draft.timeline.clips.find(
+    const clip = effectiveClips(draft.timeline).find(
       (item) =>
         request.atUs >= item.timeline_start_us &&
         request.atUs < item.timeline_end_us,
@@ -5096,12 +5161,13 @@ async function start(): Promise<void> {
     // A transition belongs to a cut: the first frame of an incoming clip
     // that does not continue the clip before it.
     const cut = cutAt(
-      draft.timeline.clips.map((clip) => ({
+      effectiveClips(draft.timeline).map((clip) => ({
         sourceId: clip.source_id,
         timelineStartUs: clip.timeline_start_us,
         timelineEndUs: clip.timeline_end_us,
         sourceStartUs: clip.source_start_us,
         sourceEndUs: clip.source_end_us,
+        ...(clip.cold_open ? { coldOpen: true as const } : {}),
       })),
       request.atUs,
     );
@@ -5195,6 +5261,11 @@ async function start(): Promise<void> {
     assertManualSpeedRequest(request);
     if (activeProjectId !== request.projectId)
       throw new UserFacingError("Open this project before editing it.");
+    const [speedFromUs, speedToUs] = await bodyTime(
+      request.projectId,
+      request.startUs,
+      request.endUs,
+    );
     try {
       const committed = await invokeWithProjectDraftRefresh({
         toolName: "speed.set",
@@ -5219,8 +5290,8 @@ async function start(): Promise<void> {
             operations: [
               {
                 type: "set_speed",
-                start_us: request.startUs,
-                end_us: request.endUs,
+                start_us: speedFromUs!,
+                end_us: speedToUs!,
                 speed: request.speed as ClipSpeed,
               },
             ],
@@ -5266,6 +5337,89 @@ async function start(): Promise<void> {
     } catch (error) {
       if (error instanceof DraftTransactionError)
         throw new UserFacingError(error.message);
+      throw error;
+    }
+  });
+  register(channels.projectManualColdOpen, async (request) => {
+    assertManualColdOpenRequest(request);
+    if (activeProjectId !== request.projectId)
+      throw new UserFacingError("Open this project before editing it.");
+    const { draft } = await drafts.snapshotWithProject(request.projectId);
+    if (
+      draft.draft_sequence !== request.expectedSequence ||
+      draft.timeline_sha256 !== request.expectedTimelineSha256
+    )
+      throw new UserFacingError("The draft changed. Try again.");
+    let operation: DraftEditIntent;
+    if (request.range === null) {
+      if (!draft.timeline.cold_open)
+        throw new UserFacingError("There is no repeated start to remove.");
+      operation = {
+        type: "remove_cold_open",
+        cold_open_id: draft.timeline.cold_open.cold_open_id,
+      };
+    } else {
+      const length = coldOpenLengthUs(
+        draft.timeline.cold_open,
+        draft.timeline.clips,
+      );
+      if (request.range.startUs < length)
+        throw new UserFacingError(
+          "Mark a range in the edit itself, not in the repeated start.",
+        );
+      // The range is in the played video's time; the cold open is anchored
+      // to the footage under it, within one recording.
+      const range = zoomSourceRange(
+        effectiveClips(draft.timeline),
+        request.range.startUs,
+        request.range.endUs,
+      );
+      if (!range)
+        throw new UserFacingError(
+          "The marked range must stay within footage from one recording.",
+        );
+      operation = {
+        type: "set_cold_open",
+        cold_open: {
+          cold_open_id: draft.timeline.cold_open?.cold_open_id ?? "cold-open",
+          source_id: range.source_id,
+          source_start_us: range.source_start_us,
+          source_end_us: range.source_end_us,
+        },
+      };
+    }
+    try {
+      const committed = await invokeWithProjectDraftRefresh({
+        toolName: "cold_open.set",
+        projectId: request.projectId,
+        activeProjectId: () => activeProjectId,
+        drafts,
+        notify: publishDraftNotice,
+        work: () =>
+          drafts.applyManual({
+            schema_version: "1.0",
+            request_id: randomUUID(),
+            project_id: request.projectId,
+            draft_id: request.draftId,
+            base_revision_id: request.baseRevisionId,
+            expected_sequence: request.expectedSequence,
+            expected_timeline_sha256: request.expectedTimelineSha256,
+            pass_group: { pass_group_id: randomUUID(), kind: "manual" },
+            reason:
+              request.range === null
+                ? "Remove the repeated start."
+                : "Play a part first as well.",
+            operations: [operation],
+          }),
+      });
+      return committedDraftView(committed);
+    } catch (error) {
+      if (error instanceof DraftTransactionError)
+        throw new UserFacingError(
+          error.code === "conflict"
+            ? "The repeated start must last 1 to 30 seconds and be footage that is still in the edit."
+            : error.message,
+        );
       throw error;
     }
   });

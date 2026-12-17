@@ -184,20 +184,21 @@ export function markersOnTimeline(
   markers: readonly ProjectMarker[],
 ): TimelineMarker[] {
   const placed: TimelineMarker[] = [];
-  for (const marker of markers) {
-    const clip = clips.find(
-      (candidate) =>
-        candidate.sourceId === marker.sourceId &&
-        marker.timeUs >= candidate.sourceStartUs &&
-        marker.timeUs < candidate.sourceEndUs,
-    );
-    if (!clip) continue;
-    const speed = clip.speed ?? 1;
-    const timelineUs =
-      clip.timelineStartUs +
-      Math.round((marker.timeUs - clip.sourceStartUs) / speed);
-    if (timelineUs >= clip.timelineEndUs) continue;
-    placed.push({ ...marker, timelineUs });
-  }
+  // A marker inside the cold open (ADR 0033) is placed there as well.
+  for (const marker of markers)
+    for (const clip of clips) {
+      if (
+        clip.sourceId !== marker.sourceId ||
+        marker.timeUs < clip.sourceStartUs ||
+        marker.timeUs >= clip.sourceEndUs
+      )
+        continue;
+      const speed = clip.speed ?? 1;
+      const timelineUs =
+        clip.timelineStartUs +
+        Math.round((marker.timeUs - clip.sourceStartUs) / speed);
+      if (timelineUs >= clip.timelineEndUs) continue;
+      placed.push({ ...marker, timelineUs });
+    }
   return placed.sort((a, b) => a.timelineUs - b.timelineUs);
 }

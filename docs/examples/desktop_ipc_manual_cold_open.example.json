@@ -1,0 +1,62 @@
+{
+  "channel": "projects:manual-cold-open",
+  "payload": {
+    "schema_version": "1.0",
+    "projectId": "ec68bd7a-79eb-4a96-9475-4db15df75d3a",
+    "draftId": "draft-bfddc982-903a-4570-8efc-27dc381b98b6",
+    "baseRevisionId": "a647be34-c87d-44eb-82fb-70d6afcbdc31",
+    "expectedSequence": 1,
+    "expectedTimelineSha256": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+    "range": {
+      "startUs": 20000000,
+      "endUs": 26000000
+    }
+  },
+  "response": {
+    "ok": true,
+    "value": {
+      "projectId": "ec68bd7a-79eb-4a96-9475-4db15df75d3a",
+      "draft": {
+        "id": "draft-bfddc982-903a-4570-8efc-27dc381b98b6",
+        "baseRevisionId": "a647be34-c87d-44eb-82fb-70d6afcbdc31",
+        "sequence": 2,
+        "timelineSha256": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+        "undoTransactionId": "manual-transaction-2",
+        "redoTransactionId": null
+      },
+      "timeline": {
+        "id": "d0d743dc-b2af-4a60-8dd9-3cb7644a7ba4",
+        "durationUs": 36000000,
+        "frameRate": {
+          "numerator": 60,
+          "denominator": 1
+        }
+      },
+      "clips": [
+        {
+          "id": "cold-open.1",
+          "sourceId": "d81632fb-4cde-4d40-a75d-679e22c15f2a",
+          "timelineStartUs": 0,
+          "timelineEndUs": 6000000,
+          "sourceStartUs": 20000000,
+          "sourceEndUs": 26000000,
+          "coldOpen": true
+        },
+        {
+          "id": "8ae27d25-c778-4d2c-9678-6be65c0ca717",
+          "sourceId": "d81632fb-4cde-4d40-a75d-679e22c15f2a",
+          "timelineStartUs": 6000000,
+          "timelineEndUs": 36000000,
+          "sourceStartUs": 0,
+          "sourceEndUs": 30000000
+        }
+      ],
+      "coldOpen": {
+        "cold_open_id": "cold-open",
+        "source_id": "d81632fb-4cde-4d40-a75d-679e22c15f2a",
+        "source_start_us": 20000000,
+        "source_end_us": 26000000
+      }
+    }
+  }
+}
