@@ -64,6 +64,10 @@ import {
 } from "../../../packages/recorder/src/pointer-track.ts";
 import { cleanMarkerNote } from "../../../packages/domain/src/recording-markers.ts";
 import {
+  waitingFrameRate,
+  waitingSegmentSeconds,
+} from "../../../packages/domain/src/recording-rates.ts";
+import {
   describeRecordingTest,
   recordingTestMessages,
   recordingTestSeconds,
@@ -148,6 +152,9 @@ export interface PhysicalDisplay {
 /** The markers and separate sounds of a finished take, for the project. */
 export type CaptureExtras = Pick<FinishedRecording, "markers" | "stems"> & {
   durationUs: number;
+  /** Wall-clock start and end of the take, ISO 8601 UTC. */
+  startedAt?: string;
+  endedAt?: string;
   /**
    * The pointer track of a screen take (docs/36), still in the take folder:
    * the receiver moves it away like the separate sounds.
@@ -1093,14 +1100,26 @@ export class DesktopRecorder {
     const available = (["h264", "hevc"] as const).filter(
       (codec) => encoders[codec] !== null,
     );
-    const resolved = resolveRecordingFormat(
+    const asked = resolveRecordingFormat(
       {
         ...(request.quality ? { quality: request.quality } : {}),
         ...(request.codec ? { codec: request.codec } : {}),
       },
       available,
     );
-    const frameRate = request.frame_rate ?? 30;
+    // Test captures have no hardware encoder: Waiting is then recorded as a
+    // lossless synthetic take (still 5 fps, screen only, in rotated files) so
+    // the guest can exercise it. Never on a real computer.
+    const resolved =
+      this.testCapture() &&
+      request.quality === "waiting" &&
+      available.length === 0
+        ? { format: { quality: "lossless" as const }, problem: null }
+        : asked;
+    // Waiting is the screen only at 5 fps, whatever the dialog still holds.
+    const waiting = request.quality === "waiting";
+    const cameraId = waiting ? null : request.camera_id;
+    const frameRate = waiting ? waitingFrameRate : (request.frame_rate ?? 30);
     // The small preset's codec for the size line: the requested one when this
     // computer has it, else the first it has; none without a hardware encoder.
     const highQualityCodec =
@@ -1131,9 +1150,9 @@ export class DesktopRecorder {
             ? whole
             : null;
     const listed =
-      request.camera_id === undefined || request.camera_id === null
+      cameraId === undefined || cameraId === null
         ? null
-        : (this.cameras.get(request.camera_id) ?? null);
+        : (this.cameras.get(cameraId) ?? null);
     const camera =
       listed && resolved.format.quality === "lean"
         ? withLeanMode(listed)
@@ -1184,7 +1203,7 @@ export class DesktopRecorder {
             ? "present"
             : "missing",
       camera:
-        request.camera_id === undefined || request.camera_id === null
+        cameraId === undefined || cameraId === null
           ? { state: "none" }
           : picture
             ? { state: "present", width: picture.width, height: picture.height }
@@ -1257,7 +1276,9 @@ export class DesktopRecorder {
         : this.microphones.get(request.microphone_id);
     const platform = this.platform()!;
     const listedCamera =
-      request.camera_id === undefined || request.camera_id === null
+      request.quality === "waiting" ||
+      request.camera_id === undefined ||
+      request.camera_id === null
         ? null
         : this.cameras.get(request.camera_id);
     const camera =
@@ -1292,7 +1313,9 @@ export class DesktopRecorder {
             encoder: inspected.encoders[inspected.resolved.format.codec]!,
             ...(inspected.resolved.format.quality === "lean"
               ? { rate: "lean" as const }
-              : {}),
+              : inspected.resolved.format.quality === "waiting"
+                ? { rate: "waiting" as const }
+                : {}),
           }
         : undefined;
     return {
@@ -1333,9 +1356,16 @@ export class DesktopRecorder {
           ? { desktopAudio: this.desktopAudio }
           : {}),
         ...(camera ? { camera } : {}),
-        frameRate: request.frame_rate ?? 30,
+        frameRate:
+          request.quality === "waiting"
+            ? waitingFrameRate
+            : (request.frame_rate ?? 30),
         ...(format ? { format } : {}),
         ...(grab ? { grab } : {}),
+        // An unattended Waiting take is written as closed five-minute files.
+        ...(request.quality === "waiting"
+          ? { rotateSeconds: waitingSegmentSeconds }
+          : {}),
       },
     });
   }
@@ -1973,13 +2003,13 @@ export class DesktopRecorder {
     finished: FinishedRecording,
     pointer: PointerFileSummary | null = null,
   ): Promise<boolean> {
-    if (finished.markers.length === 0 && !finished.stems && !pointer)
-      return !finished.stemsFailed;
     try {
       await this.options.onCapture?.(mediaId, {
         markers: finished.markers,
         stems: finished.stems,
         durationUs: finished.durationUs,
+        startedAt: finished.startedAt,
+        endedAt: finished.endedAt,
         pointer,
       });
     } catch {

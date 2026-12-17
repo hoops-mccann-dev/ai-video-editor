@@ -8,6 +8,7 @@
 import {
   leanCameraBitsPerSecond,
   leanScreenBitsPerSecond,
+  waitingBitsPerSecond,
 } from "../../domain/src/recording-rates.ts";
 
 export type CapturePlatform = "linux" | "win32" | "darwin" | "test";
@@ -98,9 +99,10 @@ export type CaptureFormat =
       encoder: HardwareEncoder;
       /**
        * `lean`: a bitrate cap (recording-rates.ts) instead of a constant
-       * quantiser. Everything else of the hardware preset is the same.
+       * quantiser. `waiting`: the same cap at the fixed Waiting rate (5 fps,
+       * screen only). Everything else of the hardware preset is the same.
        */
-      rate?: "lean";
+      rate?: "lean" | "waiting";
     };
 
 export const losslessFormat: CaptureFormat = Object.freeze({
@@ -247,8 +249,16 @@ export interface SegmentRequest {
    * mixed track (no extra capture). Ignored with fewer than two sounds.
    */
   stemOutputPaths?: StemPaths;
-  frameRate: 30 | 60;
+  /** 5 is the Waiting preset; 30 and 60 are the others. */
+  frameRate: 5 | 30 | 60;
   outputPath: string;
+  /**
+   * Rotate the screen file: `outputPath` ("segment-001.mkv") then names a
+   * series, `segment-001-00000.mkv`, `-00001.mkv`, ..., each closed after
+   * about this many seconds (cut at a keyframe; the frames and sound run on
+   * without a gap). Used by the Waiting preset for unattended takes.
+   */
+  rotateSeconds?: number;
   /** Lossless FFV1 when absent. */
   format?: CaptureFormat;
   /** Windows only: gdigrab (the whole desktop) when absent. */
@@ -557,22 +567,28 @@ function screenEncodeArguments(request: SegmentRequest): string[] {
   if (format?.quality === "high_quality")
     return [
       ...filter,
-      ...(format.rate === "lean"
+      ...(format.rate === "waiting"
         ? cappedEncoderArguments(
             format.encoder,
-            leanScreenBitsPerSecond(
-              encoderCodec(format.encoder),
-              captureSize(request.display).width,
-              captureSize(request.display).height,
-              request.frameRate,
-            ),
+            waitingBitsPerSecond(encoderCodec(format.encoder)),
             request.frameRate,
           )
-        : hardwareEncoderArguments(
-            format.encoder,
-            screenQp[encoderCodec(format.encoder)],
-            request.frameRate,
-          )),
+        : format.rate === "lean"
+          ? cappedEncoderArguments(
+              format.encoder,
+              leanScreenBitsPerSecond(
+                encoderCodec(format.encoder),
+                captureSize(request.display).width,
+                captureSize(request.display).height,
+                request.frameRate,
+              ),
+              request.frameRate,
+            )
+          : hardwareEncoderArguments(
+              format.encoder,
+              screenQp[encoderCodec(format.encoder)],
+              request.frameRate,
+            )),
       "-pix_fmt",
       "nv12",
       ...colorArguments(format),
@@ -658,6 +674,11 @@ function cameraEncodeArguments(request: SegmentRequest): string[] {
     "-pix_fmt",
     "yuv422p",
   ];
+}
+
+/** "segment-001.mkv" becomes the part pattern "segment-001-%05d.mkv". */
+export function partTemplate(outputPath: string): string {
+  return outputPath.replace(/\.mkv$/u, "-%05d.mkv");
 }
 
 /** FFmpeg arguments for one capture segment (video + optional microphone). */
@@ -780,9 +801,21 @@ export function segmentArguments(request: SegmentRequest): string[] {
     ...(hasAudio
       ? ["-c:a", "pcm_s16le", "-ar", String(captureSampleRate)]
       : []),
-    "-f",
-    "matroska",
-    request.outputPath,
+    ...(request.rotateSeconds
+      ? [
+          "-f",
+          "segment",
+          "-segment_time",
+          String(Math.max(1, Math.round(request.rotateSeconds))),
+          "-segment_format",
+          "matroska",
+          "-reset_timestamps",
+          "1",
+          "-segment_start_number",
+          "0",
+          partTemplate(request.outputPath),
+        ]
+      : ["-f", "matroska", request.outputPath]),
     // The camera goes into a second, lossless file of its own, at the
     // screen's constant rate.
     ...(camera

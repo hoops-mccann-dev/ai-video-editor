@@ -1,7 +1,10 @@
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import test from "node:test";
-import { ProjectOverview } from "../../apps/desktop/src/project-overview.ts";
+import {
+  ProjectOverview,
+  type ProjectOverviewReaders,
+} from "../../apps/desktop/src/project-overview.ts";
 import type { DraftTransactionRecord } from "../../packages/domain/src/draft-transaction.ts";
 import {
   assembleProjectOverview,
@@ -426,5 +429,58 @@ test("the adapter keeps a section empty when its store fails", async () => {
   assert.deepEqual(
     view.tasks.map((t) => t.kind),
     ["source_missing", "export_not_done"],
+  );
+});
+
+test("a recorded take shows its wall-clock start and end; an import and a failing store show none", async () => {
+  const readers = (
+    timings: ProjectOverviewReaders["timings"],
+  ): ProjectOverviewReaders => ({
+    project: async () => ({
+      name: "Waiting",
+      sources: [
+        { id: takeA, duration_us: 3_600_000_000, created_at: null },
+        { id: takeB, duration_us: 1_000_000, created_at: null },
+      ],
+    }),
+    source: async () => ({ name: "take.mkv", health: "ok" }),
+    markerCounts: async () => new Map(),
+    ...(timings ? { timings } : {}),
+    plan: async () => null,
+    records: async () => [],
+    lessonsPending: () => 0,
+    exportResult: () => null,
+    queueJobs: () => [],
+    shorts: async () => [],
+    thumbnails: async () => [],
+    publishKit: async () => null,
+    youtubeReceipt: async () => null,
+  });
+  const view = await new ProjectOverview(
+    readers(
+      async () =>
+        new Map([
+          [
+            takeA,
+            {
+              startedAt: "2026-12-28T08:00:00.000Z",
+              endedAt: "2026-12-28T09:00:03.000Z",
+            },
+          ],
+        ]),
+    ),
+  ).view(projectId);
+  assert.equal(view.takes[0]!.started_at, "2026-12-28T08:00:00.000Z");
+  assert.equal(view.takes[0]!.ended_at, "2026-12-28T09:00:03.000Z");
+  assert.equal(view.takes[1]!.started_at, null);
+  assert.doesNotThrow(() => assertProjectOverviewView(view));
+  const failed = await new ProjectOverview(
+    readers(() => Promise.reject(new Error("down"))),
+  ).view(projectId);
+  assert.equal(failed.takes[0]!.started_at, null);
+  assert.equal(
+    (await new ProjectOverview(readers(undefined)).view(projectId)).takes[0]!
+      .ended_at,
+    null,
   );
 });

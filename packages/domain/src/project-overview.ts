@@ -95,6 +95,12 @@ export interface OverviewTake {
   duration_us: number;
   /** When the recording was made or imported; null when unknown. */
   created_at: string | null;
+  /**
+   * Wall-clock start and end of a recorded take (ISO 8601 UTC); null for an
+   * import or a take recorded before these were kept.
+   */
+  started_at: string | null;
+  ended_at: string | null;
   markers: number;
   health: OverviewHealth;
   shots: OverviewTakeShot[];
@@ -149,6 +155,8 @@ export interface OverviewSourceInput {
   created_at: string | null;
   health: OverviewHealth;
   markers: number;
+  started_at?: string | null;
+  ended_at?: string | null;
 }
 
 export interface OverviewInput {
@@ -278,6 +286,8 @@ function takes(
     name: overviewFileName(source.name),
     duration_us: source.duration_us,
     created_at: source.created_at,
+    started_at: source.started_at ?? null,
+    ended_at: source.ended_at ?? null,
     markers: source.markers,
     health: source.health,
     shots: (coverage?.shots ?? [])
@@ -607,6 +617,8 @@ export function assertProjectOverviewView(
       "name",
       "duration_us",
       "created_at",
+      "started_at",
+      "ended_at",
       "markers",
       "health",
       "shots",
@@ -621,6 +633,8 @@ export function assertProjectOverviewView(
     count(take.duration_us);
     count(take.markers);
     time(take.created_at, true);
+    time(take.started_at, true);
+    time(take.ended_at, true);
     for (const entry of list(take.shots, overviewLimits.shotsPerTake)) {
       const shot = exact(entry, [
         "shot_id",

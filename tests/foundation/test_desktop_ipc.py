@@ -485,7 +485,7 @@ class DesktopIpcContractTests(unittest.TestCase):
             ],
             'takes': [{
                 'source_id': source_id, 'name': 'take.mp4', 'duration_us': 5000000,
-                'created_at': '2026-12-10T10:00:00Z', 'markers': 2, 'health': 'ok',
+                'created_at': '2026-12-10T10:00:00Z', 'started_at': None, 'ended_at': None, 'markers': 2, 'health': 'ok',
                 'shots': [{'shot_id': 's01', 'title': 'Intro', 'state': 'kept', 'chosen': True, 'usable': True}],
             }],
             'versions': [{
@@ -851,7 +851,7 @@ class DesktopIpcContractTests(unittest.TestCase):
         request = {'schema_version': '1.0', 'display_id': 'display-1', 'microphone_id': 'pulse-1'}
         fmt = {'quality': 'high_quality', 'codec': 'h264'}
         folder = {'path': 'D:\\Recordings', 'is_default': False}
-        hour = {'lossless': 684000000000, 'high_quality': 18000000000, 'lean': 9000000000}
+        hour = {'lossless': 684000000000, 'high_quality': 18000000000, 'lean': 9000000000, 'waiting': 1100000000}
         ok = {'status': 'ok', 'free_bytes': 500000000000, 'format': fmt, 'folder': folder, 'bytes_per_minute': 1900000000, 'per_hour_bytes': hour, 'minutes': 120, 'problems': []}
         warn = {'status': 'warn', 'free_bytes': 90000000000, 'format': fmt, 'folder': folder, 'bytes_per_minute': 1900000000, 'per_hour_bytes': hour, 'minutes': 22,
                 'problems': [{'severity': 'warn', 'source': 'disk', 'message': 'About 22 minutes of recording fit on this drive. Free some space for a longer recording.'}]}
@@ -862,7 +862,7 @@ class DesktopIpcContractTests(unittest.TestCase):
         self.valid({'channel': 'recording:check', 'payload': dict(request, camera_id='dshow-video-1', desktop_audio=True), 'response': {'ok': False, 'message': 'x'}})
         for minutes in [15, 30, 60, 120, 180]:
             self.valid({'channel': 'recording:check', 'payload': dict(request, planned_minutes=minutes), 'response': {'ok': True, 'value': ok}})
-        self.valid({'channel': 'recording:check', 'payload': request, 'response': {'ok': True, 'value': dict(ok, per_hour_bytes={'lossless': 684000000000, 'high_quality': None, 'lean': None})}})
+        self.valid({'channel': 'recording:check', 'payload': request, 'response': {'ok': True, 'value': dict(ok, per_hour_bytes={'lossless': 684000000000, 'high_quality': None, 'lean': None, 'waiting': None})}})
         for wrong in [dict(request, display_id='../x'), dict(request, extra=1), {'schema_version': '1.0'},
                       dict(request, planned_minutes=45), dict(request, planned_minutes='60')]:
             self.invalid({'channel': 'recording:check', 'payload': wrong, 'response': {'ok': True, 'value': ok}})

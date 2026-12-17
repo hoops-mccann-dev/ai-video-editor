@@ -68,9 +68,13 @@ interface ExtrasRecord {
   } | null;
   /** The pointer track of a screen take; absent when there is none. */
   pointer?: PointerRecord;
+  /** Wall-clock start and end of the take (ISO 8601 UTC); absent for older takes. */
+  started_at?: string;
+  ended_at?: string;
 }
 
 const hash64 = /^[0-9a-f]{64}$/u;
+const isoUtc = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d+)?Z$/u;
 
 function invalid(): never {
   throw new Error("Invalid recording extras.");
@@ -81,7 +85,10 @@ function assertRecord(value: unknown, mediaId: string): ExtrasRecord {
   const record = value as Record<string, unknown>;
   if (
     Object.keys(record)
-      .filter((key) => key !== "pointer")
+      .filter(
+        (key) =>
+          key !== "pointer" && key !== "started_at" && key !== "ended_at",
+      )
       .sort()
       .join() !== "markers,media_id,schema_version,stems" ||
     record.schema_version !== "1.0" ||
@@ -95,6 +102,14 @@ function assertRecord(value: unknown, mediaId: string): ExtrasRecord {
       note: marker?.note,
     })),
   );
+  for (const key of ["started_at", "ended_at"] as const)
+    if (
+      record[key] !== undefined &&
+      (typeof record[key] !== "string" ||
+        !isoUtc.test(record[key]) ||
+        !Number.isFinite(Date.parse(record[key])))
+    )
+      invalid();
   if (record.pointer !== undefined) {
     const pointer = record.pointer as Record<string, unknown>;
     if (
@@ -234,6 +249,12 @@ export class RecordingExtras {
       })),
       stems,
       ...(pointer ? { pointer } : {}),
+      ...(capture.startedAt && isoUtc.test(capture.startedAt)
+        ? { started_at: capture.startedAt }
+        : {}),
+      ...(capture.endedAt && isoUtc.test(capture.endedAt)
+        ? { ended_at: capture.endedAt }
+        : {}),
     };
     assertRecord(record, mediaId);
     await mkdir(this.root, { recursive: true, mode: 0o700 });
@@ -253,6 +274,21 @@ export class RecordingExtras {
     } catch {
       return null;
     }
+  }
+
+  /**
+   * When the recording was made, wall clock: its start and end (null for an
+   * older take or an import). Read-only; a label such as "14:05 to 14:42"
+   * can be worked out from it later.
+   */
+  async timing(
+    mediaId: string,
+  ): Promise<{ startedAt: string | null; endedAt: string | null }> {
+    const record = await this.read(mediaId);
+    return {
+      startedAt: record?.started_at ?? null,
+      endedAt: record?.ended_at ?? null,
+    };
   }
 
   /** The markers of one recording, in time order; empty when it has none. */

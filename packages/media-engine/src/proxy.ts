@@ -35,6 +35,16 @@ export function needsPlaybackProxy(probe: unknown): boolean {
   );
 }
 
+/**
+ * A playback copy is for looking at the take, never for its pixels, so it is
+ * kept small: at most this wide (a larger picture is scaled down, a smaller
+ * one is left alone) and coarse. Measured 2026-12-17 on a 1440p60 screen
+ * recording with VP9: the earlier full-size CRF 30 copy cost 2.75 GB an hour,
+ * this one 0.71 GB an hour (a quarter), against 14 GB an hour for a Smaller
+ * files take at that size (5 % instead of 19 %).
+ */
+export const playbackMaxWidth = 1280;
+
 export type ProxyEncoder = "h264" | "vp9";
 
 /** Picks H.264/AAC in MP4 when available, else VP9/Opus in WebM. */
@@ -67,7 +77,7 @@ export function proxyArguments(options: {
           "-preset",
           "veryfast",
           "-crf",
-          "18",
+          "26",
           // No reordered frames: presentation equals decode order, so every
           // frame keeps the source timestamp with no edit-list offset.
           "-bf",
@@ -88,7 +98,7 @@ export function proxyArguments(options: {
           "-cpu-used",
           "8",
           "-crf",
-          "30",
+          "38",
           "-b:v",
           "0",
           "-g",
@@ -96,8 +106,8 @@ export function proxyArguments(options: {
         ];
   const audio = options.hasAudio
     ? options.encoder === "h264"
-      ? ["-map", "0:a:0", "-c:a", "aac", "-b:a", "192k"]
-      : ["-map", "0:a:0", "-c:a", "libopus", "-b:a", "160k"]
+      ? ["-map", "0:a:0", "-c:a", "aac", "-b:a", "96k"]
+      : ["-map", "0:a:0", "-c:a", "libopus", "-b:a", "96k"]
     : [];
   return [
     "-hide_banner",
@@ -115,7 +125,7 @@ export function proxyArguments(options: {
     "-fps_mode",
     "passthrough",
     "-vf",
-    "scale=out_color_matrix=bt709:out_range=tv:flags=bicubic+accurate_rnd,format=yuv420p",
+    `scale='min(${playbackMaxWidth},iw)':-2:out_color_matrix=bt709:out_range=tv:flags=bicubic+accurate_rnd,format=yuv420p`,
     "-color_range",
     "tv",
     "-colorspace",

@@ -38,14 +38,18 @@ export const recordingCodecs: readonly RecordingCodec[] = ["h264", "hevc"];
 /**
  * How a take is stored. `lean` ("Smaller files", the default) is a hardware
  * encode with a bitrate cap (HEVC, else H.264; recording-rates.ts).
+ * `waiting` is for hours of an unchanging screen: the screen only (no camera)
+ * at 5 fps and about 1 Mbit/s (recording-rates.ts), whatever frame rate or
+ * camera the request names.
  * `high_quality` is the small preset: a hardware
  * encoder at constant quality (the default whenever this computer has one).
  * `lossless` keeps every captured sample (FFV1); it is a deliberate choice for
  * footage that will be edited heavily (ADR 0009 departure, docs/06).
  */
-export type RecordingQuality = "lean" | "high_quality" | "lossless";
+export type RecordingQuality = "lean" | "waiting" | "high_quality" | "lossless";
 export const recordingQualities: readonly RecordingQuality[] = [
   "lean",
+  "waiting",
   "high_quality",
   "lossless",
 ];

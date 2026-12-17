@@ -1,7 +1,14 @@
 import { spawn, type ChildProcess } from "node:child_process";
 import { createHash, randomUUID } from "node:crypto";
 import { createReadStream } from "node:fs";
-import { readFile, rename, rm, stat, writeFile } from "node:fs/promises";
+import {
+  readFile,
+  readdir,
+  rename,
+  rm,
+  stat,
+  writeFile,
+} from "node:fs/promises";
 import { basename, join } from "node:path";
 import { killProcessTree } from "./process-tree.ts";
 import { pointerTrackName } from "./pointer-track.ts";
@@ -59,6 +66,19 @@ export interface SegmentRecord {
   computerFile?: string;
   /** Ended without Pause/Stop (device loss or encoder failure). */
   interrupted: boolean;
+  /**
+   * The screen file was written as a series of closed parts
+   * (`segment-001-00000.mkv`, ...; the Waiting preset) and `file` is only the
+   * series' name.
+   */
+  rotated?: boolean;
+  /** The parts of a rotated segment, with their wall-clock times (at Stop). */
+  parts?: {
+    file: string;
+    frames: number;
+    started_at: string;
+    ended_at: string;
+  }[];
 }
 
 export interface SessionState {
@@ -102,6 +122,13 @@ export interface FinishedRecording {
   stemsFailed: boolean;
   /** The take's markers at their media time, in time order. */
   markers: RecordingMarker[];
+  /**
+   * Wall-clock start (the session began) and end (Stop finished writing the
+   * take), ISO 8601 UTC. A take of hours of waiting is told apart and
+   * labelled by these; they are also in `session.json`.
+   */
+  startedAt: string;
+  endedAt: string;
 }
 
 /** Why a capture did not start; main maps it to a plain, actionable message. */
@@ -256,11 +283,14 @@ export interface TakeRecord {
   quality?: "lossless" | "high_quality";
   /** The hardware encoder of a high-quality take. */
   encoder?: string;
-  /** `lean`: the take was encoded with a bitrate cap, not a quantiser. */
-  rate_profile?: "lean";
+  /**
+   * `lean`: the take was encoded with a bitrate cap, not a quantiser;
+   * `waiting`: the same at the fixed Waiting rate (5 fps, screen only).
+   */
+  rate_profile?: "lean" | "waiting";
   /** How the screen was grabbed (Windows): gdigrab, ddagrab or window. */
   capture_method?: string;
-  frame_rate: 30 | 60;
+  frame_rate: 5 | 30 | 60;
   segments: SegmentRecord[];
   pauses: { afterFrames: number }[];
   /** Markers by the segment they fell in and the time inside it (docs/06). */
@@ -297,7 +327,8 @@ export class CaptureSession {
   private readonly frameRate: number;
   /** The screen grab in use; a failed start may change it once. */
   private grab: ScreenGrab | undefined;
-  private readonly createdAt = new Date().toISOString();
+  /** When the take began (a recovered take keeps its original start). */
+  private createdAt = new Date().toISOString();
   private saving: Promise<void> = Promise.resolve();
   /** Frame counts FFmpeg reported at a clean stop; no re-count needed. */
   private readonly exactFrames = new Map<string, number>();
@@ -329,7 +360,9 @@ export class CaptureSession {
       record?.schema_version !== "1.0" ||
       !Array.isArray(record.segments) ||
       !Array.isArray(record.pauses) ||
-      (record.frame_rate !== 30 && record.frame_rate !== 60)
+      (record.frame_rate !== 5 &&
+        record.frame_rate !== 30 &&
+        record.frame_rate !== 60)
     )
       throw new Error("This recording cannot be recovered.");
     const session = new CaptureSession({
@@ -351,8 +384,9 @@ export class CaptureSession {
               format: {
                 quality: "high_quality" as const,
                 encoder: record.encoder as HardwareEncoder,
-                ...(record.rate_profile === "lean"
-                  ? { rate: "lean" as const }
+                ...(record.rate_profile === "lean" ||
+                record.rate_profile === "waiting"
+                  ? { rate: record.rate_profile }
                   : {}),
               },
             }
@@ -392,6 +426,12 @@ export class CaptureSession {
         frameRate: record.frame_rate,
       },
     });
+    // The take began when its record says, not when it was recovered.
+    if (
+      typeof record.created_at === "string" &&
+      Number.isFinite(Date.parse(record.created_at))
+    )
+      session.createdAt = new Date(record.created_at).toISOString();
     for (const segment of record.segments) {
       // Segment files are always the session's own numbered files.
       const file = join(
@@ -490,7 +530,7 @@ export class CaptureSession {
   private formatRecord(): {
     quality: "lossless" | "high_quality";
     encoder?: string;
-    rate_profile?: "lean";
+    rate_profile?: "lean" | "waiting";
     capture_method?: string;
   } {
     const format = this.format;
@@ -499,8 +539,8 @@ export class CaptureSession {
       ...(format?.quality === "high_quality"
         ? {
             encoder: format.encoder,
-            ...(format.rate === "lean"
-              ? { rate_profile: "lean" as const }
+            ...(format.rate === "lean" || format.rate === "waiting"
+              ? { rate_profile: format.rate }
               : {}),
           }
         : {}),
@@ -782,6 +822,7 @@ export class CaptureSession {
         videoStartSeconds: null,
         audioStartSeconds: null,
         audioOffsetSamples: 0,
+        ...(this.options.request.rotateSeconds ? { rotated: true } : {}),
         ...(cameraFile ? { cameraFile, cameraStartSeconds: null } : {}),
         ...(stems
           ? {
@@ -841,6 +882,8 @@ export class CaptureSession {
       const index = this.segments.indexOf(running.record);
       if (index >= 0) this.segments.splice(index, 1);
       await rm(file, { force: true }).catch(() => undefined);
+      for (const part of await this.partFiles(running.record))
+        await rm(part, { force: true }).catch(() => undefined);
       for (const unused of [
         cameraFile,
         stems?.microphone,
@@ -881,6 +924,20 @@ export class CaptureSession {
     }
     this.saveTake();
     this.options.onUpdate?.();
+  }
+
+  /** The closed files a segment's picture is in, in order. */
+  private async partFiles(segment: SegmentRecord): Promise<string[]> {
+    if (!segment.rotated) return [segment.file];
+    const directory = this.options.directory;
+    const pattern = new RegExp(
+      `^${basename(segment.file, ".mkv").replace(/[^\w-]/gu, "")}-\\d{5}\\.mkv$`,
+      "u",
+    );
+    return (await readdir(directory).catch(() => [] as string[]))
+      .filter((name) => pattern.test(name))
+      .sort()
+      .map((name) => join(directory, name));
   }
 
   /** Ends the running segment gracefully ("q"), killing it if it hangs. */
@@ -1119,23 +1176,46 @@ export class CaptureSession {
       const microphone = audioSources(this.options.request).length > 0;
       // Frame counts: a clean stop already reported its exact count, so the
       // file need not be read again; anything else is counted by FFmpeg.
+      const countFile = async (file: string): Promise<number> => {
+        const counted = await run(this.options.ffprobe, [
+          "-v",
+          "error",
+          "-select_streams",
+          "v:0",
+          "-count_packets",
+          "-show_entries",
+          "stream=nb_read_packets",
+          "-of",
+          "csv=p=0",
+          file,
+        ]).catch(() => "0");
+        return Number(counted.trim());
+      };
+      // A rotated segment is its parts: each is counted (they are small), the
+      // total is their sum, and a part with no readable picture is left out.
+      const partsOf = new Map<
+        SegmentRecord,
+        { file: string; frames: number }[]
+      >();
       const counts = await Promise.all(
         this.segments.map(async (segment) => {
+          if (segment.rotated) {
+            const files = await this.partFiles(segment);
+            const frames = await pooled(
+              files.map((file) => () => countFile(file)),
+              4,
+            );
+            const parts = files
+              .map((file, index) => ({ file, frames: frames[index]! }))
+              .filter(
+                (part) => Number.isSafeInteger(part.frames) && part.frames > 0,
+              );
+            partsOf.set(segment, parts);
+            return parts.reduce((sum, part) => sum + part.frames, 0);
+          }
           const known = this.exactFrames.get(segment.file);
           if (known !== undefined) return known;
-          const counted = await run(this.options.ffprobe, [
-            "-v",
-            "error",
-            "-select_streams",
-            "v:0",
-            "-count_packets",
-            "-show_entries",
-            "stream=nb_read_packets",
-            "-of",
-            "csv=p=0",
-            segment.file,
-          ]).catch(() => "0");
-          return Number(counted.trim());
+          return countFile(segment.file);
         }),
       );
       const usable: SegmentRecord[] = [];
@@ -1148,6 +1228,31 @@ export class CaptureSession {
         counted.push(index);
       }
       if (usable.length === 0) throw new Error("Nothing was recorded.");
+      // Each part keeps its wall-clock start and end: the segment's capture
+      // start (or the take's) plus the frames before it.
+      let framesBefore = 0;
+      for (const segment of usable) {
+        if (segment.rotated) {
+          const base =
+            segment.videoStartSeconds !== null &&
+            segment.videoStartSeconds > 1e9
+              ? segment.videoStartSeconds
+              : Date.parse(this.createdAt) / 1000 + framesBefore / fn;
+          let within = 0;
+          segment.parts = (partsOf.get(segment) ?? []).map((part) => {
+            const started = new Date((base + within / fn) * 1000);
+            within += part.frames;
+            const ended = new Date((base + within / fn) * 1000);
+            return {
+              file: basename(part.file),
+              frames: part.frames,
+              started_at: started.toISOString(),
+              ended_at: ended.toISOString(),
+            };
+          });
+        }
+        framesBefore += segment.frames;
+      }
       const fd = 1;
       // The camera, cut to the screen's own frames segment by segment: the
       // same first frame, the same number of frames, so the offset is zero.
@@ -1230,6 +1335,7 @@ export class CaptureSession {
       const finalPath = join(this.options.directory, "recording.mkv");
       if (
         usable.length === 1 &&
+        !usable[0]!.rotated &&
         !microphone &&
         (await this.hasCaptureColor(usable[0]!.file, run))
       ) {
@@ -1262,13 +1368,30 @@ export class CaptureSession {
                     (start - (segment.videoStartSeconds ?? 0)) *
                       captureSampleRate,
                   );
+                  // A rotated segment's sound is read through its parts in order.
+                  let input = ["-i", segment.file];
+                  if (segment.rotated) {
+                    const list = join(
+                      this.options.directory,
+                      `audio-parts-${counted[position]! + 1}.txt`,
+                    );
+                    await writeFile(
+                      list,
+                      (partsOf.get(segment) ?? [])
+                        .map(
+                          (part) =>
+                            `file '${part.file.replaceAll("'", "'\\''")}'`,
+                        )
+                        .join("\n") + "\n",
+                    );
+                    input = ["-f", "concat", "-safe", "0", "-i", list];
+                  }
                   await run(this.options.ffmpeg, [
                     "-hide_banner",
                     "-nostdin",
                     "-loglevel",
                     "error",
-                    "-i",
-                    segment.file,
+                    ...input,
                     "-map",
                     "0:a:0",
                     "-af",
@@ -1318,7 +1441,22 @@ export class CaptureSession {
             )
             .join("\n") + "\n";
         const videoList = join(this.options.directory, "segments.txt");
-        await writeFile(videoList, listed(usable.map((item) => item.file)));
+        // The picture: each segment's file, or its parts in order, each for
+        // exactly its own frames.
+        const pictures = usable.flatMap((segment) =>
+          segment.rotated
+            ? (partsOf.get(segment) ?? [])
+            : [{ file: segment.file, frames: segment.frames }],
+        );
+        await writeFile(
+          videoList,
+          pictures
+            .map(
+              (part) =>
+                `file '${quote(part.file)}'\nduration ${(part.frames / fn).toFixed(9)}`,
+            )
+            .join("\n") + "\n",
+        );
         const args = [
           "-hide_banner",
           "-nostdin",
@@ -1384,13 +1522,16 @@ export class CaptureSession {
         () => false,
       );
       const record = join(this.options.directory, "session.json");
+      const endedAt = new Date().toISOString();
       await writeFile(
         record,
         JSON.stringify(
           {
             schema_version: "1.0",
             session_id: this.id,
-            created_at: new Date().toISOString(),
+            created_at: endedAt,
+            started_at: this.createdAt,
+            ended_at: endedAt,
             platform: this.options.request.platform,
             display: this.options.request.display.label,
             microphone: audioSources(this.options.request)[0]?.label ?? null,
@@ -1441,6 +1582,8 @@ export class CaptureSession {
         stems,
         stemsFailed: hadStems && stems === null,
         markers,
+        startedAt: this.createdAt,
+        endedAt,
       };
     } catch (error) {
       this.status = "failed";

@@ -4389,6 +4389,14 @@ async function start(): Promise<void> {
         counts.set(marker.sourceId, (counts.get(marker.sourceId) ?? 0) + 1);
       return counts;
     },
+    timings: async (ids) => {
+      const found = new Map<
+        string,
+        { startedAt: string | null; endedAt: string | null }
+      >();
+      for (const id of ids) found.set(id, await recordingExtras.timing(id));
+      return found;
+    },
     plan: (projectId) =>
       projectPlans.get({ schema_version: "1.0", project_id: projectId }),
     records: async (projectId) =>
