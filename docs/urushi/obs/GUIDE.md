@@ -50,8 +50,8 @@ Without sound in the camera file Urushi falls back to file times (about 1 second
 
 ## 5. Import into Urushi
 
-1. In Urushi, open the first step (record or import) and choose Import. Pick the MKV.
+1. In Urushi, on Home ("What are we making today?"), click the **Import video** tile ("From your device"). Pick the MKV.
 2. Urushi finds the tracks and keeps its own copy. Your OBS file is never changed.
-3. In the Camera tool choose "Add camera video" and pick the camera file. Urushi compares the sound and sets the offset.
+3. Open the Full editor, click the **Camera** tool, choose **Add camera video** and pick the camera file. Urushi compares the sound and sets the offset.
 
 If anything is off, tell Urushi's maker which step failed; the backend details are in `docs/urushi/B6-OBS-BRIDGE.md`.
