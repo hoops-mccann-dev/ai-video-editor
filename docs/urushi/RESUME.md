@@ -1,5 +1,15 @@
 # Urushi coordinator RESUME
 
+## Finish list (17 Dec, plan PLAN-ZERO-TO-HERO "urushi-coordinator"; coordinator `local_1006fbba-c993-4327-bd67-67dc520dd231`)
+
+Filming Zero-to-Hero from 19 Dec with his face on camera. Earlier park (D-325) is lifted.
+
+1. **Windows test build + one-page steps** (camera, microphone, computer sound, screen, and the cursor as its own track). Check: installer SHA-256 and a passing Wine install check written in `local-data/urushi-coordinator/checkpoint-b-steps.md`; then his real-device test result. Verdict on recording reliability by 18 Dec evening; if not reliable he records in OBS and Urushi edits.
+2. **Separate-track import works either way** (OBS multi-audio-track MKV, separate camera file aligned by audio). Check: media test with a three-track MKV and an offset camera file.
+3. **Face camera placement by what is on screen** (never covers what matters), shown on a sample recording. Check: rendered frames of the sample with the camera moved off the busy region.
+4. **Zero-to-Hero template with his editing standards** (zooms, cursor emphasis, titles, sound, music, loudness, dead time, chapters, Shorts, thumbnail, description, export). Check: the template applied to a sample project with a frame and loudness report.
+5. **Finish-and-publish backend merged only with its three must-fixes fixed** (no upload without his approval), then one full `npm run check` before pushing `main`. Check: green full check log and the pushed commit on GitHub.
+
 ## PARKED 2026-12-10 (D-325, usage) until the weekly reset 17 Dec 10:00 or the owner's word
 
 Resume from this section on one message from the main coordinator (`local_c48afbf0-2921-49eb-b4ce-91617601ad1f`). Container `ai-video-editor-desktop` stopped (not removed); no slot held. `main` is not pushed (112 commits ahead of origin): the 09:09 order was "not pushed stays not pushed", and the latest merges have no full `npm run check` yet. Push only after a green full check and the coordinator's word.
