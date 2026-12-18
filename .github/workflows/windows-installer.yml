@@ -1,0 +1,63 @@
+name: Windows installer
+# Started by hand: builds the Windows installer the same way as the test
+# environment (the engine on Windows, the app cross-packaged with NSIS on
+# Linux) and keeps it as a workflow artifact. Nothing is published.
+on:
+  workflow_dispatch:
+    inputs:
+      app_version:
+        description: "App version, MAJOR.MINOR.PATCH (for example 0.0.11)"
+        required: true
+permissions:
+  contents: read
+jobs:
+  engine:
+    runs-on: windows-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build the engine
+        working-directory: engine
+        run: cargo build --release --locked -p urushi-engine
+      - uses: actions/upload-artifact@v4
+        with:
+          name: urushi-engine
+          path: engine/target/release/urushi-engine.exe
+          retention-days: 3
+  installer:
+    needs: engine
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    env:
+      APP_VERSION: ${{ inputs.app_version }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24.15.0'
+          cache: npm
+      - uses: actions/download-artifact@v4
+        with:
+          name: urushi-engine
+          path: engine-bin
+      - name: Check the version
+        run: '[[ "$APP_VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]'
+      - run: sudo apt-get update && sudo apt-get install -y nsis
+      - run: npm ci --ignore-scripts
+      - name: Build the Windows app and installer
+        run: |
+          URUSHI_ENGINE_BINARY="$PWD/engine-bin/urushi-engine.exe" \
+            node scripts/build_desktop.mjs --platform win32 --release --local \
+            --app-version "$APP_VERSION"
+      - name: Collect the installer
+        run: |
+          mkdir -p out
+          find test-results -name '*-setup.exe' -exec cp {} out/ \;
+          ls out/*-setup.exe
+          (cd out && sha256sum *-setup.exe > SHA256SUMS)
+          cat out/SHA256SUMS
+      - uses: actions/upload-artifact@v4
+        with:
+          name: windows-installer-${{ inputs.app_version }}
+          path: out/
+          retention-days: 7
