@@ -19,9 +19,23 @@ test("model chooser intersects live IDs with reviewed Chat Completions families"
       "gpt-4o-mini",
       "gpt-4o-realtime-preview",
       "gpt-5",
+      "gpt-5-codex",
+      "gpt-5-mini-2025-08-07",
+      "gpt-5-pro",
+      "gpt-5.1-chat-latest",
+      "gpt-5.2",
+      "gpt-5.2-codex",
       "text-embedding-3-large",
     ]),
-    ["gpt-4.1", "gpt-4.1-mini-2025-04-14", "gpt-4o-mini"],
+    [
+      "gpt-4.1",
+      "gpt-4.1-mini-2025-04-14",
+      "gpt-4o-mini",
+      "gpt-5",
+      "gpt-5-mini-2025-08-07",
+      "gpt-5.1-chat-latest",
+      "gpt-5.2",
+    ],
   );
   assert.deepEqual(
     editingModels("deepseek", [

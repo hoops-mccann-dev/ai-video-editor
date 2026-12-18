@@ -35,6 +35,17 @@ const reviewedGeminiEditingModels = new Set([
 const anthropicEditingModel =
   /^claude-(?:(?:opus|sonnet|haiku)-\d[a-z0-9.-]*|3-[57]-(?:sonnet|haiku)[a-z0-9-]*)$/u;
 
+const openAiEditingModel =
+  /^gpt-4(?:\.1(?:-(?:mini|nano))?|o(?:-mini)?)(?:-\d{4}-\d{2}-\d{2})?$/u;
+/**
+ * GPT-5 and its point releases (gpt-5, gpt-5.2, gpt-5-mini, gpt-5.1-chat-latest,
+ * dated snapshots). The -pro and -codex models answer only OpenAI's Responses
+ * API, which this Chat Completions path does not speak, so they are left out;
+ * Codex stays available through the Codex sign-in.
+ */
+const openAiGpt5Model =
+  /^gpt-5(?:\.\d+)?(?:-(?:mini|nano|chat-latest))?(?:-\d{4}-\d{2}-\d{2})?$/u;
+
 /** /models proves account access, not compatibility with our chat tool path. */
 export function editingModels(
   provider: ApiProviderId,
@@ -44,10 +55,12 @@ export function editingModels(
     return catalog.filter((model) => reviewedGeminiEditingModels.has(model));
   if (provider === "anthropic")
     return catalog.filter((model) => anthropicEditingModel.test(model));
+  if (provider === "openai")
+    return catalog.filter(
+      (model) => openAiEditingModel.test(model) || openAiGpt5Model.test(model),
+    );
   const supported =
-    provider === "openai"
-      ? /^gpt-4(?:\.1(?:-(?:mini|nano))?|o(?:-mini)?)(?:-\d{4}-\d{2}-\d{2})?$/u
-      : /^deepseek-(?:chat|reasoner|flash|v4-(?:flash|pro))(?:-\d{4,8})?$/u;
+    /^deepseek-(?:chat|reasoner|flash|v4-(?:flash|pro))(?:-\d{4,8})?$/u;
   return catalog.filter((model) => supported.test(model));
 }
 

@@ -77,8 +77,12 @@ test("each provider uses its pinned HTTPS models and completion endpoint without
         { role: "user", content: "Trim the start" },
       ]);
       assert.equal(body.stream, false);
-      assert.equal(body.max_tokens, gemini ? undefined : 64);
-      assert.equal(body.max_completion_tokens, gemini ? 64 : undefined);
+      const openai = String(url).startsWith("https://api.openai.com/");
+      assert.equal(body.max_tokens, gemini || openai ? undefined : 64);
+      assert.equal(
+        body.max_completion_tokens,
+        gemini || openai ? 64 : undefined,
+      );
       return json(completion);
     },
   });
@@ -119,6 +123,29 @@ test("each provider uses its pinned HTTPS models and completion endpoint without
     "https://api.anthropic.com/v1/models",
     "https://api.anthropic.com/v1/chat/completions",
   ]);
+});
+
+test("GPT-5 requests use max_completion_tokens with room for reasoning", async () => {
+  const bodies: Record<string, unknown>[] = [];
+  const client = new ApiProviderClient({
+    fetchImpl: async (_url, init) => {
+      bodies.push(JSON.parse(String(init?.body)) as Record<string, unknown>);
+      return json(completion);
+    },
+  });
+  for (const model of ["gpt-5.2", "gpt-5.1-chat-latest", "gpt-4.1"])
+    await client.complete("openai", key, {
+      model,
+      messages: [{ role: "user", content: "Trim the start" }],
+      maxTokens: 64,
+    });
+  assert.equal(bodies[0]!.max_tokens, undefined);
+  assert.equal(bodies[0]!.max_completion_tokens, 64 + 16_384);
+  assert.equal(bodies[0]!.reasoning_effort, "low");
+  assert.equal(bodies[1]!.max_completion_tokens, 64);
+  assert.equal(bodies[1]!.reasoning_effort, undefined);
+  assert.equal(bodies[2]!.max_completion_tokens, 64);
+  assert.equal(bodies[2]!.reasoning_effort, undefined);
 });
 
 test("Gemini preserves a bounded opaque thought signature on the exact parallel tool call", async () => {

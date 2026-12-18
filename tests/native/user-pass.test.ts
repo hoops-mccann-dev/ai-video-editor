@@ -261,6 +261,11 @@ try {
     });
     notes.roomLine = await page.locator("#record-room").textContent();
     await shot("record-setup");
+    // 24, 25, 30 and 60 fps are offered; no planned limit by default.
+    notes.frameRates = await page
+      .locator("#record-fps button:not([hidden])")
+      .allTextContents();
+    notes.plannedDefault = await page.locator("#record-planned").inputValue();
     // Test 5 seconds.
     await expect(page.locator("#record-start")).toBeEnabled({
       timeout: 30_000,
@@ -281,6 +286,10 @@ try {
       timeout: 30_000,
     });
     await shot("record-live");
+    notes.liveCameraFrames = await page
+      .locator("#record-live-camera")
+      .evaluate((canvas) => Number(canvas.dataset.frames ?? 0))
+      .catch(() => null);
     await page.waitForTimeout(Math.min(5_000, recordSeconds * 300));
     await expect(page.locator("#record-mark")).toBeVisible();
     await page.locator("#record-mark").click();
@@ -521,6 +530,7 @@ try {
       .locator("#transcript-summary")
       .textContent()
       .catch(() => null);
+    await shot("transcription-done");
   });
 
   await run("07-magic-edit-rough-cut", async () => {
@@ -540,6 +550,7 @@ try {
     notes.magicRemovedSeconds = Math.round(
       (before - (await current()).timeline.durationUs) / 1e6,
     );
+    await shot("magic-edit-done");
   });
   await save();
 
@@ -910,6 +921,7 @@ try {
     await doExport("smaller_mp4", file, "mp4");
     exportedMp4 = true;
     await probe(file, "mp4");
+    await shot("export-done");
   });
   await save();
 

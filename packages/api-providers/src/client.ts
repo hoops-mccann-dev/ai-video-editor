@@ -193,6 +193,31 @@ function validateTools(
   });
 }
 
+/**
+ * OpenAI's reasoning models (GPT-5 family) refuse `max_tokens` and spend part
+ * of `max_completion_tokens` on hidden reasoning, so they get the newer field
+ * with room for that reasoning and a low reasoning effort; the chat-latest
+ * aliases are not reasoning models and take no effort setting.
+ */
+function tokenLimit(
+  provider: ProviderId,
+  model: string,
+  answerTokens: number,
+): Record<string, unknown> {
+  if (provider === "gemini") return { max_completion_tokens: answerTokens };
+  if (provider === "openai" && /^gpt-5/u.test(model)) {
+    if (model.includes("chat-latest"))
+      return { max_completion_tokens: answerTokens };
+    return {
+      max_completion_tokens: answerTokens + reasoningTokens,
+      reasoning_effort: "low",
+    };
+  }
+  if (provider === "openai") return { max_completion_tokens: answerTokens };
+  return { max_tokens: answerTokens };
+}
+const reasoningTokens = 16_384;
+
 function requestBody(request: ApiChatRequest, provider: ProviderId): string {
   if (!request || typeof request !== "object" || !validId(request.model))
     throw new ApiProviderError("invalid_request");
@@ -212,9 +237,7 @@ function requestBody(request: ApiChatRequest, provider: ProviderId): string {
       messages,
       stream: false,
       ...(tools?.length ? { tools } : {}),
-      ...(provider === "gemini"
-        ? { max_completion_tokens: request.maxTokens ?? 4096 }
-        : { max_tokens: request.maxTokens ?? 4096 }),
+      ...tokenLimit(provider, request.model, request.maxTokens ?? 4096),
     });
   } catch {
     throw new ApiProviderError("invalid_request");

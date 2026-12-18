@@ -97,6 +97,28 @@ try {
   await expect(page.locator("#record-elapsed")).toHaveText("0:01", {
     timeout: 20_000,
   });
+  // The person sees their own camera in the recording bar while it records,
+  // and hovering a control names it with its shortcut.
+  await expect(page.locator("#record-live-camera")).toBeVisible({
+    timeout: 10_000,
+  });
+  await expect
+    .poll(() =>
+      page
+        .locator("#record-live-camera")
+        .evaluate((canvas) => Number(canvas.dataset.frames ?? 0)),
+    )
+    .toBeGreaterThan(5);
+  await expect(page.locator("#record-mark")).toHaveAttribute(
+    "title",
+    /^Mark this moment/u,
+  );
+  await expect(page.locator("#record-stop")).toHaveAttribute(
+    "title",
+    /^Stop and save the recording/u,
+  );
+  await page.screenshot({ path: join(evidence, "record-live-camera.png") });
+  result.liveCamera = true;
   await page.locator("#record-pause").click();
   await page.waitForTimeout(500);
   await page.locator("#record-pause").click();

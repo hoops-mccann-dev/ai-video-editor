@@ -118,8 +118,15 @@ try {
     "the form moved when the size line changed",
   );
   await page.locator("#record-fps-30").click();
-  // The planned length defaults to one hour, is remembered and is checked.
-  await expect(page.locator("#record-planned")).toHaveValue("60");
+  // The planned length defaults to no limit, is remembered and is checked.
+  await expect(page.locator("#record-planned")).toHaveValue("0");
+  // 24 and 25 fps are offered beside 30 and 60.
+  await page.locator("#record-fps-24").click();
+  await expect(page.locator("#record-fps-24")).toHaveAttribute(
+    "aria-checked",
+    "true",
+  );
+  await page.locator("#record-fps-30").click();
   await page.locator("#record-planned").selectOption("180");
   await expect
     .poll(async () => {
@@ -127,13 +134,13 @@ try {
       return stored.ok ? stored.value.recordingFormat?.plannedMinutes : null;
     })
     .toBe(180);
-  await page.locator("#record-planned").selectOption("60");
+  await page.locator("#record-planned").selectOption("0");
   await expect
     .poll(async () => {
       const stored = await page.evaluate(() => window.desktop.getPreferences());
       return stored.ok ? stored.value.recordingFormat?.plannedMinutes : null;
     })
-    .toBe(60);
+    .toBe(0);
 
   step = "meters";
   // The test tone is about -18 dBFS: the microphone meter shows it live.
