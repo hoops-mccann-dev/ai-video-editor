@@ -111,6 +111,38 @@ pub fn run() -> ExitCode {
     }
 }
 
+/// `urushi-engine default-microphone` prints the friendly name of Windows'
+/// default recording device (the one OBS and other apps use by default), so
+/// the recorder can preselect it instead of the first DirectShow entry.
+pub fn default_microphone() -> ExitCode {
+    match default_microphone_name() {
+        Ok(name) => {
+            println!("{name}");
+            ExitCode::SUCCESS
+        }
+        Err(message) => {
+            eprintln!("default-microphone: {message}");
+            ExitCode::from(4)
+        }
+    }
+}
+
+#[cfg(windows)]
+fn default_microphone_name() -> Result<String, String> {
+    use wasapi::{initialize_mta, DeviceEnumerator, Direction};
+    initialize_mta().ok().map_err(|error| error.to_string())?;
+    let enumerator = DeviceEnumerator::new().map_err(|error| error.to_string())?;
+    let device = enumerator
+        .get_default_device(&Direction::Capture)
+        .map_err(|error| error.to_string())?;
+    device.get_friendlyname().map_err(|error| error.to_string())
+}
+
+#[cfg(not(windows))]
+fn default_microphone_name() -> Result<String, String> {
+    Err("only on Windows".to_string())
+}
+
 #[cfg(windows)]
 fn capture(mut out: std::net::TcpStream) -> Result<(), String> {
     use std::collections::VecDeque;

@@ -507,7 +507,7 @@ export class DesktopRecorder {
         camera.mode = chooseCameraMode(modes);
       }
       return {
-        microphones: parseDshowAudio(text),
+        microphones: await this.defaultFirst(parseDshowAudio(text)),
         cameras,
         // The loopback helper records any Windows output device; the
         // DirectShow mix device is only the fallback.
@@ -523,6 +523,34 @@ export class DesktopRecorder {
       };
     }
     return { microphones: [], cameras: [], desktopAudio: null, reliable: true };
+  }
+
+  /**
+   * Windows' default recording device first, so the dialog opens on the
+   * microphone OBS and other apps record by default rather than on the first
+   * DirectShow entry (often a webcam's built-in microphone). The bundled
+   * engine names it (`urushi-engine default-microphone`); without an answer
+   * the order is unchanged.
+   */
+  private async defaultFirst(inputs: AudioInput[]): Promise<AudioInput[]> {
+    const helper = this.options.loopback;
+    if (!helper || inputs.length < 2) return inputs;
+    let name = "";
+    try {
+      name = await new Promise<string>((resolve) => {
+        execFile(
+          helper.executable,
+          ["default-microphone"],
+          { timeout: 5000, windowsHide: true },
+          (error, stdout) => resolve(error ? "" : String(stdout).trim()),
+        );
+      });
+    } catch {
+      return inputs;
+    }
+    const at = inputs.findIndex((input) => input.device === name);
+    if (at <= 0) return inputs;
+    return [inputs[at]!, ...inputs.slice(0, at), ...inputs.slice(at + 1)];
   }
 
   /**
@@ -1630,7 +1658,11 @@ export class DesktopRecorder {
         },
       });
       const playback = picture
-        ? await this.testPlaybackCopy(finished.path, directory)
+        ? await this.testPlaybackCopy(
+            finished.path,
+            directory,
+            finished.cameraPath,
+          )
         : null;
       if (picture && !playback)
         message = `${message} ${recordingTestMessages.notPlayable}`;
@@ -1674,10 +1706,50 @@ export class DesktopRecorder {
   private async testPlaybackCopy(
     take: string,
     directory: string,
+    cameraPath: string | null = null,
   ): Promise<{ path: string; mime: string } | null> {
     const streams = await probeTake(this.ffprobe, take);
     if (!streams?.hasVideo) return null;
-    if (!needsPlaybackProxy(streams.probe))
+    // The camera is its own file, cut to the screen's frames. The test shows
+    // it the way a take opens: in the corner over the screen.
+    if (cameraPath) {
+      const composed = join(directory, "with-camera.mkv");
+      try {
+        await new Promise<void>((resolve, reject) =>
+          execFile(
+            this.ffmpeg,
+            [
+              "-hide_banner",
+              "-nostdin",
+              "-loglevel",
+              "error",
+              "-i",
+              take,
+              "-i",
+              cameraPath,
+              "-filter_complex",
+              "[0:v]scale='min(1280,iw)':-2,format=yuv420p[screen];[1:v][screen]scale2ref=w=oh*mdar:h=ih/4[camera][base];[base][camera]overlay=W-w-24:H-h-24:eof_action=pass,format=yuv420p[v]",
+              "-map",
+              "[v]",
+              ...(streams.hasAudio
+                ? ["-map", "0:a:0", "-c:a", "pcm_s16le"]
+                : []),
+              "-c:v",
+              "ffv1",
+              "-f",
+              "matroska",
+              composed,
+            ],
+            { windowsHide: true, timeout: 60_000 },
+            (error) => (error ? reject(error) : resolve()),
+          ),
+        );
+        take = composed;
+      } catch {
+        // The screen alone is still worth showing.
+      }
+    }
+    if (!cameraPath && !needsPlaybackProxy(streams.probe))
       return { path: take, mime: "video/x-matroska" };
     try {
       const encoder = await proxyEncoder(this.ffmpeg);

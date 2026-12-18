@@ -2212,6 +2212,7 @@
                   id="record-quality-lossless"
                   aria-checked="false"
                   tabindex="-1"
+                  hidden
                 >
                   Lossless
                 </button>
@@ -2225,16 +2226,36 @@
                 <button
                   type="button"
                   role="radio"
+                  id="record-fps-24"
+                  aria-checked="false"
+                  tabindex="-1"
+                  title="Film look"
+                >
+                  24</button
+                ><button
+                  type="button"
+                  role="radio"
+                  id="record-fps-25"
+                  aria-checked="false"
+                  tabindex="-1"
+                  title="European video standard"
+                >
+                  25</button
+                ><button
+                  type="button"
+                  role="radio"
                   id="record-fps-30"
                   aria-checked="true"
+                  title="Standard for screen recordings"
                 >
-                  30 fps</button
+                  30</button
                 ><button
                   type="button"
                   role="radio"
                   id="record-fps-60"
                   aria-checked="false"
                   tabindex="-1"
+                  title="Smooth motion, larger files"
                 >
                   60 fps
                 </button>
@@ -2253,9 +2274,10 @@
               >Planned length</label
             >
             <select id="record-planned" class="record-planned">
+              <option value="0" selected>No limit</option>
               <option value="15">15 min</option>
               <option value="30">30 min</option>
-              <option value="60" selected>1 h</option>
+              <option value="60">1 h</option>
               <option value="120">2 h</option>
               <option value="180">3 h</option>
             </select>

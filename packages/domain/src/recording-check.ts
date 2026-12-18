@@ -579,7 +579,7 @@ export function checkRecording(facts: RecordingCheckFacts): RecordingCheckView {
           ? recordingCheckMessages.diskNone
           : recordingCheckMessages.diskBlock(minutes),
       );
-    else if (minutes < planned)
+    else if (planned > 0 && minutes < planned)
       add(
         "warn",
         "disk",

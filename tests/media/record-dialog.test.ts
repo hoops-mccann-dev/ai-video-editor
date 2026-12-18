@@ -97,7 +97,7 @@ test("the quality choice follows the preference and what the computer can encode
     quality: "high_quality",
     codec: "h264",
     frameRate: 30,
-    plannedMinutes: 60,
+    plannedMinutes: 0,
     losslessOnly: false,
   });
   // No hardware encoder: only lossless is offered.
@@ -105,7 +105,7 @@ test("the quality choice follows the preference and what the computer can encode
     quality: "lossless",
     codec: "h264",
     frameRate: 60,
-    plannedMinutes: 60,
+    plannedMinutes: 0,
     losslessOnly: true,
   });
   // HEVC stays when the preference asks and the computer has it…
@@ -120,9 +120,20 @@ test("the quality choice follows the preference and what the computer can encode
   );
   assert.equal(
     initialQuality({ ...preference, quality: "lossless" }, ["h264"]).quality,
-    "lossless",
+    "lean",
   );
-  // The planned length is remembered, one hour when never chosen.
+  // 24 and 25 fps are kept like 30 and 60.
+  assert.equal(
+    initialQuality({ ...preference, frameRate: 24 }, ["h264"]).frameRate,
+    24,
+  );
+  // The old stored default of one hour opens on No limit.
+  assert.equal(
+    initialQuality({ ...preference, plannedMinutes: 60 }, ["h264"])
+      .plannedMinutes,
+    0,
+  );
+  // The planned length is remembered, no limit when never chosen.
   assert.equal(
     initialQuality({ ...preference, plannedMinutes: 180 }, ["h264"])
       .plannedMinutes,

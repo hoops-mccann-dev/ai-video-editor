@@ -11,6 +11,7 @@ import {
 import type { RecordingFormatPreference } from "../../../packages/domain/src/preferences.ts";
 import type {
   RecordingCodec,
+  RecordingFrameRate,
   RecordingQuality,
 } from "../../../packages/domain/src/recording-view.ts";
 
@@ -67,7 +68,7 @@ export function meterReadout(db: number | null): string {
 export interface QualityChoice {
   quality: RecordingQuality;
   codec: RecordingCodec;
-  frameRate: 30 | 60;
+  frameRate: RecordingFrameRate;
   /** The length planned for the take, for the room check. */
   plannedMinutes: PlannedMinutes;
   /** True when this computer has no hardware encoder for the small format. */
@@ -94,10 +95,23 @@ export function initialQuality(
         ? preference.codec
         : (hardware[0] ?? "h264");
   return {
-    quality: losslessOnly ? "lossless" : preference.quality,
+    // Lossless is no longer offered as a choice (owner, 18 Dec): a stored
+    // lossless preference opens on Smaller files. It stays only as what a
+    // computer without a hardware encoder can record.
+    quality: losslessOnly
+      ? "lossless"
+      : preference.quality === "lossless"
+        ? "lean"
+        : preference.quality,
     codec,
     frameRate: preference.frameRate,
-    plannedMinutes: preference.plannedMinutes ?? defaultPlannedMinutes,
+    // The old default of one hour was stored for everyone; it now opens on
+    // "No limit", the new default.
+    plannedMinutes:
+      preference.plannedMinutes === undefined ||
+      preference.plannedMinutes === 60
+        ? defaultPlannedMinutes
+        : preference.plannedMinutes,
     losslessOnly,
   };
 }

@@ -4,7 +4,7 @@ Choose **New recording** on Home.
 
 1. **Screen**: pick a display. On Windows you can also choose **Window** and pick an open window from the menu. Games in full screen may record black; record the screen instead.
 2. **Area**: **Whole screen**, or **Part of the screen**. For part of the screen, drag a rectangle over the display and press Enter or **Record this area**. Escape cancels. The chosen size is shown in the dialog. (A window is always recorded whole.)
-3. **Quality**: **High quality, smaller** or **Lossless**, and **30 fps** or **60 fps**. The dialog remembers your choice for the next recording.
+3. **Quality**: **Smaller files**, **Waiting** or **High quality**, and a frame rate of **24**, **25**, **30** (the default for screen recordings) or **60 fps**. The dialog remembers your choice for the next recording.
 4. **Microphone**: pick a microphone, or **No microphone**. The bar under it shows how loud it is right now; speak normally and keep it out of the red end. **Record computer sound** has its own bar.
 5. **Camera**: optionally record yourself too; the picture shows on the right.
 6. Choose **Start recording**. After a 3-2-1 countdown, recording starts.
@@ -17,7 +17,7 @@ While recording, you can **Pause** and **Resume**. **Stop** saves the take, name
 
 ## How long you can record, and where
 
-Beside the quality choice the dialog shows about how big an hour of each format is, for example "about 18 GB per hour" for High quality and "about 190 GB per hour" for Lossless; the figures follow your screen size, frame rate, camera and sound choices. **Planned length** (15 min to 3 h, 1 h by default and remembered) is how long you expect to record: if the drive cannot hold that much, the dialog says how long it can hold and suggests a smaller format or another folder.
+Beside the quality choice the dialog shows about how big an hour of each format is, for example "about 18 GB per hour" for High quality and "about 190 GB per hour" for Lossless; the figures follow your screen size, frame rate, camera and sound choices. **Planned length** is **No limit** by default: the take runs until you stop it, and only the free space on the drive limits it. Choose 15 min to 3 h instead if you want a warning when the drive cannot hold that much; in that case the dialog says how long it can hold and suggests a smaller format or another folder.
 
 The line at the bottom says how much recording fits, for example "Room for about 1 h 50 min on C:". **Change** chooses another folder for recordings; **Use default** goes back to the app's own folder. If something would stop the recording (too little space, a missing drive or device), the dialog names it above that line, and **Start recording** stays off until it is fixed. A warning in amber still lets you record.
 

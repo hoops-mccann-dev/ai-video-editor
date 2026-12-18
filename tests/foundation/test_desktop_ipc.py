@@ -207,7 +207,7 @@ class DesktopIpcContractTests(unittest.TestCase):
                      dict(start, window_id='window-1a2b3c'), dict(start, window_id=None, region=region)]:
             self.valid({'channel': 'recording:start', 'payload': good, 'response': {'ok': True, 'value': recording}})
             self.valid({'channel': 'recording:check', 'payload': good, 'response': {'ok': False, 'message': 'x'}})
-        for wrong in [dict(start, quality='small'), dict(start, codec='av1'), dict(start, frame_rate=24), dict(start, frame_rate='60'),
+        for wrong in [dict(start, quality='small'), dict(start, codec='av1'), dict(start, frame_rate=23), dict(start, frame_rate='60'),
                       dict(start, capture_method='x11grab'), dict(start, window_id='0x1a2b3c;calc'), dict(start, window_id='title=Game'),
                       dict(start, window_id='window-1a2b3c', region=region), dict(start, folder='D:/Takes'), dict(start, path='D:/Takes')]:
             self.invalid({'channel': 'recording:start', 'payload': wrong, 'response': {'ok': True, 'value': recording}})

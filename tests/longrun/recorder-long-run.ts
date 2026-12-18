@@ -11,6 +11,7 @@
  *
  * node tests/longrun/recorder-long-run.ts <evidence-folder> [seconds] [kill-before-end-seconds]
  * Environment: LONGRUN_ENCODER (default hevc_amf), LONGRUN_SIZE (1920x1080),
+ * LONGRUN_FPS (24, 25, 30 or 60 with the lean preset; default 30),
  * LONGRUN_KEEP_MEDIA=1 to keep the take (it is deleted after the checks).
  */
 import { spawn, execFile } from "node:child_process";
@@ -37,7 +38,7 @@ const seconds = Number(secondsArg ?? 3 * 3600);
 const killBefore = Number(killArg ?? 180);
 const encoder = process.env.LONGRUN_ENCODER ?? "hevc_amf";
 const preset = process.env.LONGRUN_PRESET ?? "waiting";
-const fps = preset === "lean" ? 30 : 5;
+const fps = preset === "lean" ? Number(process.env.LONGRUN_FPS ?? 30) : 5;
 const [width, height] = (process.env.LONGRUN_SIZE ?? "1920x1080").split("x");
 const take = join(evidence, "take");
 await mkdir(take, { recursive: true });

@@ -10,7 +10,10 @@ import type {
   RecordingCheckView,
   RecordingLevel,
 } from "../../../packages/domain/src/recording-check.ts";
-import { isPlannedMinutes } from "../../../packages/domain/src/recording-view.ts";
+import {
+  isPlannedMinutes,
+  recordingFrameRates,
+} from "../../../packages/domain/src/recording-view.ts";
 import { recordingTestSeconds } from "../../../packages/domain/src/recording-test.ts";
 import {
   effectiveRecordingFormat,
@@ -51,6 +54,17 @@ function clock(us: number): string {
  * New recording dialog: choose a screen and microphone, count down, then
  * record, pause and stop. Stopping hands the imported take to `finished`.
  */
+/** Where the last chosen microphone's name is kept between runs. */
+const microphoneKey = "urushi.record.microphone";
+
+function rememberedMicrophone(): string | null {
+  try {
+    return localStorage.getItem(microphoneKey);
+  } catch {
+    return null;
+  }
+}
+
 export function setupRecordPanel(options: {
   finished: (media: MediaSummary) => Promise<void>;
   /** The key bound to "Drop a marker while recording" (null when off). */
@@ -69,7 +83,7 @@ export function setupRecordPanel(options: {
   const cameraImage = element<HTMLCanvasElement>("record-camera-image");
   const cameraLive = element("record-camera-live");
   const cameraStatus = element("record-camera-status");
-  /** The camera picture is asked for a few times a second while shown. */
+  /** The camera picture is asked for about 25 times a second while shown. */
   let previewTimer: number | undefined;
   let previewAsking = false;
   /** The picture is drawn, not linked: the page loads no images from data. */
@@ -130,7 +144,7 @@ export function setupRecordPanel(options: {
     } else {
       showPreview("Opening the camera…", false);
     }
-    previewTimer ??= window.setInterval(() => void askPreview(), 250);
+    previewTimer ??= window.setInterval(() => void askPreview(), 40);
   }
   function stopPreview(): void {
     window.clearInterval(previewTimer);
@@ -192,8 +206,10 @@ export function setupRecordPanel(options: {
   const sizeLossless = element("record-size-lossless");
   const planned = element<HTMLSelectElement>("record-planned");
   const fpsRow = element("record-fps");
-  const fps30 = element<HTMLButtonElement>("record-fps-30");
-  const fps60 = element<HTMLButtonElement>("record-fps-60");
+  const fpsButtons = recordingFrameRates.map((rate) => ({
+    rate,
+    button: element<HTMLButtonElement>(`record-fps-${rate}`),
+  }));
   const levelNote = element("record-level-note");
   const notice = element("record-notice");
   const noticeText = element("record-notice-text");
@@ -387,6 +403,8 @@ export function setupRecordPanel(options: {
     qualityWaiting.hidden = choice.losslessOnly;
     qualityHigh.hidden = choice.losslessOnly;
     qualityNote.hidden = !choice.losslessOnly;
+    // Lossless is shown only where it is all the computer can record.
+    qualityLossless.hidden = !choice.losslessOnly;
     sizeLean.hidden = choice.losslessOnly;
     sizeWaiting.hidden = choice.losslessOnly;
     sizeHigh.hidden = choice.losslessOnly;
@@ -401,11 +419,11 @@ export function setupRecordPanel(options: {
     qualityLossless.tabIndex = lossless ? 0 : -1;
     // Waiting is always 5 fps and the screen only: no frame rate to choose.
     fpsRow.hidden = waiting;
-    const sixty = choice.frameRate === 60;
-    fps30.setAttribute("aria-checked", String(!sixty));
-    fps60.setAttribute("aria-checked", String(sixty));
-    fps30.tabIndex = sixty ? -1 : 0;
-    fps60.tabIndex = sixty ? 0 : -1;
+    for (const { rate, button } of fpsButtons) {
+      const on = choice.frameRate === rate;
+      button.setAttribute("aria-checked", String(on));
+      button.tabIndex = on ? 0 : -1;
+    }
   }
 
   /**
@@ -494,8 +512,13 @@ export function setupRecordPanel(options: {
                 : "lossless",
       }),
   );
-  segmented([fps30, fps60], (button) =>
-    pickQuality({ frameRate: button === fps60 ? 60 : 30 }),
+  segmented(
+    fpsButtons.map((item) => item.button),
+    (button) =>
+      pickQuality({
+        frameRate:
+          fpsButtons.find((item) => item.button === button)?.rate ?? 30,
+      }),
   );
   planned.addEventListener("change", () => {
     const minutes = Number(planned.value);
@@ -693,6 +716,14 @@ export function setupRecordPanel(options: {
     scheduleCheck();
   }
   microphone.addEventListener("change", () => {
+    try {
+      localStorage.setItem(
+        microphoneKey,
+        microphone.selectedOptions[0]?.textContent ?? "",
+      );
+    } catch {
+      // Not remembered; the default is chosen next time.
+    }
     formChanged();
     startLevels();
   });
@@ -1043,6 +1074,13 @@ export function setupRecordPanel(options: {
     none.value = "";
     none.textContent = "No microphone";
     microphone.append(none);
+    // The microphone chosen last time, by its name, when it is still there;
+    // otherwise the list's first entry, which is Windows' default device.
+    const remembered = rememberedMicrophone();
+    const again = [...microphone.options].find(
+      (option) => remembered !== null && option.textContent === remembered,
+    );
+    if (again) microphone.value = again.value;
     // On by default; where the computer cannot record its own sound the
     // choice is off and says so.
     desktopAudio.disabled = !devices.desktop_audio;

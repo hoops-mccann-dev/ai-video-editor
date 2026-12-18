@@ -250,7 +250,7 @@ export interface SegmentRequest {
    */
   stemOutputPaths?: StemPaths;
   /** 5 is the Waiting preset; 30 and 60 are the others. */
-  frameRate: 5 | 30 | 60;
+  frameRate: 5 | 24 | 25 | 30 | 60;
   outputPath: string;
   /**
    * Rotate the screen file: `outputPath` ("segment-001.mkv") then names a
@@ -1051,7 +1051,7 @@ export function parseInputStarts(stderr: string): number[] {
 
 /**
  * FFmpeg arguments for the camera preview in the recording dialog: the same
- * device as a take, read at a low rate and written as a stream of small JPEG
+ * device as a take, read at 24 pictures a second and written as a stream of small JPEG
  * pictures to stdout. Nothing is saved.
  */
 export function cameraPreviewArguments(camera: VideoInput): string[] {
@@ -1064,7 +1064,8 @@ export function cameraPreviewArguments(camera: VideoInput): string[] {
     ...input,
     "-an",
     "-vf",
-    "fps=6,scale=480:-2",
+    // Smooth enough to see yourself move; small enough to pass quickly.
+    "fps=24,scale=640:-2",
     "-c:v",
     "mjpeg",
     "-q:v",

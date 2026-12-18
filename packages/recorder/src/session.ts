@@ -290,7 +290,7 @@ export interface TakeRecord {
   rate_profile?: "lean" | "waiting";
   /** How the screen was grabbed (Windows): gdigrab, ddagrab or window. */
   capture_method?: string;
-  frame_rate: 5 | 30 | 60;
+  frame_rate: 5 | 24 | 25 | 30 | 60;
   segments: SegmentRecord[];
   pauses: { afterFrames: number }[];
   /** Markers by the segment they fell in and the time inside it (docs/06). */
@@ -360,9 +360,7 @@ export class CaptureSession {
       record?.schema_version !== "1.0" ||
       !Array.isArray(record.segments) ||
       !Array.isArray(record.pauses) ||
-      (record.frame_rate !== 5 &&
-        record.frame_rate !== 30 &&
-        record.frame_rate !== 60)
+      ![5, 24, 25, 30, 60].includes(record.frame_rate)
     )
       throw new Error("This recording cannot be recovered.");
     const session = new CaptureSession({

@@ -66,7 +66,9 @@ const session = new CaptureSession({
           device: "",
         }
       : testDesktopInput,
-    frameRate: lean ? 30 : 5,
+    frameRate: lean
+      ? (Number(process.env.LONGRUN_FPS ?? 30) as 24 | 25 | 30 | 60)
+      : 5,
     ...(lean ? {} : { rotateSeconds: 300 }),
     format: {
       quality: "high_quality",

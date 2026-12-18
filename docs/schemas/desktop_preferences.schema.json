@@ -282,13 +282,16 @@
         },
         "frameRate": {
           "enum": [
+            24,
+            25,
             30,
             60
           ]
         },
         "plannedMinutes": {
-          "description": "The length planned in the recording dialog; one hour when absent.",
+          "description": "The length planned in the recording dialog; 0 is no limit, the default when absent.",
           "enum": [
+            0,
             15,
             30,
             60,

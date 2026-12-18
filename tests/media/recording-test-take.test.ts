@@ -10,7 +10,7 @@ import {
   writeFile,
 } from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import test from "node:test";
 import { DesktopRecorder } from "../../apps/desktop/src/recording.ts";
 import { runProcess } from "../../packages/media-engine/src/process.ts";
@@ -162,6 +162,12 @@ test(
       assert.ok(playback);
       assert.equal(playback.mime, "video/mp4");
       assert.ok((await stat(playback.path)).size > 1000);
+      // The camera shows in the corner of the test, as in a take: the
+      // playback is made from the screen with the camera laid over it.
+      assert.ok(
+        (await stat(join(dirname(playback.path), "with-camera.mkv"))).size >
+          1000,
+      );
       assert.equal(service.testPlayback(randomUUID()), null);
       const folder = `test-take-${view.take_id}`;
       assert.deepEqual(await takes(root), [folder]);

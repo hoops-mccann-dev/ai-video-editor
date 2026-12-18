@@ -2,10 +2,12 @@ import { assertShortcutChoices, type ShortcutChoices } from "./shortcuts.ts";
 import { assertThemeChoice, type ThemeChoice } from "./theme.ts";
 import {
   isPlannedMinutes,
+  isRecordingFrameRate,
   recordingCodecs,
   recordingQualities,
   type PlannedMinutes,
   type RecordingCodec,
+  type RecordingFrameRate,
   type RecordingQuality,
 } from "./recording-view.ts";
 
@@ -33,8 +35,8 @@ export interface Preferences {
 export interface RecordingFormatPreference {
   quality: RecordingQuality;
   codec: RecordingCodec;
-  frameRate: 30 | 60;
-  /** The length planned in the recording dialog; one hour when absent. */
+  frameRate: RecordingFrameRate;
+  /** The length planned in the recording dialog; 0 (no limit) when absent. */
   plannedMinutes?: PlannedMinutes;
 }
 
@@ -66,7 +68,7 @@ function assertRecordingFormatPreference(
     ("plannedMinutes" in value && !isPlannedMinutes(value.plannedMinutes)) ||
     !recordingQualities.includes(value.quality as RecordingQuality) ||
     !recordingCodecs.includes(value.codec as RecordingCodec) ||
-    (value.frameRate !== 30 && value.frameRate !== 60)
+    !isRecordingFrameRate(value.frameRate)
   )
     throw new Error("Choose how recordings are stored.");
 }

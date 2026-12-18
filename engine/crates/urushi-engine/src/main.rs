@@ -46,6 +46,9 @@ fn main() -> ExitCode {
     if std::env::args().nth(1).as_deref() == Some("loopback") {
       return loopback::run();
     }
+    if std::env::args().nth(1).as_deref() == Some("default-microphone") {
+        return loopback::default_microphone();
+    }
     let emitter = Emitter::stdout();
     let cancel = Cancel::new();
     let mut lines = BufReader::new(std::io::stdin()).lines();

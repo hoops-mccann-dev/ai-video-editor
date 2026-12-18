@@ -6275,11 +6275,11 @@
         },
         "frame_rate": {
           "description": "Frames per second of the screen and camera files; 30 when omitted.",
-          "enum": [30, 60]
+          "enum": [24, 25, 30, 60]
         },
         "planned_minutes": {
           "description": "The length the person plans to record, for the recording check only (owner decision U-010): the check warns when the drive holds less. One hour when omitted; Start ignores it.",
-          "enum": [15, 30, 60, 120, 180]
+          "enum": [0, 15, 30, 60, 120, 180]
         },
         "capture_method": {
           "description": "Windows: how the screen is read. auto (the default) uses Desktop Duplication (ddagrab) where the display is certainly one of its outputs and GDI (gdigrab) otherwise; gdigrab forces GDI.",
@@ -8305,11 +8305,11 @@
               "enum": ["h264", "hevc"]
             },
             "frameRate": {
-              "enum": [30, 60]
+              "enum": [24, 25, 30, 60]
             },
             "plannedMinutes": {
-              "description": "The length planned in the recording dialog; one hour when absent.",
-              "enum": [15, 30, 60, 120, 180]
+              "description": "The length planned in the recording dialog; 0 is no limit, the default when absent.",
+              "enum": [0, 15, 30, 60, 120, 180]
             }
           }
         }

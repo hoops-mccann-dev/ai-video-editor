@@ -88,14 +88,26 @@ export interface RecordingRegion {
 }
 
 /**
- * The lengths a person can plan a recording for (owner decision U-010). The
- * check warns when the drive holds fewer safe minutes than the planned one.
+ * The lengths a person can plan a recording for (owner decision U-010). 0 is
+ * "No limit": the take runs until it is stopped, and only the free space on
+ * the drive bounds it. For a planned length the check warns when the drive
+ * holds fewer safe minutes than that.
  */
-export const plannedMinuteChoices = [15, 30, 60, 120, 180] as const;
+export const plannedMinuteChoices = [0, 15, 30, 60, 120, 180] as const;
 export type PlannedMinutes = (typeof plannedMinuteChoices)[number];
 
-/** The planned length when none is chosen. */
-export const defaultPlannedMinutes: PlannedMinutes = 60;
+/** The planned length when none is chosen: no limit. */
+export const defaultPlannedMinutes: PlannedMinutes = 0;
+
+/** The frame rates a recording can use: film, PAL video, and the two screen rates. */
+export const recordingFrameRates = [24, 25, 30, 60] as const;
+export type RecordingFrameRate = (typeof recordingFrameRates)[number];
+
+export function isRecordingFrameRate(
+  value: unknown,
+): value is RecordingFrameRate {
+  return recordingFrameRates.includes(value as RecordingFrameRate);
+}
 
 export function isPlannedMinutes(value: unknown): value is PlannedMinutes {
   return plannedMinuteChoices.includes(value as PlannedMinutes);
@@ -120,7 +132,7 @@ export interface RecordingStartRequest {
   /** The small preset's codec; omitted means H.264. */
   codec?: RecordingCodec;
   /** 30 when omitted. */
-  frame_rate?: 30 | 60;
+  frame_rate?: RecordingFrameRate;
   /** Windows: auto (Desktop Duplication where it is certain) when omitted. */
   capture_method?: RecordingCaptureMethod;
   /**
@@ -365,8 +377,7 @@ export function assertRecordingStartRequest(
     invalid();
   if (
     present.includes("frame_rate") &&
-    request.frame_rate !== 30 &&
-    request.frame_rate !== 60
+    !isRecordingFrameRate(request.frame_rate)
   )
     invalid();
   if (

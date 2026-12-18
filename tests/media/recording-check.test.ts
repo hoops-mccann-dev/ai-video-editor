@@ -37,6 +37,7 @@ import {
 import {
   assertRecordingStartRequest,
   recordingIssues,
+  type PlannedMinutes,
 } from "../../packages/domain/src/recording-view.ts";
 
 const GiB = 1024 ** 3;
@@ -182,7 +183,7 @@ test("the verdict is ok above an hour, warns under it and blocks under five minu
   const ok = checkRecording(facts());
   assert.equal(ok.status, "ok");
   assert.deepEqual(ok.problems, []);
-  assert.ok(ok.minutes! >= defaultPlannedMinutes);
+  assert.ok(ok.minutes! >= 60);
   assertRecordingCheckView(ok);
 
   const warnFolder = join(tmpdir(), "urushi-folder");
@@ -192,20 +193,20 @@ test("the verdict is ok above an hour, warns under it and blocks under five minu
     Math.ceil(recordingReserveBytes + n * perMinute * finishingFactor);
 
   const edge = (n: number) =>
-    checkRecording(facts({ freeBytes: forMinutes(n) }));
-  assert.equal(edge(defaultPlannedMinutes).status, "ok");
-  assert.equal(edge(defaultPlannedMinutes).minutes, defaultPlannedMinutes);
-  const warn = edge(defaultPlannedMinutes - 1);
+    checkRecording(facts({ freeBytes: forMinutes(n), plannedMinutes: 60 }));
+  assert.equal(edge(60).status, "ok");
+  assert.equal(edge(60).minutes, 60);
+  const warn = edge(60 - 1);
   assert.equal(warn.status, "warn");
-  assert.equal(warn.minutes, defaultPlannedMinutes - 1);
+  assert.equal(warn.minutes, 60 - 1);
   assert.deepEqual(warn.problems, [
     {
       severity: "warn",
       source: "disk",
       message: recordingCheckMessages.diskWarn(
         driveName(warnFolder),
-        defaultPlannedMinutes - 1,
-        defaultPlannedMinutes,
+        60 - 1,
+        60,
       ),
     },
   ]);
@@ -217,6 +218,12 @@ test("the verdict is ok above an hour, warns under it and blocks under five minu
   assert.match(
     edge(1).problems[0]!.message,
     /^Only about 1 minute of recording fits/u,
+  );
+  // With no limit (the default) a short drive only blocks under five minutes.
+  assert.equal(defaultPlannedMinutes, 0);
+  assert.equal(
+    checkRecording(facts({ freeBytes: forMinutes(59) })).status,
+    "ok",
   );
   const none = checkRecording(facts({ freeBytes: 1 * GiB }));
   assert.equal(none.status, "block");
@@ -680,7 +687,7 @@ test("the verdict warns when the drive holds less than the planned length", () =
     isDefault: true,
     missing: false,
   };
-  const check = (minutes: number, plannedMinutes: 15 | 30 | 60 | 120 | 180) =>
+  const check = (minutes: number, plannedMinutes: PlannedMinutes) =>
     checkRecording(
       facts({ folder, freeBytes: freeFor(minutes), plannedMinutes }),
     );
@@ -702,11 +709,12 @@ test("the verdict warns when the drive holds less than the planned length", () =
   // Under five minutes still blocks, whatever was planned.
   assert.equal(check(4, 15).status, "block");
   assert.match(check(4, 15).problems[0]!.message, /^Only about 4 minutes/u);
-  // Omitted means one hour.
+  // Omitted means no limit: no planned-length warning.
   assert.equal(
     checkRecording(facts({ folder, freeBytes: freeFor(59) })).status,
-    "warn",
+    "ok",
   );
+  assert.equal(check(59, 0).status, "ok");
   assertRecordingCheckView(warn);
   // A drive without a letter is still named in the sentence.
   assert.equal(driveName("/home/someone/recordings"), "This drive");
@@ -777,9 +785,9 @@ test("a check request names its planned length from the offered choices only", (
     microphone_id: null,
   };
   assertRecordingStartRequest(request);
-  for (const minutes of [15, 30, 60, 120, 180])
+  for (const minutes of [0, 15, 30, 60, 120, 180])
     assertRecordingStartRequest({ ...request, planned_minutes: minutes });
-  for (const wrong of [0, 45, 240, "60", null, 60.5])
+  for (const wrong of [-1, 45, 240, "60", null, 60.5])
     assert.throws(() =>
       assertRecordingStartRequest({ ...request, planned_minutes: wrong }),
     );
