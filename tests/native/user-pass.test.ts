@@ -266,6 +266,9 @@ try {
       .locator("#record-fps button:not([hidden])")
       .allTextContents();
     notes.plannedDefault = await page.locator("#record-planned").inputValue();
+    // The footage added later must share the take's frame rate.
+    if (process.env.USERPASS_FPS)
+      await page.locator(`#record-fps-${process.env.USERPASS_FPS}`).click();
     // Test 5 seconds.
     await expect(page.locator("#record-start")).toBeEnabled({
       timeout: 30_000,
