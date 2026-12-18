@@ -1,0 +1,32 @@
+name: Linux package
+# Started by hand: builds the Linux app the native tests run against and keeps
+# it as a workflow artifact, so the build never fills the test machine's disk.
+# Nothing is published.
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  package:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24.15.0'
+          cache: npm
+      - run: npm ci --ignore-scripts
+      - name: Build the Linux app
+        run: npm run desktop:build:local
+      - name: Package
+        run: |
+          app=$(ls -d test-results/desktop-build-*/packaged/ai-video-editor-linux-x64)
+          mkdir -p out
+          tar -C "$(dirname "$app")" -czf out/ai-video-editor-linux-x64.tar.gz ai-video-editor-linux-x64
+          (cd out && sha256sum ai-video-editor-linux-x64.tar.gz > SHA256SUMS && cat SHA256SUMS)
+      - uses: actions/upload-artifact@v4
+        with:
+          name: linux-package-${{ github.sha }}
+          path: out/
+          retention-days: 3
