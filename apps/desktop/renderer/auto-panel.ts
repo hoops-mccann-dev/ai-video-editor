@@ -2,6 +2,7 @@ import type {
   MagicWandProvider,
   MagicWandView,
 } from "../../../packages/domain/src/magic-wand-view.ts";
+import { claudeUpdateNotice } from "./claude-settings.ts";
 import type { ClaudeThreadView } from "../../../packages/domain/src/claude-view.ts";
 import type { ProjectView } from "../../../packages/domain/src/project-view.ts";
 
@@ -26,7 +27,7 @@ const wait = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 export function setupAutoPanel(options: {
   /** The rough cut finished: reload the transcript and draft. */
   onFinished(): void;
-  /** Open Refine, where the result is checked. */
+  /** Open Review, where the result is checked. */
   refine(): void;
   /** The rough-cut preset chosen under More options. */
   presetValue(): "gentle" | "balanced" | "tight";
@@ -43,6 +44,10 @@ export function setupAutoPanel(options: {
   const progress = element<HTMLProgressElement>("auto-all-progress");
   const status = element("auto-all-status");
   const errorText = element("auto-all-error");
+  const updateBox = element("auto-all-update");
+  const updateText = element("auto-all-update-text");
+  let updateNotice: string | null = null;
+  let noticeProject: string | undefined;
   let project: ProjectView | undefined;
   let visible = false;
   let phase: Phase = "idle";
@@ -73,16 +78,27 @@ export function setupAutoPanel(options: {
     const text = running()
       ? `${phase === "rough" ? "Step 1 of 2: cuts" : "Step 2 of 2: graphics, captions and sound"}${detail ? ` · ${detail}` : ""}`
       : phase === "done"
-        ? "Done. Check it in Refine; every change can be undone."
+        ? "Done. Check it in Review; every change can be undone."
         : phase === "partial"
-          ? "The cuts are done. Check them in Refine; every change can be undone."
+          ? "The cuts are done. Check them in Review; every change can be undone."
           : phase === "stopped"
-            ? "Stopped. What was already done stays and can be undone in Refine."
+            ? "Stopped. What was already done stays and can be undone in Review."
             : "";
     status.textContent = text;
     status.hidden = !text;
     errorText.textContent = message ?? "";
     errorText.hidden = !message;
+    updateBox.hidden = updateNotice === null || running();
+    updateText.textContent = updateNotice ?? "";
+  }
+
+  /** Reads Claude's status so an old Claude Code is explained before the run. */
+  async function checkUpdate(refresh: boolean): Promise<void> {
+    const reply = await (
+      refresh ? window.desktop.checkClaude() : window.desktop.getClaude()
+    ).catch(() => null);
+    updateNotice = reply?.ok ? claudeUpdateNotice(reply.value) : null;
+    paint();
   }
 
   function fail(text: string): void {
@@ -175,6 +191,7 @@ export function setupAutoPanel(options: {
     if (view.status === "signed_in") return null;
     if (view.status === "signed_out")
       return "Sign in with your Claude account in Settings, then try again.";
+    if (claudeUpdateNotice(view)) return claudeUpdateNotice(view);
     if (view.status === "unavailable")
       return (
         view.message ??
@@ -228,6 +245,13 @@ export function setupAutoPanel(options: {
   }
 
   start.addEventListener("click", () => void run());
+  element("auto-all-update-open").addEventListener("click", () => {
+    void window.desktop.openClaudeInstallGuide().catch(() => undefined);
+  });
+  element("auto-all-update-check").addEventListener(
+    "click",
+    () => void checkUpdate(true),
+  );
   refine.addEventListener("click", () => options.refine());
   stop.addEventListener("click", () => {
     const id = runProject;
@@ -250,7 +274,12 @@ export function setupAutoPanel(options: {
         detail = "";
       }
       project = next;
+      const wasVisible = visible;
       visible = show && !!next;
+      if (visible && (!wasVisible || noticeProject !== next?.id)) {
+        noticeProject = next?.id;
+        void checkUpdate(false);
+      }
       paint();
     },
   };

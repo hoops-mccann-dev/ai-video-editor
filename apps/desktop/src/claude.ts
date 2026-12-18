@@ -418,7 +418,12 @@ export class DesktopClaude {
       this.catalog = null;
       this.set({
         status: "unavailable",
-        version: null,
+        // An outdated install reports its version so the app can say what
+        // to update from; a missing one has none.
+        version:
+          error instanceof ClaudeCliError && error.code === "outdated"
+            ? error.installedVersion
+            : null,
         account: null,
         models: [],
         selection: null,

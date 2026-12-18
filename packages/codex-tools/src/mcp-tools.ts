@@ -584,7 +584,7 @@ export const codexVideoEditMcpTools = [
   {
     name: codexVideoEditToolNames[21],
     description:
-      "Move the app to a workflow step, the same as choosing it in the step bar: record_import (Import), auto_edit (Magic Edit), edit (Refine), clips (short clips) or export. This only shows the step; it never exports. Exporting and cleaning up stay actions the user takes with the buttons themselves.",
+      "Move the app to a workflow step, the same as choosing it in the step bar: record_import (Import), auto_edit (Magic Edit), edit (Review), clips (short clips) or export. This only shows the step; it never exports. Exporting and cleaning up stay actions the user takes with the buttons themselves.",
     inputSchema: {
       type: "object",
       additionalProperties: false,

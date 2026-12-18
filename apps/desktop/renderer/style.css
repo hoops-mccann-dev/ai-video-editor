@@ -2610,6 +2610,22 @@ button.large {
 #auto-all-error {
   max-width: 560px;
 }
+/* An old Claude Code: one line and one action before the step that needs it. */
+.auto-all-update {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: center;
+  gap: 8px 12px;
+  margin: 8px auto;
+  max-width: 560px;
+}
+.auto-all-update[hidden] {
+  display: none;
+}
+.auto-all-update p {
+  margin: 0;
+}
 
 /* Settings: theme choice */
 .theme-field {
@@ -6242,4 +6258,30 @@ button.transcript-word.cut {
 .timeline-cold-remove:hover,
 .timeline-cold-remove:focus-visible {
   background: rgb(0 0 0 / 60%);
+}
+
+/* Timeline parts: the selected part (under the playhead) and the hovered part
+   are clearly marked on any picture or colour. */
+.timeline-clips .timeline-clip {
+  transition:
+    background-color 90ms ease,
+    box-shadow 90ms ease;
+}
+.timeline-clips .timeline-clip:hover:not(.current),
+.timeline-thumbs.filled + .timeline-clips .timeline-clip:hover:not(.current) {
+  background-color: rgb(255 255 255 / 22%);
+  box-shadow:
+    inset 0 0 0 2px rgb(255 255 255 / 70%),
+    inset 0 -3px 0 var(--clip);
+}
+.timeline-clips .timeline-clip.current,
+.timeline-thumbs.filled + .timeline-clips .timeline-clip.current {
+  z-index: 1;
+  background-color: rgb(255 255 255 / 20%);
+  box-shadow:
+    inset 0 0 0 3px var(--accent),
+    inset 0 -4px 0 var(--clip-current);
+}
+.timeline-clips .timeline-clip.current:hover {
+  background-color: rgb(255 255 255 / 28%);
 }

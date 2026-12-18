@@ -124,7 +124,7 @@ async function main(): Promise<void> {
         sourceId: request.sourceId,
         durationUs: request.durationUs,
         sourceStartUs: request.sourceStartUs,
-        language: null,
+        language: localSpeechModel.language,
         modelSha256: request.modelSha256,
         transcriptId: request.transcriptId,
       };

@@ -225,7 +225,7 @@ try {
   step = "refine";
   await page.locator("#auto-all-refine").click();
   await expect(
-    page.locator('#stage-buttons [aria-label="Refine"]'),
+    page.locator('#stage-buttons [aria-label="Review"]'),
   ).toHaveAttribute("aria-current", "step");
   await openDisclosures(page);
   result.step = "complete";

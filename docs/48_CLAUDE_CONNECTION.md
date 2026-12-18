@@ -12,7 +12,7 @@ Anthropic's published terms were checked on 2026-10-04 (Claude Code "Legal and c
 
 Chosen design: the editor runs the user's own installed Claude Code CLI as a child process. Sign-in is `claude auth login --claudeai`, which opens Anthropic's browser page and receives Anthropic's callback itself. The app reads only the documented `claude auth status` JSON and the CLI's model catalog. It never reads Claude Code's credential store and never writes to its code prompt. Distributors remain responsible for accepting Anthropic's terms; Anthropic may change or enforce these rules, and its sales contact is the authority for edge cases. The UI states in plain text that Claude runs through Claude Code and does not use Claude Code branding as a product or feature name.
 
-Claude Code is not bundled: it is proprietary, auto-updating software that the user installs from Anthropic. When it is missing, Settings shows **Get Claude Code** (Anthropic's setup page) and **Check again**.
+Claude Code is not bundled: it is proprietary, auto-updating software that the user installs from Anthropic. When it is missing, Settings shows **Get Claude Code** (Anthropic's setup page) and **Check again**. When the installed version is older than the turns need (2.1.302, restricted mode, ADR 0021), the connection view carries that version and Settings shows **Update Claude Code** instead; the Magic Edit step shows one line, "Update Claude Code to use the story edit (you have X).", with **Update Claude Code** and **Check again**, before the run, so the raw version error never appears mid-flow (2026-12-18). The requirement was not lowered: no evidence exists that the confined-tool turns work on older releases.
 
 ## Runtime
 

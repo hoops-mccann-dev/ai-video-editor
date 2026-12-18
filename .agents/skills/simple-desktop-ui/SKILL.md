@@ -11,13 +11,13 @@ Changing screen flow, visual hierarchy, design system, editor panels, or empty a
 
 ## Core rules
 
-- Home plus five project steps: Import, Magic Edit, Refine, Clips, Export, then a Done screen after exporting (ADR 0031). Review is gone; Refine is one simple screen (big picture, What Magic Edit did, six tools, Open full editor).
+- Home plus five project steps: Import, Magic Edit, Review, Clips, Export, then a Done screen after exporting (ADR 0031). Review is gone; Review is one simple screen (big picture, What Magic Edit did, six tools, Open full editor).
 - One primary action per screen.
 - One tool inspector open at a time.
 - No permanent full feature navigation.
 - AI drawer collapsed unless active or requested.
 - Technical details behind Diagnostics.
-- Large preview and direct manipulation in Refine; watch-through, comparison and quality findings in Review.
+- Large preview and direct manipulation in Review; watch-through, comparison and quality findings in Review.
 - Hide empty tracks and unavailable controls.
 - Use plain user language.
 

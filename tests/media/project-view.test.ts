@@ -110,7 +110,7 @@ test("project requests reject paths, malformed IDs, unknown stages and excess fi
     { id: view().id },
     { id: view().id, stage: "complete" },
     { id: view().id, stage: "qa" },
-    // Review was retired in ADR 0031; only saved files migrate it.
+    // The old watch-through step was retired in ADR 0031; only saved files migrate it.
     { id: view().id, stage: "review" },
     { id: view().id, stage: "edit", path: "/private" },
     { id: "../private", stage: "edit" },

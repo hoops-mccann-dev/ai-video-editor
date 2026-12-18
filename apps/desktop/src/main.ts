@@ -2419,7 +2419,7 @@ async function start(): Promise<void> {
       throw new UserFacingError("The active project changed. Try again.");
     if (project.stage !== "auto_edit" && project.stage !== "edit")
       throw new UserFacingError(
-        "Switch to Magic Edit or Refine to view the transcript.",
+        "Switch to Magic Edit or Review to view the transcript.",
       );
   };
   const readTranscriptForTool = async (projectId: string) => {
@@ -3689,7 +3689,7 @@ async function start(): Promise<void> {
       );
     }
   });
-  // "What Magic Edit did" in Refine: rows from the draft's own records, and
+  // "What Magic Edit did" in Review: rows from the draft's own records, and
   // an undo of a whole kind as ordinary history (ADR 0031).
   const editSummary = new EditSummary(drafts);
   const activeSummaryProject = (projectId: string) => {
@@ -5513,7 +5513,7 @@ async function start(): Promise<void> {
       throw new UserFacingError("Reopen the project before restoring footage.");
     }
     if (project.stage !== "edit")
-      throw new UserFacingError("Switch to Refine to restore a source range.");
+      throw new UserFacingError("Switch to Review to restore a source range.");
     if (activeProjectId !== request.projectId)
       throw new UserFacingError("The active project changed. Try again.");
     try {
@@ -5567,7 +5567,7 @@ async function start(): Promise<void> {
     }
     if (project.stage !== "edit")
       throw new UserFacingError(
-        "Switch to Refine to correct transcript wording.",
+        "Switch to Review to correct transcript wording.",
       );
     if (activeProjectId !== request.projectId)
       throw new UserFacingError(
@@ -5656,7 +5656,7 @@ async function start(): Promise<void> {
     }
     if (project.stage !== "edit")
       throw new UserFacingError(
-        "Switch to Refine to cut selected transcript words.",
+        "Switch to Review to cut selected transcript words.",
       );
     if (activeProjectId !== request.projectId)
       throw new UserFacingError(

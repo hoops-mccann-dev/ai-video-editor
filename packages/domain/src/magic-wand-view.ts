@@ -36,6 +36,7 @@ export const magicWandProviders = [
   "deepseek",
   "openai",
   "gemini",
+  "anthropic",
 ] as const;
 export type MagicWandProvider = (typeof magicWandProviders)[number];
 
@@ -65,7 +66,7 @@ export const magicWandIssues = Object.freeze({
   claudeSignIn:
     "The story edit was skipped. Sign in with your Claude account in Settings, then run the rough cut again.",
   claudeOutdated:
-    "The story edit was skipped. Claude Code is too old (2.1.302 or newer is needed): install the latest from claude.com/claude-code, choose Check again in Settings, then run the rough cut again.",
+    "The story edit was skipped. Update Claude Code (Settings, Claude, Update Claude Code), choose Check again, then run the rough cut again.",
   claudeMissing:
     "The story edit was skipped. Claude Code is not installed: install it from claude.com/claude-code, then run the rough cut again.",
   claudeSetup:
@@ -86,6 +87,10 @@ export const magicWandIssues = Object.freeze({
     "The story edit was skipped. Add your Gemini API key in Settings, then run the rough cut again.",
   geminiModel:
     "The story edit was skipped. Choose a Gemini API model in Settings, then run the rough cut again.",
+  anthropicKey:
+    "The story edit was skipped. Add your Claude API key in Settings, then run the rough cut again.",
+  anthropicModel:
+    "The story edit was skipped. Choose a Claude API model in Settings, then run the rough cut again.",
 } as const);
 
 /** What to tell the user when the chosen connection cannot make the story edit. */
@@ -109,6 +114,9 @@ export function magicWandSkipMessage(
     deepseek: key ? magicWandIssues.deepseekKey : magicWandIssues.deepseekModel,
     openai: key ? magicWandIssues.openaiKey : magicWandIssues.openaiModel,
     gemini: key ? magicWandIssues.geminiKey : magicWandIssues.geminiModel,
+    anthropic: key
+      ? magicWandIssues.anthropicKey
+      : magicWandIssues.anthropicModel,
   }[provider];
 }
 

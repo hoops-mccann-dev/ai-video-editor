@@ -17,7 +17,7 @@ export function projectSideFiles(userData: string, projectId: string) {
   return {
     files: [
       join(userData, "claude", "threads", `${projectId}.json`),
-      ...["deepseek", "gemini", "openai"].map((provider) =>
+      ...["anthropic", "deepseek", "gemini", "openai"].map((provider) =>
         join(userData, "api-provider-threads", `${projectId}.${provider}.json`),
       ),
       join(userData, "caption-settings", `${projectId}.json`),

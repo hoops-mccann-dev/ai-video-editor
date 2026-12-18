@@ -41,7 +41,10 @@ import {
 import { defaultThemeChoice } from "../../../packages/domain/src/theme.ts";
 import { setupRecordPanel } from "./record-panel.ts";
 import { reconcileProjectDraft } from "./project-draft.ts";
-import { pollTranscriptionView } from "./transcription-state.ts";
+import {
+  pollTranscriptionView,
+  transcriptionModelNote,
+} from "./transcription-state.ts";
 import { assertPreferences } from "../../../packages/domain/src/preferences.ts";
 import {
   analyzeSpokenCandidates,
@@ -250,7 +253,7 @@ let loadingHome = 0;
 let navigating = false;
 let addingFootage = false;
 let manualEditPending = false;
-/** Refine's simple screen is showing, or the complete editor over it. */
+/** Review's simple screen is showing, or the complete editor over it. */
 let fullEditor = false;
 let markHead: string | undefined;
 let markInUs: number | undefined;
@@ -295,7 +298,7 @@ let transcriptCutPending = false;
 const stageLabels: Record<Exclude<ProjectStage, "done">, string> = {
   record_import: "Import",
   auto_edit: "Magic Edit",
-  edit: "Refine",
+  edit: "Review",
   clips: "Clips",
   export: "Export",
 };
@@ -581,7 +584,7 @@ const shortsPanel = setupShortsPanel({
     }, 50);
   },
 });
-/** The panels of the steps that are not Magic Edit or Refine. */
+/** The panels of the steps that are not Magic Edit or Review. */
 function renderStagePanels(): void {
   // Export, Clips and the Done screen stay fully usable beside the assistant
   // and the source details: they have their own room (ADR 0031).
@@ -1350,7 +1353,9 @@ function syncTranscriptionPolling(): void {
   }
 }
 const assistantProviderChoice = (): MagicWandProvider =>
-  (["claude", "codex", "deepseek", "openai", "gemini"] as const).find(
+  (
+    ["claude", "codex", "deepseek", "openai", "gemini", "anthropic"] as const
+  ).find(
     (name) => name === element<HTMLSelectElement>("assistant-provider").value,
   ) ?? "claude";
 const magicPanel = setupMagicPanel(
@@ -1389,7 +1394,9 @@ function renderTranscriptionActions(): void {
     view?.job.status === "completed";
   stopTranscriptionButton.hidden = !running;
   stopTranscriptionButton.disabled = !running || transcriptionActionPending;
-  transcriptionDisclosure.hidden = !!view && view.job.status === "completed";
+  const modelNote = transcriptionModelNote(view);
+  transcriptionDisclosure.hidden = modelNote === null;
+  if (modelNote !== null) transcriptionDisclosure.textContent = modelNote;
   const downloadProgress = view?.job.status === "downloading_model";
   const progressVisible =
     running &&
@@ -2820,6 +2827,11 @@ function frameInterval(): number {
 function applyProjectDraft(
   reply: Reply<ProjectDraftView>,
   preferredPositionUs = Number(seek.value),
+  /**
+   * The edit left the picture at the playhead as it was (a split does):
+   * keep the frame on screen instead of reading it again.
+   */
+  keepFrame = false,
 ): void {
   if (!activeProject) return;
   // A changed draft invalidates the clip list being played.
@@ -2853,7 +2865,20 @@ function applyProjectDraft(
     Math.max(0, changed.timeline.durationUs - Math.ceil(frameInterval())),
   );
   clearError();
-  requestFrame(position);
+  if (
+    keepFrame &&
+    !decoding &&
+    requestedTime === undefined &&
+    canvas.width > 0 &&
+    !canvas.hidden &&
+    position === preferredPositionUs
+  ) {
+    // The frame on screen is still the right one: no "Reading frame…" and no
+    // second decode, only the position controls follow the new draft.
+    seek.value = String(position);
+    previous.disabled = position === 0;
+    next.disabled = position >= Number(seek.max);
+  } else requestFrame(position);
   renderEditTools();
   renderStagePanels();
   renderTranscriptionActions();
@@ -2976,7 +3001,7 @@ async function submitManualSplit(): Promise<void> {
       timelinePositionUs: position,
     });
     if (generation === routeGeneration && activeProject?.id === project.id)
-      applyProjectDraft(reply);
+      applyProjectDraft(reply, position, true);
   } catch {
     if (generation === routeGeneration && activeProject?.id === project.id)
       showError("The split could not be saved. Try again.");
@@ -3001,7 +3026,7 @@ function markBoundary(edge: "in" | "out"): void {
   else markOutUs = position;
   renderEditTools();
 }
-/** Refine's Delete part: the whole part under the playhead, as a range cut. */
+/** Review's Delete part: the whole part under the playhead, as a range cut. */
 async function submitDeletePart(): Promise<void> {
   const clip = currentClip();
   if (!clip || !activeProject?.clips || bodyClips(activeProject).length < 2)
@@ -3801,7 +3826,8 @@ const assistantProvider = element<HTMLSelectElement>("assistant-provider");
 function selectedApiProvider(): ApiProviderId | null {
   return assistantProvider.value === "deepseek" ||
     assistantProvider.value === "openai" ||
-    assistantProvider.value === "gemini"
+    assistantProvider.value === "gemini" ||
+    assistantProvider.value === "anthropic"
     ? assistantProvider.value
     : null;
 }
@@ -3820,7 +3846,9 @@ function assistantName(): string {
       ? "OpenAI API"
       : assistantProvider.value === "gemini"
         ? "Gemini API"
-        : "Codex";
+        : assistantProvider.value === "anthropic"
+          ? "Claude API"
+          : "Codex";
 }
 const threadStatus: Record<CodexThreadView["status"], string> = {
   closed: "",

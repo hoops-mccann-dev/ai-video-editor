@@ -139,7 +139,7 @@ try {
   if (!restoreBeforeEdit.ok)
     assert.equal(
       restoreBeforeEdit.message,
-      "Switch to Refine to restore a source range.",
+      "Switch to Review to restore a source range.",
     );
   const baselinePath = join(
     userData,
@@ -419,7 +419,7 @@ try {
   await expect(page.locator("#duration")).toHaveText(" / 0:02.000", {
     timeout: 30_000,
   });
-  // A reopened project is on Refine's simple screen; the editor opens from it.
+  // A reopened project is on Review's simple screen; the editor opens from it.
   await openFullEditor(page);
   await seek(page, 1_000_000);
   assert.deepEqual(await canvasBytes(page), expectedSecond);

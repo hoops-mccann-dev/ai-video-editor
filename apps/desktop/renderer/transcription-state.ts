@@ -36,3 +36,15 @@ export async function pollTranscriptionView(
     };
   }
 }
+
+/**
+ * The first-time download note: shown only while the speech model is not on
+ * this device and the transcript is not finished, with the real download size.
+ */
+export function transcriptionModelNote(
+  view: TranscriptionProjectView | undefined,
+): string | null {
+  if (!view?.model || view.model.ready || view.job.status === "completed")
+    return null;
+  return `The first time, a speech model (about ${view.model.download_mb} MB) is downloaded. Your audio stays on this device.`;
+}

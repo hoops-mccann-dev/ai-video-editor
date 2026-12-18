@@ -12,7 +12,7 @@ The current still-frame adapter additionally previews tagged 8-bit H.264 `yuv420
 
 ## Project navigation
 
-The five navigation controls select Import, Magic Edit, Refine, Review, or Export on the active project. Main validates and persists the stage before returning the committed state. Reopen restores the saved stage without implying its feature ran. Stage selection preserves the active draft, source references, selection and playhead as applicable, and does not append edits or advance draft sequence. A save failure leaves the previous committed stage intact.
+The five navigation controls select Import, Magic Edit, Review, Review, or Export on the active project. Main validates and persists the stage before returning the committed state. Reopen restores the saved stage without implying its feature ran. Stage selection preserves the active draft, source references, selection and playhead as applicable, and does not append edits or advance draft sequence. A save failure leaves the previous committed stage intact.
 
 Stage actions appear only when implemented. No navigation action may fabricate AI edits, certify watch-through/QA, or start export. A stage with unavailable actions may disclose that limitation and retain working navigation/source inspection. Final export remains a separate explicit user action. P1 tests shell navigation; later phases prove the corresponding stage features.
 

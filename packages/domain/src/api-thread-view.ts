@@ -61,7 +61,12 @@ function id(value: unknown): asserts value is string {
 }
 
 function provider(value: unknown): asserts value is ApiProviderId {
-  if (value !== "deepseek" && value !== "openai" && value !== "gemini")
+  if (
+    value !== "deepseek" &&
+    value !== "openai" &&
+    value !== "gemini" &&
+    value !== "anthropic"
+  )
     invalid();
 }
 

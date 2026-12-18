@@ -12,16 +12,16 @@ Typed IPC `project:overview`, request `{ schema_version: "1.0", project_id }`, r
 
 Tasks: derived open items, each with a short plain sentence, the step it belongs to and a count.
 
-| Task | Step | Source |
-| --- | --- | --- |
-| Must-have shots with no take | plan | `planCoverage` over the plan and the project's takes |
-| Optional shots with no take | plan | same (pickup shots with no take are not counted) |
-| Takes waiting to be kept | plan | same (proposed links) |
-| Recording files missing or changed | record_import | `MediaLibrary.sourceHealth` |
-| Lessons to keep or dismiss | edit | `LessonProposals.list()` |
-| Exports that failed | export | render queue jobs |
-| The video is not exported yet | export | no completed export or finished queue job |
-| The publishing text is not saved yet | publish | only after an export exists; the publisher's saved kit |
+| Task                                 | Step          | Source                                                 |
+| ------------------------------------ | ------------- | ------------------------------------------------------ |
+| Must-have shots with no take         | plan          | `planCoverage` over the plan and the project's takes   |
+| Optional shots with no take          | plan          | same (pickup shots with no take are not counted)       |
+| Takes waiting to be kept             | plan          | same (proposed links)                                  |
+| Recording files missing or changed   | record_import | `MediaLibrary.sourceHealth`                            |
+| Lessons to keep or dismiss           | edit          | `LessonProposals.list()`                               |
+| Exports that failed                  | export        | render queue jobs                                      |
+| The video is not exported yet        | export        | no completed export or finished queue job              |
+| The publishing text is not saved yet | publish       | only after an export exists; the publisher's saved kit |
 
 Not derived, because the state does not exist in the app: "captions not reviewed" (no review state is stored; the Review step was removed in ADR 0031). It would need new stored data and is left out on purpose.
 
@@ -45,7 +45,7 @@ The view holds file names, sizes, times and counts only. Main never puts a folde
 
 A calm single page opened from the project (not a log or status footer), only the sections that have content:
 
-1. "To do": a short list, each row one sentence with a small step label and a button that goes to that step (Plan, Import, Magic Edit, Refine, Clips, Export, Publish). Empty means the section is hidden, not "all clear" text.
+1. "To do": a short list, each row one sentence with a small step label and a button that goes to that step (Plan, Import, Magic Edit, Review, Clips, Export, Publish). Empty means the section is hidden, not "all clear" text.
 2. "Takes": a compact list of rows with name, length, date, a marker count, a warning dot for missing or changed files (with the relink action that already exists) and chips for the shots each take covers.
 3. "Versions": a time-ordered list with an origin badge (You, Claude, Codex, Provider, Magic Edit), the reason line and the change count; no restore control until real revision snapshots exist.
 4. "Made": the deliverables as rows with a kind icon, name, size and time; the upload row opens its watch address; a missing file is shown dimmed.

@@ -4,24 +4,24 @@ Status: proposal for the owner's approval (2026-11-02). Nothing here is built ye
 
 ## What the owner reported
 
-Playtest of the Windows build: Refine is confusing and its editor is broken; Review has no clear purpose; Export is hidden when the assistant is open; after exporting there is no end; short clips belong in their own step; the UI still looks unfinished and inconsistent; copy is too long and technical; silent videos produce errors; the logo should follow the theme and not appear twice.
+Playtest of the Windows build: Review is confusing and its editor is broken; Review has no clear purpose; Export is hidden when the assistant is open; after exporting there is no end; short clips belong in their own step; the UI still looks unfinished and inconsistent; copy is too long and technical; silent videos produce errors; the logo should follow the theme and not appear twice.
 
 ## The new flow: five steps and an end screen
 
 The AI does the bulk of the editing. The app is not a manual editor; people only touch up.
 
-| # | Step | What it is for | Main action |
-| --- | --- | --- | --- |
-| 1 | **Import** | Record or bring a video. | Continue |
-| 2 | **Magic Edit** | The AI makes the whole edit: pacing, zooms, graphics, captions, sound. | **Edit my video** |
-| 3 | **Refine** | One big screen to check the result and make small changes. Replaces Refine and Review. | Continue |
-| 4 | **Clips** | Optional short vertical clips cut from the best moments. Its own step. | Make clips, or Skip |
-| 5 | **Export** | Pick the quality and where it goes. | Export |
-| end | **Done** | The finished video, what to do next. | Show in folder |
+| #   | Step           | What it is for                                                                         | Main action         |
+| --- | -------------- | -------------------------------------------------------------------------------------- | ------------------- |
+| 1   | **Import**     | Record or bring a video.                                                               | Continue            |
+| 2   | **Magic Edit** | The AI makes the whole edit: pacing, zooms, graphics, captions, sound.                 | **Edit my video**   |
+| 3   | **Review**     | One big screen to check the result and make small changes. Replaces Review and Review. | Continue            |
+| 4   | **Clips**      | Optional short vertical clips cut from the best moments. Its own step.                 | Make clips, or Skip |
+| 5   | **Export**     | Pick the quality and where it goes.                                                    | Export              |
+| end | **Done**       | The finished video, what to do next.                                                   | Show in folder      |
 
-**Review is removed.** What it did becomes automatic or moves into Refine: the full watch-through is Refine's big player (with full screen), and "Verify draft" runs by itself when you export, and only speaks up if something is wrong.
+**Review is removed.** What it did becomes automatic or moves into Review: the full watch-through is Review's big player (with full screen), and "Verify draft" runs by itself when you export, and only speaks up if something is wrong.
 
-### Refine: one big screen, very simple tools
+### Review: one big screen, very simple tools
 
 - The video fills the screen, with a play bar and a thin timeline strip (zooms, graphics and cuts as small marks; no filmstrip to fight).
 - A **What Magic Edit did** list on the side, one plain line each ("Cut 14 pauses", "5 zooms", "3 graphics", "Captions on"), each with **Undo** or **Keep**. This is the review.
@@ -35,7 +35,7 @@ After exporting, the app moves to **Done**: a check mark, "Your video is ready",
 
 ### Export: always visible
 
-The assistant panel is **docked**: the page makes room for it and scrolls on its own, so Export, Refine and every step stay visible beside it. On narrow windows it becomes a slide-over with a close button, never covering the primary action.
+The assistant panel is **docked**: the page makes room for it and scrolls on its own, so Export, Review and every step stay visible beside it. On narrow windows it becomes a slide-over with a close button, never covering the primary action.
 
 ## One finished look
 
@@ -66,9 +66,9 @@ Short sentences, no jargon, one idea per line. Examples:
 - **Duplicate logo:** I read "not needed in the corner" as the Windows title bar repeating the icon and name that the app header already shows. The plan is to merge them: a custom title bar (the header is the title bar, with the window buttons at the right in theme colours). If you meant a different corner, tell me.
 - The taskbar and installer icons stay.
 
-## The editor in Refine ("broken"): what testing found
+## The editor in Review ("broken"): what testing found
 
-I ran the real packaged app on a 60-second clip of the owner's own recording and used Refine like a person would. The editing functions work (timeline click moves the playhead, play advances, split makes two clips, trim shortens, Undo and Redo reverse), so what is broken is the screen, and probably something Windows-specific I cannot see from here. Concrete problems found:
+I ran the real packaged app on a 60-second clip of the owner's own recording and used Review like a person would. The editing functions work (timeline click moves the playhead, play advances, split makes two clips, trim shortens, Undo and Redo reverse), so what is broken is the screen, and probably something Windows-specific I cannot see from here. Concrete problems found:
 
 - **The video is tiny.** In the standard layout the preview is capped at about 250 px tall, so a 16:9 recording sits in a small box with wide black bars. The reference layouts use a large video.
 - **The tool bar is cut off.** At 800 px window height the floating tools and "More tools" are partly below the screen.
@@ -76,12 +76,12 @@ I ran the real packaged app on a 60-second clip of the owner's own recording and
 - **An empty Transcript bar** sits between the video and the tools.
 - **Imports with unusual frame timing fail.** A clip with irregular timing (cut by stream copy) imported but could not become a project, with only "This operation could not finish". The real cause is a strict frame-timing check in `packages/domain/src/project.ts`. Fix: accept more videos by making a constant-rate working copy when the timing is irregular, and say so plainly when a file really cannot be used.
 
-The redesign above replaces this screen, so these are fixed by the new Refine rather than patched. I still need one thing from the owner: what exactly happened on Windows (empty timeline, buttons doing nothing, video not playing, a message?), with a screenshot if possible.
+The redesign above replaces this screen, so these are fixed by the new Review rather than patched. I still need one thing from the owner: what exactly happened on Windows (empty timeline, buttons doing nothing, video not playing, a message?), with a screenshot if possible.
 
 ## Work plan, in order
 
-1. **Flow and stages** (largest): replace `review` with the new Refine; add `clips` and `done` stages; migrate saved projects (`review` becomes `edit`, `export` stays); update the step bar, IPC schemas, store, assistant "go to step" tool, docs 04/05/33/35, ADR 0031, and every test that names a step.
-2. **Refine screen**: the What Magic Edit did list (from the draft's own records), the simple tools row, Open full editor.
+1. **Flow and stages** (largest): replace `review` with the new Review; add `clips` and `done` stages; migrate saved projects (`review` becomes `edit`, `export` stays); update the step bar, IPC schemas, store, assistant "go to step" tool, docs 04/05/33/35, ADR 0031, and every test that names a step.
+2. **Review screen**: the What Magic Edit did list (from the draft's own records), the simple tools row, Open full editor.
 3. **Done screen** and the export-complete hand-off.
 4. **Clips as a step.**
 5. **Docked assistant**; fix the hidden Export; narrow-window slide-over.
@@ -92,6 +92,6 @@ The redesign above replaces this screen, so these are fixed by the new Refine ra
 ## Open questions for the owner
 
 1. Is five steps plus a Done screen right, with Review removed and Clips as its own step?
-2. Should Clips always be offered after Refine, or only when the video is long enough to have good moments?
+2. Should Clips always be offered after Review, or only when the video is long enough to have good moments?
 3. Is the title-bar merge what you meant by the corner logo?
-4. What exactly was broken in Refine?
+4. What exactly was broken in Review?

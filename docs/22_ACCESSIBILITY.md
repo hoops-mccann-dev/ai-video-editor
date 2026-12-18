@@ -23,7 +23,7 @@ Record the exact reader and AT-SPI versions, package hashes, test-source hash an
 
 Production styling (2026-10-07) keeps the P1 guarantees: primary actions keep at least 4.5:1 contrast in normal and hover states, the current step and selected Settings section are underlined in forced-colors mode, focus rings are 2 px, all icons are aria-hidden, and reduced motion disables every animation (the slow-frame notice then appears without fading). `tests/native/accessibility.test.ts` and the scale checks in `tests/native/desktop.test.ts` pass on this styling.
 
-Editing shortcuts (2026-10-07): in Refine, I and O set marks, S splits, Z starts a zoom, Ctrl+Z undoes and Ctrl+Shift+Z or Ctrl+Y redoes; Left and Right step one frame when no control has focus. Each shortcut clicks its button, so disabled states, pending saves and draft-head checks apply unchanged, and none fires while typing in a field or with Settings open. Buttons expose them through `aria-keyshortcuts` and their tooltip. `tests/native/zoom.test.ts` marks a range and undoes and redoes by keyboard.
+Editing shortcuts (2026-10-07): in Review, I and O set marks, S splits, Z starts a zoom, Ctrl+Z undoes and Ctrl+Shift+Z or Ctrl+Y redoes; Left and Right step one frame when no control has focus. Each shortcut clicks its button, so disabled states, pending saves and draft-head checks apply unchanged, and none fires while typing in a field or with Settings open. Buttons expose them through `aria-keyshortcuts` and their tooltip. `tests/native/zoom.test.ts` marks a range and undoes and redoes by keyboard.
 
 ## Captions
 

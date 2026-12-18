@@ -2,23 +2,23 @@
 
 ## Generated media fixtures
 
-| Fixture | Purpose |
-| --- | --- |
-| `screen-basic` | Fixed-frame screen recording with clear clicks and UI regions |
-| `screen-vfr` | Variable-frame-rate input and normalization |
-| `speech-pauses` | Speech with short and long pauses |
-| `speech-fillers` | Filler words, stutters, false starts, and protected numbers |
-| `duplicate-takes` | Two takes with one obvious failure and one complete take |
-| `typing-waiting` | Silent typing, loading, and waiting ranges |
-| `zoom-edge` | Targets near every canvas edge |
-| `cursor-clicks` | Cursor path and click telemetry with exact timestamps |
-| `camera-sync` | Virtual camera and screen with sync marker |
-| `multi-audio` | Microphone plus system audio with known offset |
-| `captions-long` | Long words, punctuation, two lines, and safe-area stress |
-| `broll-local` | Licensed fixture clips and images with metadata |
-| `audio-clipping` | Intentionally clipped speech for QA |
-| `black-freeze` | Known black and frozen intervals |
-| `corrupt-media` | Truncated container and invalid streams |
+| Fixture           | Purpose                                                       |
+| ----------------- | ------------------------------------------------------------- |
+| `screen-basic`    | Fixed-frame screen recording with clear clicks and UI regions |
+| `screen-vfr`      | Variable-frame-rate input and normalization                   |
+| `speech-pauses`   | Speech with short and long pauses                             |
+| `speech-fillers`  | Filler words, stutters, false starts, and protected numbers   |
+| `duplicate-takes` | Two takes with one obvious failure and one complete take      |
+| `typing-waiting`  | Silent typing, loading, and waiting ranges                    |
+| `zoom-edge`       | Targets near every canvas edge                                |
+| `cursor-clicks`   | Cursor path and click telemetry with exact timestamps         |
+| `camera-sync`     | Virtual camera and screen with sync marker                    |
+| `multi-audio`     | Microphone plus system audio with known offset                |
+| `captions-long`   | Long words, punctuation, two lines, and safe-area stress      |
+| `broll-local`     | Licensed fixture clips and images with metadata               |
+| `audio-clipping`  | Intentionally clipped speech for QA                           |
+| `black-freeze`    | Known black and frozen intervals                              |
+| `corrupt-media`   | Truncated container and invalid streams                       |
 
 ## Native UI fixtures
 
@@ -46,7 +46,7 @@ Use a fake protocol server for parser and recovery tests. Keep a separate real a
 
 The `--batch` route of `tests/native/codex-range-cut.test.ts` checks a real Luna/high dynamic host call with two ordered ranges, one across the source join and one earlier in the first source. Synthetic and both privately staged supplied recordings passed one committed two-operation transaction during the turn, exact edited join frame, shared manual Undo, reopen, original/managed source and baseline integrity. The supplied run's actual guest Electron window was visually inspected. These are requested time cuts, not semantic speech cleanup or A/V join certification.
 
-For a fresh large-media run, the harness must navigate Home and reopen the combined project after the second import, then wait for committed duration and Edit controls before sending the Codex turn. A final-package rerun passed with that focus/wait sequence; earlier attempts failed before mutation when the first project remained selected or its Refine stage had not settled.
+For a fresh large-media run, the harness must navigate Home and reopen the combined project after the second import, then wait for committed duration and Edit controls before sending the Codex turn. A final-package rerun passed with that focus/wait sequence; earlier attempts failed before mutation when the first project remained selected or its Review stage had not settled.
 
 ## API-provider fixtures
 

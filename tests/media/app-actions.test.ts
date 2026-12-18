@@ -136,7 +136,7 @@ test("app action input is validated and scoped to the active project", async () 
     ["app.start_magic_edit", { ...head, preset: "tight", provider: "claude" }],
     ["app.go_to_step", { ...head, step: "cleanup" }],
     ["app.go_to_step", { ...head, step: "delete" }],
-    // The Review step is gone, and Done is reached only by exporting.
+    // The old watch-through step is gone, and Done is reached only by exporting.
     ["app.go_to_step", { ...head, step: "review" }],
     ["app.go_to_step", { ...head, step: "done" }],
     ["app.stop_edit", { ...head, extra: true }],

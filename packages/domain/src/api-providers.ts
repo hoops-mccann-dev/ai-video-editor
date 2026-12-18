@@ -1,6 +1,11 @@
 /** Bounded, path-free state for user-supplied API-key providers. */
-export type ApiProviderId = "deepseek" | "openai" | "gemini";
-export const apiProviderIds = ["deepseek", "openai", "gemini"] as const;
+export type ApiProviderId = "deepseek" | "openai" | "gemini" | "anthropic";
+export const apiProviderIds = [
+  "deepseek",
+  "openai",
+  "gemini",
+  "anthropic",
+] as const;
 
 export interface ApiProviderView {
   id: ApiProviderId;
@@ -56,7 +61,7 @@ function exact(value: unknown, keys: string[]): Record<string, unknown> {
   return value as Record<string, unknown>;
 }
 function provider(value: unknown): asserts value is ApiProviderId {
-  if (value !== "deepseek" && value !== "openai" && value !== "gemini")
+  if (!(apiProviderIds as readonly unknown[]).includes(value))
     throw new Error("Invalid API provider exchange.");
 }
 export function assertApiProviderConnectRequest(

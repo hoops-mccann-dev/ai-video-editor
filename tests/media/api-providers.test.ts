@@ -54,6 +54,15 @@ test("each provider uses its pinned HTTPS models and completion endpoint without
         new Headers(init?.headers).get("authorization"),
         `Bearer ${key}`,
       );
+      const anthropic = String(url).startsWith("https://api.anthropic.com/");
+      assert.equal(
+        new Headers(init?.headers).get("x-api-key"),
+        anthropic ? key : null,
+      );
+      assert.equal(
+        new Headers(init?.headers).get("anthropic-version"),
+        anthropic ? "2023-06-01" : null,
+      );
       const gemini = String(url).startsWith(
         "https://generativelanguage.googleapis.com/",
       );
@@ -73,7 +82,12 @@ test("each provider uses its pinned HTTPS models and completion endpoint without
       return json(completion);
     },
   });
-  for (const provider of ["deepseek", "openai", "gemini"] as const) {
+  for (const provider of [
+    "deepseek",
+    "openai",
+    "gemini",
+    "anthropic",
+  ] as const) {
     assert.deepEqual(await client.listModels(provider, key), ["test-model"]);
     assert.deepEqual(
       await client.complete(provider, key, {
@@ -102,6 +116,8 @@ test("each provider uses its pinned HTTPS models and completion endpoint without
     "https://api.openai.com/v1/chat/completions",
     "https://generativelanguage.googleapis.com/v1beta/openai/models",
     "https://generativelanguage.googleapis.com/v1beta/openai/chat/completions",
+    "https://api.anthropic.com/v1/models",
+    "https://api.anthropic.com/v1/chat/completions",
   ]);
 });
 

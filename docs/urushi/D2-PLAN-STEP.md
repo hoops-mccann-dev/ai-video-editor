@@ -8,7 +8,7 @@ It is a plan, not an edit. It never changes the draft timeline and has no timeli
 
 ## Where it sits
 
-Today the stepper is Import, Magic Edit, Refine, Clips, Export (ADR 0031; stages in `packages/domain/src/project-view.ts`: `record_import`, `auto_edit`, `edit`, `clips`, `export`, `done`).
+Today the stepper is Import, Magic Edit, Review, Clips, Export (ADR 0031; stages in `packages/domain/src/project-view.ts`: `record_import`, `auto_edit`, `edit`, `clips`, `export`, `done`).
 
 - Plan is a new first step, before Import. Stage name `plan`, shown as "Plan".
 - It is optional. Home keeps "New recording", "Import video" and "Open project"; "New recording" opens the recording dialog as today. Plan is reached from a project's stepper and from a small "Plan a video" link on Home. A person who never opens it sees no change.

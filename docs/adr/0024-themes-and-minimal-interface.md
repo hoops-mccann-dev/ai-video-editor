@@ -6,7 +6,7 @@
 
 ## Context
 
-The product's point is that the AI handles the edit. The first interface showed every tool at once (Magic Edit, Audio, Sound, Captions and Transcript on one screen; thirteen buttons in Refine), used one dark theme and made the current step easy to miss. The user asked for an extremely minimal interface with few things visible, a clear current step, a modern look, and a choice of looks, one of which changes the layout rather than only the colours.
+The product's point is that the AI handles the edit. The first interface showed every tool at once (Magic Edit, Audio, Sound, Captions and Transcript on one screen; thirteen buttons in Review), used one dark theme and made the current step easy to miss. The user asked for an extremely minimal interface with few things visible, a clear current step, a modern look, and a choice of looks, one of which changes the layout rather than only the colours.
 
 ## Decision
 

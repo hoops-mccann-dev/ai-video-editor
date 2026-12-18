@@ -1,4 +1,7 @@
-import { claudeAccountText } from "../../apps/desktop/renderer/claude-settings.ts";
+import {
+  claudeAccountText,
+  claudeUpdateNotice,
+} from "../../apps/desktop/renderer/claude-settings.ts";
 import assert from "node:assert/strict";
 import {
   mkdir,
@@ -517,7 +520,7 @@ async function waitFor<T>(
 
 async function harness(
   root: string,
-  missing = false,
+  missing: boolean | "outdated" = false,
   history?: ConstructorParameters<typeof DesktopClaude>[1]["history"],
 ) {
   return new DesktopClaude(root, {
@@ -536,6 +539,10 @@ async function harness(
       token: "f".repeat(64),
     }),
     resolveRuntime: async () => {
+      if (missing === "outdated")
+        throw new (
+          await import("../../packages/claude-bridge/src/cli.ts")
+        ).ClaudeCliError("outdated", "2.1.288");
       if (missing)
         throw new (
           await import("../../packages/claude-bridge/src/cli.ts")
@@ -553,6 +560,31 @@ test("desktop Claude reports a missing installation without a fake connection", 
     assertClaudeView(view);
     assert.equal(view.status, "unavailable");
     assert.equal(view.message, claudeIssues.missing);
+  } finally {
+    await rm(root, {
+      recursive: true,
+      force: true,
+      maxRetries: 20,
+      retryDelay: 100,
+    });
+  }
+});
+
+test("an outdated Claude Code reports its version and a plain update line, never the raw error", async () => {
+  const root = await mkdtemp(join(tmpdir(), "claude-outdated-"));
+  try {
+    const claude = await harness(root, "outdated");
+    const view = await claude.check();
+    assertClaudeView(view);
+    assert.equal(view.status, "unavailable");
+    assert.equal(view.version, "2.1.288");
+    assert.equal(view.message, claudeIssues.outdated);
+    assert.doesNotMatch(view.message ?? "", /too old|2\.1\./u);
+    assert.equal(
+      claudeUpdateNotice(view),
+      "Update Claude Code to use the story edit (you have 2.1.288).",
+    );
+    assert.equal(claudeUpdateNotice({ ...view, status: "signed_in" }), null);
   } finally {
     await rm(root, {
       recursive: true,

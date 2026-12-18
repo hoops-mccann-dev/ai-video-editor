@@ -1,5 +1,5 @@
 /** API-key providers are independent of the Codex App Server subscription account. */
-export type ProviderId = "deepseek" | "openai" | "gemini";
+export type ProviderId = "deepseek" | "openai" | "gemini" | "anthropic";
 
 export type ApiChatMessage =
   | { role: "system" | "user"; content: string }

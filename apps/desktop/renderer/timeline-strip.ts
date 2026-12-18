@@ -110,7 +110,7 @@ export function setupTimelineStrip(options: {
   }
 
   /**
-   * Refine's small markers: where a zoom, a graphic or the captions begin,
+   * Review's small markers: where a zoom, a graphic or the captions begin,
    * labelled while there is room to read the label.
    */
   function drawPins(
@@ -306,6 +306,11 @@ export function setupTimelineStrip(options: {
         flag.classList.toggle("current", at === index);
     }
     options.moved?.(us, placed);
+    markCurrent(us);
+  }
+
+  /** The part under the playhead is the selected one. */
+  function markCurrent(us: number): void {
     if (!current?.clips) return;
     for (const [index, clip] of current.clips.entries()) {
       const block = clips.children[index];
@@ -399,6 +404,9 @@ export function setupTimelineStrip(options: {
           ? `${minutes(durationUs)} of ${minutes(originalUs)}`
           : "";
       summary.hidden = durationUs >= originalUs;
+      // The parts were just rebuilt (after a split, for one): the part under
+      // the playhead must be marked again, not only once the playhead moves.
+      markCurrent(headUs);
       drawRuler();
       thumbs.classList.remove("filled");
       thumbs.replaceChildren();

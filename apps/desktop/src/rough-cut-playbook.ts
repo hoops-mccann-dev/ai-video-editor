@@ -141,6 +141,7 @@ export function roughCutLabel(
     deepseek: "DeepSeek",
     openai: "OpenAI API",
     gemini: "Gemini API",
+    anthropic: "Claude API",
   }[provider];
   return `Rough cut with ${who} · ${name}`;
 }

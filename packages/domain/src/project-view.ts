@@ -36,9 +36,9 @@ import { assertTranscriptTextOverrides } from "./transcription.ts";
 import type { TranscriptTextOverride } from "./transcription.ts";
 
 /**
- * The project's steps in order (ADR 0031): Import, Magic Edit, Refine, Clips
+ * The project's steps in order (ADR 0031): Import, Magic Edit, Review, Clips
  * and Export, then the Done screen shown after a video is exported. The old
- * Review step is gone; a project saved there opens in Refine.
+ * old watch-through step is gone; a project saved there opens in Review.
  */
 export const projectStages = [
   "record_import",

@@ -464,6 +464,15 @@
                     <p class="auto-all-lead">
                       Cuts, graphics, captions and sound, in one go.
                     </p>
+                    <div id="auto-all-update" class="auto-all-update" hidden>
+                      <p id="auto-all-update-text"></p>
+                      <button id="auto-all-update-open" type="button">
+                        Update Claude Code
+                      </button>
+                      <button id="auto-all-update-check" type="button">
+                        Check again
+                      </button>
+                    </div>
                     <progress
                       id="auto-all-progress"
                       aria-label="Edit progress"
@@ -503,7 +512,6 @@
                           </select>
                           <button
                             id="magic-start"
-                            class="primary"
                             type="button"
                             data-icon="wand"
                           >
@@ -527,8 +535,12 @@
                         <span class="card-title" data-icon="transcript"
                           >Transcript</span
                         >
-                        <p id="transcription-disclosure">
-                          The first time, a speech model (about 76 MB) is
+                        <p id="transcription-purpose">
+                          Lets the assistant cut by what you said and gives
+                          captions. Edit my video does this for you.
+                        </p>
+                        <p id="transcription-disclosure" hidden>
+                          The first time, a speech model (about 249 MB) is
                           downloaded. Your audio stays on this device.
                         </p>
                         <div class="auto-edit-controls">
@@ -1363,7 +1375,7 @@
                 type="button"
                 hidden
               >
-                Refine
+                Review
               </button>
             </div>
             <button
@@ -1430,6 +1442,7 @@
             <option value="deepseek">DeepSeek</option>
             <option value="openai">OpenAI API</option>
             <option value="gemini">Gemini API</option>
+            <option value="anthropic">Claude API</option>
           </select>
           <p id="claude-context-notice">
             Claude sees your project details, the transcript and a few preview
@@ -1679,6 +1692,7 @@
             <option value="deepseek">DeepSeek</option>
             <option value="openai">OpenAI API</option>
             <option value="gemini">Gemini API</option>
+            <option value="anthropic">Claude API</option>
           </select>
           <p id="api-provider-status" role="status"></p>
           <label for="api-provider-key">API key</label>

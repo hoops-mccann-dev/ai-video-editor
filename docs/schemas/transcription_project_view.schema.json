@@ -11,6 +11,15 @@
       "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]{1,127}$"
     },
     "job": { "$ref": "transcription_job.schema.json" },
+    "model": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["ready", "download_mb"],
+      "properties": {
+        "ready": { "type": "boolean" },
+        "download_mb": { "type": "integer", "minimum": 0, "maximum": 10000 }
+      }
+    },
     "results": {
       "type": "array",
       "maxItems": 100,

@@ -205,7 +205,7 @@ try {
     denominator: 1,
   });
   assert.equal(baseline.timeline.duration_us, 1_500_000);
-  const stageNames = ["Import", "Magic Edit", "Refine", "Clips", "Export"];
+  const stageNames = ["Import", "Magic Edit", "Review", "Clips", "Export"];
   // Done is a screen after exporting, not a step in the bar.
   for (const [index, stage] of projectStages.slice(0, 5).entries()) {
     const control = window
@@ -228,7 +228,7 @@ try {
   try {
     await window
       .getByRole("navigation", { name: "Project stages" })
-      .getByRole("button", { name: "Refine", exact: true })
+      .getByRole("button", { name: "Review", exact: true })
       .click();
     await expect(window.locator("#error")).toBeVisible();
     await expect(
@@ -247,11 +247,11 @@ try {
   }
   const editStageButton = window
     .getByRole("navigation", { name: "Project stages" })
-    .getByRole("button", { name: "Refine", exact: true });
+    .getByRole("button", { name: "Review", exact: true });
   await editStageButton.click();
   await expect(editStageButton).toHaveAttribute("aria-current", "step");
   await expect(window.locator("#stage-select")).toHaveValue("edit");
-  // Refine is the simple screen; the complete editor opens from it.
+  // Review is the simple screen; the complete editor opens from it.
   await expect(window.locator("#refine-tools")).toBeVisible();
   await expect(window.locator("#edit-actions")).toBeHidden();
   await window.getByRole("button", { name: "Open full editor" }).click();

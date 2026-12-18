@@ -32,6 +32,22 @@ test("model chooser intersects live IDs with reviewed Chat Completions families"
     ["deepseek-flash", "deepseek-v4-pro"],
   );
   assert.deepEqual(
+    editingModels("anthropic", [
+      "claude-sonnet-4-5",
+      "claude-opus-4-1-20250805",
+      "claude-3-7-sonnet-latest",
+      "claude-haiku-4-5",
+      "claude-2.1",
+      "text-embedding",
+    ]),
+    [
+      "claude-sonnet-4-5",
+      "claude-opus-4-1-20250805",
+      "claude-3-7-sonnet-latest",
+      "claude-haiku-4-5",
+    ],
+  );
+  assert.deepEqual(
     editingModels("gemini", [
       "gemini-3.8-flash",
       "gemini-3.5-flash",
@@ -69,11 +85,21 @@ test("provider view requires exactly one state for each fixed provider", () => {
     message: null,
   });
   assertApiProvidersView({
-    providers: [entry("deepseek"), entry("openai"), entry("gemini")],
+    providers: [
+      entry("deepseek"),
+      entry("openai"),
+      entry("gemini"),
+      entry("anthropic"),
+    ],
   });
   assert.throws(() =>
     assertApiProvidersView({
-      providers: [entry("deepseek"), entry("openai"), entry("openai")],
+      providers: [
+        entry("deepseek"),
+        entry("openai"),
+        entry("openai"),
+        entry("anthropic"),
+      ],
     }),
   );
   assert.throws(() =>

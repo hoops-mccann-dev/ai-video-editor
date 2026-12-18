@@ -30,28 +30,44 @@ export const speechAudioProfile = Object.freeze({
 export const localSpeechChunkLengthSeconds = 30;
 export const localSpeechChunkStrideSeconds = 5;
 
+/**
+ * The English speech model (changed 2026-12-18 after the owner's 0.0.10 test:
+ * the earlier 76 MB multilingual base model was inaccurate on clear English
+ * and its transcripts carried no language). Whisper small.en is about 249 MB
+ * quantized and cuts the word error rate on clean English roughly in half
+ * against base; the English-only model needs no language detection, so the
+ * transcript language is "en" instead of unknown. Revision and file hashes
+ * are pinned like the model it replaces.
+ */
 export const localSpeechModel = Object.freeze({
-  id: "Xenova/whisper-base",
-  revision: "64da57285918e20ea79ea5c88eed7197933abaa8",
+  id: "Xenova/whisper-small.en",
+  revision: "fa16a75f5d91e83ecb6a2ccb690f14d91ef00ca4",
   dtype: "q8",
   device: "cpu",
   license: "Apache-2.0",
-  estimatedBytes: 79_677_901,
+  /** The language every transcript from this model is stored with. */
+  language: "en",
+  estimatedBytes: 249_105_000,
   files: [
     {
       name: "onnx/encoder_model_quantized.onnx",
-      size: 23_200_850,
+      size: 92_324_819,
       sha256:
-        "3e345e977b55620a37c0c2b2af0644e019afdfad562dcf71eb929bb7274285f9",
+        "dd37efa07dad7619592ef849a40317dcfd182a2e632275a53a023f02f685cfa7",
     },
     {
       name: "onnx/decoder_model_merged_quantized.onnx",
-      size: 53_707_539,
+      size: 156_780_181,
       sha256:
-        "a6beb6baabb66f00b6a686d828c95ffca6146d51900cbad0266cad38f64cf861",
+        "7cff5df61a1809654a5e62d89cbb99e8231b229f41412ab626a1d8fff77397ab",
     },
   ],
 });
+
+/** Whole megabytes of the model's weights, for the first-time download note. */
+export const localSpeechModelDownloadMb = Math.round(
+  localSpeechModel.files.reduce((sum, file) => sum + file.size, 0) / 1_000_000,
+);
 
 export interface TimedWordChunk {
   text: string;
@@ -680,6 +696,28 @@ export async function downloadSpeechModelWeights(
       partial.map((path) => unlink(path).catch(() => undefined)),
     );
   }
+}
+
+/**
+ * Cheap check for the first-time download note: every pinned file exists as a
+ * plain file with its pinned size. Hashes are still verified before each use.
+ */
+export async function speechModelFilesPresent(
+  cacheRoot: string,
+): Promise<boolean> {
+  if (!isAbsolute(cacheRoot)) return false;
+  for (const file of localSpeechModel.files) {
+    const info = await lstat(
+      resolve(
+        cacheRoot,
+        localSpeechModel.id,
+        localSpeechModel.revision,
+        file.name,
+      ),
+    ).catch(() => undefined);
+    if (!info || !info.isFile() || info.size !== file.size) return false;
+  }
+  return true;
 }
 
 export async function verifySpeechModelCache(

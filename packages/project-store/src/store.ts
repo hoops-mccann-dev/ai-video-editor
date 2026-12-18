@@ -188,7 +188,7 @@ export class ProjectStore {
     )
       invalid();
     const project = await json(join(folder, "project.json"));
-    // A project saved in the retired Review step opens in Refine (ADR 0031).
+    // A project saved in the retired watch-through step opens in Review (ADR 0031).
     if (project && typeof project === "object" && !Array.isArray(project)) {
       const saved = project as Record<string, unknown>;
       saved.workflow_step = migrateProjectStage(saved.workflow_step);

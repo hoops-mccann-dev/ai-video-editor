@@ -399,7 +399,7 @@ export class DeferredActions {
 const stepNames: Record<AppActionStep, string> = {
   record_import: "Import",
   auto_edit: "Magic Edit",
-  edit: "Refine",
+  edit: "Review",
   clips: "Clips",
   export: "Export",
 };

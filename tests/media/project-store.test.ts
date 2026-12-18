@@ -152,7 +152,7 @@ test("real initial project reopens and navigates all five stages without changin
   await Promise.all([next, last]);
   assert.equal((await store.open(id)).project.workflow_step, "clips");
 });
-test("a project saved in the retired Review step opens in Refine and keeps everything else", async () => {
+test("a project saved in the retired watch-through step opens in Review and keeps everything else", async () => {
   const { store, projects, media } = await fixture();
   const created = await store.createFromMedia(media.id);
   const id = created.project.project_id;

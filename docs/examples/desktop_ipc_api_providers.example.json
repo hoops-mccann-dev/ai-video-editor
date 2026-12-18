@@ -5,6 +5,16 @@
     "value": {
       "providers": [
         {
+          "id": "anthropic",
+          "connected": false,
+          "remembered": false,
+          "canRemember": false,
+          "models": [],
+          "selectedModel": null,
+          "busy": false,
+          "message": null
+        },
+        {
           "id": "deepseek",
           "connected": false,
           "remembered": false,

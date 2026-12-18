@@ -28,7 +28,7 @@ function element<T extends HTMLElement>(id: string): T {
 }
 
 /**
- * Refine's "What Magic Edit did" list (ADR 0031). Main builds the rows from
+ * Review's "What Magic Edit did" list (ADR 0031). Main builds the rows from
  * the draft's own transaction records. A row's Undo removes that whole kind of
  * change as ordinary history (the shared Undo still works), and the row then
  * offers Put back. Nothing here changes the draft itself.
@@ -157,7 +157,7 @@ export function setupDidList(options: {
 }
 
 /**
- * Pop-overs of Refine's tools: one open at a time, closed by a click
+ * Pop-overs of Review's tools: one open at a time, closed by a click
  * elsewhere or Esc, which returns focus to the tool.
  */
 export function setupToolPopovers(): { closeAll(): void } {

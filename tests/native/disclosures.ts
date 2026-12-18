@@ -15,7 +15,7 @@ export async function openDisclosures(page: Page): Promise<void> {
   });
 }
 
-export type StepName = "Import" | "Magic Edit" | "Refine" | "Clips" | "Export";
+export type StepName = "Import" | "Magic Edit" | "Review" | "Clips" | "Export";
 
 /** Chooses a step; the complete editor (ADR 0031) is left first. */
 export async function openStep(page: Page, name: StepName): Promise<void> {
@@ -25,23 +25,23 @@ export async function openStep(page: Page, name: StepName): Promise<void> {
 }
 
 /**
- * Refine with the complete editor open: every manual tool (marks, cut range,
+ * Review with the complete editor open: every manual tool (marks, cut range,
  * zoom, speed, restore, Undo and Redo) is in it.
  */
 export async function openFullEditor(page: Page): Promise<void> {
-  await openStep(page, "Refine");
+  await openStep(page, "Review");
   const done = page.locator("#full-editor-done");
   if (!(await done.isVisible()))
     await page.locator("#action-secondary").click();
   await expect(done).toBeVisible();
 }
 
-/** Opens one of Refine's pop-over tools (captions, music or volume). */
+/** Opens one of Review's pop-over tools (captions, music or volume). */
 export async function openRefineTool(
   page: Page,
   tool: "captions" | "music" | "volume",
 ): Promise<void> {
-  await openStep(page, "Refine");
+  await openStep(page, "Review");
   const pop = page.locator(`#rt-${tool}-pop`);
   if (!(await pop.isVisible())) await page.locator(`#rt-${tool}`).click();
   await expect(pop).toBeVisible();
