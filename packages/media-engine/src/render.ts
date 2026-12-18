@@ -651,6 +651,43 @@ export function graphicsOverlayFormat(pixelFormat: string): string | null {
   return formats[pixelFormat] ?? null;
 }
 
+/** The byte of each pixel that carries no picture in a padded RGB format. */
+const paddingByte: Record<string, number> = {
+  bgr0: 3,
+  rgb0: 3,
+  "0bgr": 0,
+  "0rgb": 0,
+};
+
+/**
+ * A SHA-256 of raw frames that ignores the padding byte of padded RGB
+ * formats: conversions write it as 0xFF and an FFV1 decode returns 0x00, so
+ * only the picture's own bytes are compared.
+ */
+export function pictureHash(pixelFormat: string): {
+  update: (chunk: Buffer) => void;
+  digest: (encoding: "hex") => string;
+} {
+  const hash = createHash("sha256");
+  const pad = paddingByte[pixelFormat];
+  if (pad === undefined)
+    return {
+      update: (chunk) => void hash.update(chunk),
+      digest: () => hash.digest("hex"),
+    };
+  let offset = 0;
+  return {
+    update(chunk: Buffer) {
+      const copy = Buffer.from(chunk);
+      for (let at = (4 + pad - (offset % 4)) % 4; at < copy.length; at += 4)
+        copy[at] = 0;
+      offset += chunk.length;
+      hash.update(copy);
+    },
+    digest: () => hash.digest("hex"),
+  };
+}
+
 function seconds6(value: number): string {
   return value.toFixed(6);
 }
@@ -1482,7 +1519,7 @@ export async function exportDraft(
     const encoded = exited(encoder);
     encoder.stdout?.resume();
     encoder.stdin!.on("error", () => undefined);
-    const videoHash = createHash("sha256");
+    const videoHash = pictureHash(target.pixelFormat);
     // With a composition, decoded frames pass through one compositor that draws
     // the script in the frames' own pixel format; frames it does not touch
     // stay bit-identical. Its output is what is hashed and encoded.
@@ -1786,7 +1823,9 @@ export async function exportDraft(
       ),
     );
     const decodedVideoDone = exited(decodeVideo);
-    const decodedVideoHash = createHash("sha256");
+    const decodedVideoHash = pictureHash(
+      profile === "lossless_master" ? target.pixelFormat : "yuv420p",
+    );
     const decodedFrameBytes =
       profile === "lossless_master"
         ? target.frameBytes

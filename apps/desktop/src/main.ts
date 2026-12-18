@@ -472,7 +472,8 @@ let finishPipeline: FinishPipeline | undefined;
 let shortcutService: ShortcutService | undefined;
 app.on("will-quit", () => {
   shortcutService?.release();
-  globalShortcut.unregisterAll();
+  // A second instance quits before it is ready, when shortcuts cannot be touched.
+  if (app.isReady()) globalShortcut.unregisterAll();
 });
 app.on("before-quit", (event) => {
   quitting = true;
@@ -3478,10 +3479,24 @@ async function start(): Promise<void> {
   register(channels.projectCreateTwo, async (request) => {
     assertTwoSourceProjectRequest(request);
     await assertCanLeaveActive();
-    const created = await projects.createFromTwoMedia(
-      request.firstId,
-      request.secondId,
-    );
+    const created = await projects
+      .createFromTwoMedia(request.firstId, request.secondId)
+      .catch((error: unknown) => {
+        // Two videos join only when their format matches; say which part
+        // differs instead of a generic failure (converting is not built).
+        const cause = error instanceof Error ? error.message : "";
+        if (cause.startsWith("Mixed "))
+          throw new UserFacingError(
+            cause.includes("frame rates")
+              ? "These two videos have different frame rates, so they cannot be joined in one project yet. Edit each in its own project."
+              : cause.includes("dimensions")
+                ? "These two videos have different picture sizes, so they cannot be joined in one project yet. Edit each in its own project."
+                : cause.includes("audio")
+                  ? "These two videos have different sound formats, so they cannot be joined in one project yet. Edit each in its own project."
+                  : "These two videos have different picture formats, so they cannot be joined in one project yet. Edit each in its own project.",
+          );
+        throw error;
+      });
     // Each recording made with a camera brings its own camera along.
     for (const recordingId of [request.firstId, request.secondId]) {
       const camera = await cameraLinks.takePending(recordingId);

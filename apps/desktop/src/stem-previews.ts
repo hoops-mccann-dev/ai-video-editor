@@ -14,8 +14,11 @@ export interface ResolvedPlayback {
   mime: string;
 }
 
-/** How long a play request waits for a mix still being made. */
-const waitMs = 20_000;
+/**
+ * How long a play request waits for a mix still being made; after that the
+ * player starts at once with the original sound and the mix is used next time.
+ */
+const waitMs = 1_500;
 
 /**
  * Main-owned preview copies of recordings that have separate microphone and

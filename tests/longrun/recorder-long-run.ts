@@ -44,8 +44,11 @@ await mkdir(take, { recursive: true });
 
 const record: Record<string, unknown> = {
   scope: "windows-recorder-long-run-synthetic",
-  realDevices: false,
-  input: `lavfi testsrc2 ${width}x${height} at ${fps} fps, 440 Hz and 880 Hz test tones`,
+  realDevices: process.env.LONGRUN_SOURCE === "screen",
+  input:
+    process.env.LONGRUN_SOURCE === "screen"
+      ? `primary screen ${width}x${height} (ddagrab) at ${fps} fps, computer sound (WASAPI loopback); no camera, no microphone`
+      : `lavfi testsrc2 ${width}x${height} at ${fps} fps, 440 Hz and 880 Hz test tones`,
   preset:
     preset === "lean"
       ? "smaller files (30 fps, 12 Mbit/s cap, one file)"

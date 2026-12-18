@@ -224,8 +224,12 @@ export function setupExportPanel(options: {
       (state === "failed" || state === "completed"
         ? (view?.message ?? null)
         : null);
+    // A new message is brought into view: in a short window it can sit below
+    // the fold, and Export would then seem to do nothing.
+    const fresh = Boolean(message) && errorText.textContent !== message;
     errorText.textContent = message ?? "";
     errorText.hidden = !message;
+    if (fresh) errorText.scrollIntoView({ block: "nearest" });
     paintQueue();
   }
 
