@@ -244,6 +244,12 @@ export interface SegmentRequest {
   camera?: VideoInput | null;
   cameraOutputPath?: string;
   /**
+   * A small JPEG of the camera, rewritten about eight times a second while
+   * the take records, so the recording bar can show the person themselves.
+   * It is display only and deleted with the take's working files.
+   */
+  cameraLivePath?: string;
+  /**
    * With both a microphone and computer sound: each is also written, as it
    * arrives, to its own PCM file by the same FFmpeg process that writes the
    * mixed track (no extra capture). Ignored with fewer than two sounds.
@@ -831,6 +837,24 @@ export function segmentArguments(request: SegmentRequest): string[] {
           "-f",
           "matroska",
           request.cameraOutputPath!,
+        ]
+      : []),
+    ...(camera && request.cameraLivePath
+      ? [
+          "-map",
+          `${cameraIndex}:v:0`,
+          "-an",
+          "-vf",
+          "fps=8,scale=320:-2",
+          "-c:v",
+          "mjpeg",
+          "-q:v",
+          "7",
+          "-update",
+          "1",
+          "-f",
+          "image2",
+          request.cameraLivePath,
         ]
       : []),
     // The microphone and the computer sound, each as its own 16-bit PCM

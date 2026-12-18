@@ -627,6 +627,16 @@ export class CaptureSession {
    * point. Returns null when there is no take to mark (not recording or
    * paused with something recorded) or the take holds as many as it can.
    */
+  /** The small live picture of the camera while the take records (see capture). */
+  liveCameraPath(): string {
+    return join(this.options.directory, "camera-live.jpg");
+  }
+
+  /** Whether this take records a camera, so a live picture is written. */
+  hasCamera(): boolean {
+    return Boolean(this.options.request.camera);
+  }
+
   mark(note: string | null): { timeUs: number; count: number } | null {
     if (this.markers.length >= markerLimits.perTake) return null;
     const rate = this.frameRate;
@@ -782,10 +792,19 @@ export class CaptureSession {
         desktopAudio: { ...wanted, device: String(started.port) },
       };
     }
+    // The live picture is rewritten in place; FFmpeg would stop to ask
+    // before overwriting the previous segment's one.
+    if (cameraFile)
+      await rm(this.liveCameraPath(), { force: true }).catch(() => undefined);
     const args = segmentArguments({
       ...request,
       outputPath: file,
-      ...(cameraFile ? { cameraOutputPath: cameraFile } : {}),
+      ...(cameraFile
+        ? {
+            cameraOutputPath: cameraFile,
+            cameraLivePath: this.liveCameraPath(),
+          }
+        : {}),
       ...(stems ? { stemOutputPaths: stems } : {}),
     });
     const supervisor = this.options.supervisor;
@@ -1167,6 +1186,8 @@ export class CaptureSession {
   async stop(): Promise<FinishedRecording> {
     await this.end();
     await this.saving;
+    // The bar's live camera picture is display only.
+    await rm(this.liveCameraPath(), { force: true }).catch(() => undefined);
     this.status = "finishing";
     this.options.onUpdate?.();
     try {

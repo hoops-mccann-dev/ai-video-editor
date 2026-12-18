@@ -2668,6 +2668,10 @@ addFootageButton.addEventListener("click", async () => {
 });
 setupRecordPanel({
   markShortcut: () => shortcutsSettings.map()["record.mark"],
+  shortcut: (id) =>
+    (shortcutsSettings.map() as Record<string, string | null | undefined>)[
+      id
+    ] ?? null,
   finished: async (media) => {
     routeGeneration++;
     await createProject(media);

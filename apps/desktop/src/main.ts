@@ -1854,7 +1854,8 @@ async function start(): Promise<void> {
     };
     if (window.isMaximized()) window.unmaximize();
     const area = screen.getDisplayMatching(window.getBounds()).workArea;
-    const width = Math.round(380 * committedScale);
+    // Wide enough for the camera, the time and Pause, Mark and Stop.
+    const width = Math.round(560 * committedScale);
     const height = Math.round(96 * committedScale);
     window.setMinimumSize(1, 1);
     window.setResizable(false);

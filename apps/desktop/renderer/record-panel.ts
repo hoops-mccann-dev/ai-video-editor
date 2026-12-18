@@ -69,6 +69,8 @@ export function setupRecordPanel(options: {
   finished: (media: MediaSummary) => Promise<void>;
   /** The key bound to "Drop a marker while recording" (null when off). */
   markShortcut: () => string | null;
+  /** The accelerator chosen for a shortcut id, or null when it has none. */
+  shortcut: (id: string) => string | null;
 }): void {
   const dialog = element<HTMLDialogElement>("record-dialog");
   const openButton = element<HTMLButtonElement>("record-new");
@@ -87,7 +89,10 @@ export function setupRecordPanel(options: {
   let previewTimer: number | undefined;
   let previewAsking = false;
   /** The picture is drawn, not linked: the page loads no images from data. */
-  async function drawPicture(picture: string): Promise<boolean> {
+  async function drawPicture(
+    picture: string,
+    target: HTMLCanvasElement = cameraImage,
+  ): Promise<boolean> {
     try {
       const binary = atob(picture);
       const bytes = new Uint8Array(binary.length);
@@ -96,14 +101,11 @@ export function setupRecordPanel(options: {
       const bitmap = await createImageBitmap(
         new Blob([bytes], { type: "image/jpeg" }),
       );
-      if (cameraImage.width !== bitmap.width) cameraImage.width = bitmap.width;
-      if (cameraImage.height !== bitmap.height)
-        cameraImage.height = bitmap.height;
-      cameraImage.getContext("2d")?.drawImage(bitmap, 0, 0);
+      if (target.width !== bitmap.width) target.width = bitmap.width;
+      if (target.height !== bitmap.height) target.height = bitmap.height;
+      target.getContext("2d")?.drawImage(bitmap, 0, 0);
       bitmap.close();
-      cameraImage.dataset.frames = String(
-        Number(cameraImage.dataset.frames ?? 0) + 1,
-      );
+      target.dataset.frames = String(Number(target.dataset.frames ?? 0) + 1);
       return true;
     } catch {
       return false;
@@ -185,6 +187,34 @@ export function setupRecordPanel(options: {
   const pause = element<HTMLButtonElement>("record-pause");
   const stop = element<HTMLButtonElement>("record-stop");
   const mark = element<HTMLButtonElement>("record-mark");
+  /** The person's own camera in the recording bar while a take runs. */
+  const liveCamera = element<HTMLCanvasElement>("record-live-camera");
+  let liveCameraTimer: number | undefined;
+  let liveCameraAsking = false;
+  function startLiveCamera(): void {
+    const wanted = camera.value;
+    if (!wanted || liveCameraTimer !== undefined) return;
+    liveCameraTimer = window.setInterval(async () => {
+      if (liveCameraAsking) return;
+      liveCameraAsking = true;
+      const reply = await window.desktop
+        .getCameraPreview({ schema_version: "1.0", camera_id: wanted })
+        .catch(() => null);
+      liveCameraAsking = false;
+      if (liveCameraTimer === undefined) return;
+      if (reply?.ok && reply.value.jpeg_base64)
+        liveCamera.hidden = !(await drawPicture(
+          reply.value.jpeg_base64,
+          liveCamera,
+        ));
+    }, 125);
+  }
+  function stopLiveCamera(): void {
+    window.clearInterval(liveCameraTimer);
+    liveCameraTimer = undefined;
+    liveCamera.hidden = true;
+    delete liveCamera.dataset.frames;
+  }
   const markHint = element("record-mark-hint");
   let markedTimer: number | undefined;
   const error = element("record-error");
@@ -1126,10 +1156,23 @@ export function setupRecordPanel(options: {
     // A marker can be dropped while recording or paused.
     mark.hidden = !(recording || paused);
     mark.disabled = busy;
+    if (recording || paused) startLiveCamera();
+    else stopLiveCamera();
     const key = options.markShortcut();
-    mark.title = key
-      ? `Add a marker (${showAccelerator(key)})`
-      : "Add a marker";
+    // Hovering a control names what it does and its shortcut.
+    const withKey = (text: string, id: string) => {
+      const accelerator = options.shortcut(id);
+      return accelerator ? `${text} (${showAccelerator(accelerator)})` : text;
+    };
+    mark.title = withKey(
+      "Mark this moment: the editor shows a pin here, to find a mistake or a highlight later",
+      "record.mark",
+    );
+    pause.title = withKey(
+      paused ? "Resume recording" : "Pause recording",
+      "record.pause",
+    );
+    stop.title = withKey("Stop and save the recording", "record.stop");
     markHint.hidden = mark.hidden || key === null;
     markHint.textContent = key ? `${showAccelerator(key)} adds a marker` : "";
     pause.textContent = paused ? "Resume" : "Pause";
@@ -1178,6 +1221,7 @@ export function setupRecordPanel(options: {
   function showSetup(): void {
     active = false;
     stopPolling();
+    stopLiveCamera();
     setup.hidden = false;
     live.hidden = true;
     close.disabled = false;

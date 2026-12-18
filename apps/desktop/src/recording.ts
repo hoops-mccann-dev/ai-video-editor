@@ -823,6 +823,26 @@ export class DesktopRecorder {
       jpeg_base64: null,
       message: null,
     };
+    // During a take the camera belongs to the take; the bar is shown the
+    // small picture the capture keeps writing beside it.
+    if (cameraId !== null && this.session?.hasCamera()) {
+      const picture = await readFile(this.session.liveCameraPath()).catch(
+        () => null,
+      );
+      const whole =
+        picture !== null &&
+        picture.length > 4 &&
+        picture.length <= 384 * 1024 &&
+        picture[0] === 0xff &&
+        picture[1] === 0xd8 &&
+        picture[picture.length - 2] === 0xff &&
+        picture[picture.length - 1] === 0xd9;
+      return {
+        status: whole ? "live" : "starting",
+        jpeg_base64: whole ? picture.toString("base64") : null,
+        message: null,
+      };
+    }
     if (cameraId === null || this.busy()) {
       await this.stopPreview();
       return off;

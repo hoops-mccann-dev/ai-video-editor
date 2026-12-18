@@ -4047,9 +4047,19 @@ details.more[open] .restore-actions {
   margin-left: 0;
 }
 
+/* The person's camera while a take runs. */
+.record-live-camera {
+  width: 128px;
+  height: 72px;
+  object-fit: cover;
+  border-radius: 6px;
+  background: #000;
+  flex: none;
+}
+
 /* While a take runs the window shrinks to a small bar (see main.ts), so only
-   the time and the Pause and Stop buttons remain. */
-@media (max-width: 460px) and (max-height: 160px) {
+   the camera, the time and the Pause, Mark and Stop buttons remain. */
+@media (max-width: 620px) and (max-height: 160px) {
   #record-dialog[open] {
     position: fixed;
     inset: 0;
@@ -4077,8 +4087,20 @@ details.more[open] .restore-actions {
     flex-direction: row;
     width: 100%;
     justify-content: space-between;
-    gap: 12px;
+    align-items: center;
+    gap: 10px;
     padding: 0;
+  }
+  #record-dialog .record-live-camera {
+    width: 112px;
+    height: 63px;
+  }
+  #record-dialog #record-mark-hint {
+    display: none;
+  }
+  #record-dialog .record-live .dialog-actions {
+    flex-wrap: nowrap;
+    gap: 6px;
   }
   #record-dialog .record-status {
     font-size: var(--text-title);
