@@ -301,13 +301,25 @@ export function audioSources(
  * the same way.
  */
 export function audioInputArguments(source: AudioInput): string[] {
-  if (source.format === "test_tone")
+  if (source.format === "test_tone") {
+    // Native tests may give the labelled test microphone a speech file
+    // (URUSHI_TEST_SPEECH_FILE, a plain absolute path), so a synthetic take
+    // can be transcribed and edited; it still never opens a real device.
+    const speech = process.env.URUSHI_TEST_SPEECH_FILE;
+    if (speech && /^\/[\w./-]+$/u.test(speech))
+      return [
+        "-f",
+        "lavfi",
+        "-i",
+        `amovie=${speech}:loop=0,aresample=${captureSampleRate},aformat=channel_layouts=mono,arealtime`,
+      ];
     return [
       "-f",
       "lavfi",
       "-i",
       `sine=frequency=440:sample_rate=${captureSampleRate},arealtime`,
     ];
+  }
   if (source.format === "test_desktop_tone")
     return [
       "-f",

@@ -367,6 +367,12 @@ try {
   let combined = false;
   await run("04-add-footage", async () => {
     assert.ok(recorded, "no take");
+    // USERPASS_TAKE_ONLY=1: the take (with test speech) is the project.
+    if (process.env.USERPASS_TAKE_ONLY === "1") {
+      combined = true;
+      notes.takeOnly = true;
+      return;
+    }
     await openStep(page, "Import");
     const add = page.getByRole("button", { name: "Add footage" });
     await expect(add).toBeVisible({ timeout: 30_000 });
