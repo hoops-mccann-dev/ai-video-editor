@@ -37,3 +37,4 @@ Files in this directory are accepted starting decisions. Revisit them only with 
 - 0031: five steps (Import, Magic Edit, Refine, Clips, Export) and a Done screen; Review is removed (saved projects open in Refine); Refine is one big simple screen with a What Magic Edit did list and an Open full editor; the draft check runs by itself on export; the assistant is docked beside the page
 - 0032: heavy engines are written in Rust, one version-pinned sidecar per job; short clips first
 - 0033: cold open, one stretch of the recordings that also plays first (Play first in the Full editor), as an undoable draft effect anchored to source time
+- 0034: adopt and integrate existing open-source projects first; nothing in recording, editing, effects, audio, AI editing, graphics, rendering or export is built from scratch without a written reason; duplicated parts are replaced, most costly first

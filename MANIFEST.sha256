@@ -292,7 +292,8 @@ abcd335998c1386cb346f42bba42dced313456512bf3acdb8d04ce1c4acb4208  docs/adr/0028-
 50849bbec4d845173713c1727e36d87d57bbaa4000df224af9836075729a9b87  docs/adr/0031-steps-refine-clips-done.md
 28436eb69ab57af8bf3e92eeed766db65412151078f1844f1b4798270739b8d8  docs/adr/0032-rust-engines.md
 a15793b029e0a23af81e431faa57f008ab4e904e35ab8fd5ea3a4e2f74e5b1cb  docs/adr/0033-cold-open.md
-720712e3035065ca5d829d0639dd429b8087ba3ebb5cde7a73f08296c4714c37  docs/adr/README.md
+fa8514fb8a7271489c6310ce0671ee9f2642d446cb8a2bb9ab7bfb3150a61627  docs/adr/0034-adopt-existing-open-source.md
+b569ea012aa4de97c410c84baf58c0dd0d1d51fd42bdb1ad10871d848aeb6b0e  docs/adr/README.md
 97a7b687e645c3302e00d08389c5ed4a9fd42f79e2edde118ac8600274bf5a26  docs/brand/imagegen/urushi-1-open-frame.png
 9ccb06e09db301971cbeb569c7f2a24ca1561e18aeae300bc4b9102bb16eb855  docs/brand/imagegen/urushi-2-u-cradle.png
 b7fb1b17bce395be41468e045d7d61bb9bc4c37f50b95b100009f39bf6962bb0  docs/brand/imagegen/urushi-3-viewfinder.png
