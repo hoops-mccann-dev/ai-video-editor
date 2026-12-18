@@ -1,6 +1,10 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { pollTranscriptionView } from "../../apps/desktop/renderer/transcription-state.ts";
+import {
+  pollTranscriptionView,
+  transcriptionModelNote,
+} from "../../apps/desktop/renderer/transcription-state.ts";
+import { localSpeechModelDownloadMb } from "../../packages/media-engine/src/transcription.ts";
 import type { TranscriptionProjectView } from "../../packages/domain/src/transcription.ts";
 
 test("a timed-out transcription poll keeps the same job ID for the next request", async () => {
@@ -78,4 +82,50 @@ test("polling a different project does not reuse another project's job ID", asyn
     return { ok: false, message: "Open this project first." };
   });
   assert.equal(requestedJobId, null);
+});
+
+test("the first-time download note shows only while the model is missing, with its real size", () => {
+  const base: TranscriptionProjectView = {
+    project_id: "project-0001",
+    job: {
+      project_id: "project-0001",
+      job_id: null,
+      status: "idle",
+      progress_percent: null,
+      source_count: 1,
+      completed_source_count: 0,
+      word_count: 0,
+      message: null,
+    },
+    results: [],
+    model: { ready: false, download_mb: localSpeechModelDownloadMb },
+  };
+  assert.equal(
+    transcriptionModelNote(base),
+    `The first time, a speech model (about ${localSpeechModelDownloadMb} MB) is downloaded. Your audio stays on this device.`,
+  );
+  assert.equal(localSpeechModelDownloadMb, 249);
+  assert.equal(
+    transcriptionModelNote({
+      ...base,
+      model: { ready: true, download_mb: 249 },
+    }),
+    null,
+  );
+  assert.equal(
+    transcriptionModelNote({
+      ...base,
+      job: { ...base.job, status: "completed" },
+    }),
+    null,
+  );
+  assert.equal(
+    transcriptionModelNote({
+      project_id: base.project_id,
+      job: base.job,
+      results: [],
+    }),
+    null,
+  );
+  assert.equal(transcriptionModelNote(undefined), null);
 });

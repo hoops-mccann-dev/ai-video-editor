@@ -22,9 +22,9 @@ If a setting looks different after import, set it by hand. The file `basic.ini` 
 
 Add a Display Capture (or Game Capture), Audio Input Capture (your microphone) and Audio Output Capture (computer sound). Then Edit, Advanced Audio Properties, tick tracks per source:
 
-| Source | Tracks |
-| --- | --- |
-| Microphone | 1 and 2 |
+| Source                         | Tracks  |
+| ------------------------------ | ------- |
+| Microphone                     | 1 and 2 |
 | Computer sound (desktop audio) | 1 and 3 |
 
 Untick every other track for each source: new sources start on all tracks. Track 1 is the mix, 2 only the microphone, 3 only the computer sound.
@@ -56,6 +56,6 @@ Without sound in the camera file Urushi falls back to file times (about 1 second
 
 1. In Urushi, on Home ("What are we making today?"), click the **Import video** tile ("From your device"). Pick the MKV.
 2. Urushi finds the tracks and keeps its own copy. Your OBS file is never changed.
-3. Click **Refine** in the step bar, then **Open full editor**, then **Add camera video** in the left column, and pick the camera file. It then shows "Camera in sync" or "Camera +x.x s"; nudge with **−0.1 s** / **+0.1 s** if needed. To see the camera, leave **Camera in a corner** and click **Layout from here**. Urushi compares the sound and sets the offset.
+3. Click **Review** in the step bar, then **Open full editor**, then **Add camera video** in the left column, and pick the camera file. It then shows "Camera in sync" or "Camera +x.x s"; nudge with **−0.1 s** / **+0.1 s** if needed. To see the camera, leave **Camera in a corner** and click **Layout from here**. Urushi compares the sound and sets the offset.
 
 If anything is off, tell Urushi's maker which step failed; the backend details are in `docs/urushi/B6-OBS-BRIDGE.md`.

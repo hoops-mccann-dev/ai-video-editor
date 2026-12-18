@@ -31,6 +31,8 @@ import {
   buildTranscriptAnalysis,
   downloadSpeechModelWeights,
   localSpeechModel,
+  localSpeechModelDownloadMb,
+  speechModelFilesPresent,
   type TranscriptBuildFailureReason,
 } from "../../../packages/media-engine/src/transcription.ts";
 import type { ProjectStore } from "../../../packages/project-store/src/store.ts";
@@ -511,6 +513,8 @@ export class DesktopTranscriptionManager {
   private readonly store: TranscriptResultStore;
   private readonly tempRoot: string;
   private readonly modelRoot: string;
+  /** The model files are present with their pinned sizes (hashes are checked before use). */
+  private modelReady = false;
   private readonly workerPath: string;
   private readonly baselines = new Map<string, Baseline>();
   private readonly results = new Map<string, TranscriptionSourceResult[]>();
@@ -578,15 +582,25 @@ export class DesktopTranscriptionManager {
       project_id: projectId,
       job: { ...job },
       results: structuredClone(results),
+      model: {
+        ready: this.modelReady,
+        download_mb: localSpeechModelDownloadMb,
+      },
     };
     assertTranscriptionProjectView(value);
     return value;
+  }
+
+  private async checkModel(): Promise<void> {
+    if (!this.modelReady)
+      this.modelReady = await speechModelFilesPresent(this.modelRoot);
   }
 
   async get(
     request: TranscriptionJobRequest,
   ): Promise<TranscriptionProjectView> {
     assertTranscriptionJobRequest(request);
+    await this.checkModel();
     const baseline = await this.baseline(request.project_id);
     const sources = sourceList(baseline);
     const results = await this.sourceResults(request.project_id, sources);
@@ -756,6 +770,7 @@ export class DesktopTranscriptionManager {
         );
       });
       if (state.controller.signal.aborted) throw new Error("cancelled");
+      this.modelReady = true;
       state.view.status = "transcribing";
       state.view.progress_percent = 25;
       state.view.message = "Transcribing source audio locally.";

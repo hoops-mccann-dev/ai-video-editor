@@ -1268,7 +1268,7 @@ class DesktopIpcContractTests(unittest.TestCase):
         raw = deepcopy(example)
         raw['response']['value']['message'] = 'TypeError: cannot read'
         self.invalid(raw)
-        for provider in ['claude', 'codex', 'deepseek', 'openai', 'gemini']:
+        for provider in ['claude', 'codex', 'deepseek', 'openai', 'gemini', 'anthropic']:
             self.valid({'channel': 'magic:start',
                         'payload': {'schema_version': '1.0', 'project_id': 'project-1', 'preset': 'tight',
                                     'provider': provider},
@@ -1289,8 +1289,7 @@ class DesktopIpcContractTests(unittest.TestCase):
         # A skipped story edit explains how to fix it, in one of the fixed messages.
         skipped = deepcopy(example)
         skipped['response']['value']['message'] = (
-            'The story edit was skipped. Claude Code is too old (2.1.302 or newer is needed): install the latest from claude.com/claude-code, '
-            'choose Check again in Settings, then run the rough cut again.')
+            'The story edit was skipped. Update Claude Code (Settings, Claude, Update Claude Code), choose Check again, then run the rough cut again.')
         self.valid(skipped)
 
     def test_export_channels_expose_file_names_only(self):

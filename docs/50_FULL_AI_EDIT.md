@@ -72,7 +72,7 @@ In progress. Implemented parts are listed below as they land.
 The project's isolated Docker guest (`scripts/desktop_environment.py`: unprivileged UID 1000, dropped capabilities, reviewed seccomp profile, no host mounts, Xvfb) was rebuilt after the earlier WSL guest was removed from the machine. Packaged Linux Electron passed the desktop, graphics, captions, export, short-clips, zoom, speed, Magic Edit, playback and app-identity native tests.
 
 - The graphics run found a real defect: a graphic's first frame was captured before the offscreen page painted it, so frame 30 of the fixture lacked the title. It had passed before only because FFmpeg's premultiplied rounding altered that frame anyway. The renderer now waits for two animation frames after a change before capturing; all 45 graphic frames are drawn and every other frame stays bit-identical.
-- The captions test now also turns a caption choice back with Undo and forward with Redo from the Refine step and checks that the Magic Edit card follows the draft.
+- The captions test now also turns a caption choice back with Undo and forward with Redo from the Review step and checks that the Magic Edit card follows the draft.
 
 Not covered: an assistant (Claude or Codex) adding a graphic or using `media.get_frames` in the packaged app, and Windows packaging.
 

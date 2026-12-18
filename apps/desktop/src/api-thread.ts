@@ -294,6 +294,7 @@ export class ApiProviderThreads {
       !messageId.test(projectId) ||
       (provider !== "deepseek" &&
         provider !== "gemini" &&
+        provider !== "anthropic" &&
         provider !== "openai")
     )
       throw new Error("Invalid project conversation");

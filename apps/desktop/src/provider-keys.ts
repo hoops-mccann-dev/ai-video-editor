@@ -40,7 +40,12 @@ export interface ProviderKeyStoreOptions {
 }
 
 function assertProvider(provider: ProviderId): void {
-  if (provider !== "deepseek" && provider !== "openai" && provider !== "gemini")
+  if (
+    provider !== "deepseek" &&
+    provider !== "openai" &&
+    provider !== "gemini" &&
+    provider !== "anthropic"
+  )
     throw new ProviderKeyError("invalid_key");
 }
 

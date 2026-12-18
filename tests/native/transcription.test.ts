@@ -174,7 +174,7 @@ try {
   // Transcription lives under More options, which the step keeps closed.
   await openDisclosures(page);
   await expect(
-    page.getByText(/speech model \(about 76 MB\) is\s+downloaded/u),
+    page.getByText(/speech model \(about 249 MB\) is\s+downloaded/u),
   ).toBeVisible();
   const userData = await electron.evaluate(({ app }) =>
     app.getPath("userData"),
@@ -283,7 +283,7 @@ try {
   assert.equal(firstTranscript.model.provider, "local");
   assert.equal(
     firstTranscript.model.version,
-    "64da57285918e20ea79ea5c88eed7197933abaa8",
+    "fa16a75f5d91e83ecb6a2ccb690f14d91ef00ca4",
   );
   assert.equal(firstTranscript.model.device, "cpu");
   assert.ok(firstTranscript.segments.length > 0);
@@ -332,7 +332,7 @@ try {
   const firstWord = firstTranscript.segments[0]!.words[0]!;
   await page
     .getByRole("navigation", { name: "Project stages" })
-    .getByRole("button", { name: "Refine", exact: true })
+    .getByRole("button", { name: "Review", exact: true })
     .click();
   // Transcript editing belongs to the full editor (ADR 0031).
   await openFullEditor(page);

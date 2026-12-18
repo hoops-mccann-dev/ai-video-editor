@@ -6,11 +6,11 @@ The app uses a top stepper with five project steps (ADR 0031):
 
 1. Import
 2. Magic Edit
-3. Refine
+3. Review
 4. Clips
 5. Export
 
-After a finished export the app shows a Done screen (not a step). Only the current step is expanded. Completed steps can be revisited. The AI does the bulk of the editing; Refine is for a quick check and small changes.
+After a finished export the app shows a Done screen (not a step). Only the current step is expanded. Completed steps can be revisited. The AI does the bulk of the editing; Review is for a quick check and small changes.
 
 ## Home
 
@@ -38,9 +38,9 @@ The planned Magic Wand remains the main editorial action. It will offer a small 
 
 Optional OpenAI API, DeepSeek and Gemini API assistance under ADRs 0014 and 0015 uses a separately connected key and provider-validated model. A paid generation turn starts only when the user explicitly selects it. Local deterministic work does not silently incur API usage.
 
-## Refine
+## Review
 
-Refine is one big screen: the video, a play bar, a slim timeline, a "What Magic Edit did" list with Undo per kind of change, and six simple tools (Trim, Split, Delete part, Captions, Music, Volume). Open full editor opens the complete editor below over the whole window; its Done button returns here.
+Review is one big screen: the video, a play bar, a slim timeline, a "What Magic Edit did" list with Undo per kind of change, and six simple tools (Trim, Split, Delete part, Captions, Music, Volume). Open full editor opens the complete editor below over the whole window; its Done button returns here.
 
 ## Full editor
 
@@ -59,7 +59,7 @@ The Edit transcript controls can correct one locally transcribed word or cut a s
 
 ## Clips
 
-Optional. Short vertical clips cut from the best moments, chosen by the user, with Skip. It has its own step after Refine.
+Optional. Short vertical clips cut from the best moments, chosen by the user, with Skip. It has its own step after Review.
 
 ## Export
 

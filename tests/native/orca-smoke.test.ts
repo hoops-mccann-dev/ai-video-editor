@@ -468,23 +468,23 @@ try {
     .getByRole("button");
   await observe(
     "edit-stage",
-    /(?:^Refine$|'Refine button')/,
+    /(?:^Review$|'Review button')/,
     async () => {
       for (let i = 0; i < 10; i++) {
         await page.keyboard.press("Tab");
         if (
           (await page.evaluate(() =>
             document.activeElement?.textContent?.trim(),
-          )) === "Refine"
+          )) === "Review"
         )
           break;
       }
-      await expect(stages.filter({ hasText: /^Refine$/ })).toBeFocused();
+      await expect(stages.filter({ hasText: /^Review$/ })).toBeFocused();
     },
-    "Refine",
+    "Review",
   );
   await page.keyboard.press("Enter");
-  await expect(stages.filter({ hasText: /^Refine$/ })).toHaveAttribute(
+  await expect(stages.filter({ hasText: /^Review$/ })).toHaveAttribute(
     "aria-current",
     "step",
     { timeout: 30000 },

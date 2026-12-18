@@ -2,7 +2,7 @@
 
 Record your screen, let AI make the first cut, polish it with simple tools, and export a lossless master, all in one desktop app.
 
-![The Refine step with a zoom and a sped-up part on the timeline](docs/images/edit.png)
+![The Review step with a zoom and a sped-up part on the timeline](docs/images/edit.png)
 
 Urushi is a standalone desktop recorder and editor for screen recordings, tutorials, demos and talking-head videos. Every edit, whether you make it or an AI assistant does, goes into the same non-destructive draft with full Undo. Your original footage is never changed.
 
@@ -11,11 +11,13 @@ Urushi is a standalone desktop recorder and editor for screen recordings, tutori
 ## Features
 
 **Record**
+
 - Record the whole screen or a dragged area, with or without a microphone.
 - Countdown, pause and resume. Recordings are saved losslessly (FFV1 video, PCM audio).
 - If the app quits during a take, recording stops with it and the take can be recovered on the next launch.
 
 **Magic Edit**
+
 - **Edit my video**: one button. Claude makes the rough cut, then adds motion graphics, captions and sound, as undoable edits you can review.
 - Local speech-to-text transcription (Whisper, runs on your device).
 - **Magic Edit** makes a safe first cut: long pauses, filler words and repeated takes, at a gentle, balanced or tight setting.
@@ -27,6 +29,7 @@ Urushi is a standalone desktop recorder and editor for screen recordings, tutori
 - Music and sound effects from your own audio files, with volume, lowering under speech and Undo; they are mixed into the export.
 
 **Edit**
+
 - Trim, split, cut a marked range, or restore removed footage.
 - Zoom in on a detail by clicking the spot in the picture.
 - Speed up typing, loading or waiting at 2×, 3×, 4× or 8×, keeping the voice's pitch.
@@ -34,10 +37,12 @@ Urushi is a standalone desktop recorder and editor for screen recordings, tutori
 - Keyboard shortcuts, plus Undo and Redo for every change.
 
 **AI assistant**
+
 - Ask an assistant to edit for you. It uses the same guarded tools as the manual controls, and every change can be undone.
 - Connect with your **Claude** account through Claude Code (the default), with **Codex** and a ChatGPT account, or with an OpenAI, Gemini or DeepSeek API key.
 
 **Export**
+
 - A verified lossless master (Matroska, FFV1 + PCM) by default, or a smaller MP4 when you choose it.
 - **Short clips:** find self-contained 15–60 second moments and export them as vertical, square or landscape videos with captions.
 - **Publish:** a YouTube title, description with exact chapters, tags and a thumbnail from your footage, plus posts for X, Reddit, LinkedIn and Discord, for the video and for each short; everything is saved in `Videos/Urushi/<project>/` and **Upload to YouTube** opens the upload page with the text copied.
@@ -56,8 +61,8 @@ Each project moves through five steps. Only the current step's tools are shown.
 4. **Review**: watch the edit and verify the draft.
 5. **Export**: save the master or an MP4, or make short clips.
 
-| Home | New recording | Export |
-| --- | --- | --- |
+| Home                          | New recording                            | Export                            |
+| ----------------------------- | ---------------------------------------- | --------------------------------- |
 | ![Home](docs/images/home.png) | ![New recording](docs/images/record.png) | ![Export](docs/images/export.png) |
 
 ## Getting started

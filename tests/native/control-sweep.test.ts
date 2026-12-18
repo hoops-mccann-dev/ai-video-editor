@@ -135,7 +135,7 @@ try {
       return false;
     }, key);
 
-  for (const name of ["Import", "Magic Edit", "Refine", "Clips", "Export"]) {
+  for (const name of ["Import", "Magic Edit", "Review", "Clips", "Export"]) {
     step = name;
     await page.getByRole("button", { name, exact: true }).click();
     await page.waitForTimeout(1500);
@@ -182,7 +182,7 @@ try {
       // The window still answers.
       assert.equal(await page.evaluate(() => 1 + 1), 2);
       // The complete editor hides the step bar; its own controls get their
-      // turn, and its Done button (pressed last) returns to Refine.
+      // turn, and its Done button (pressed last) returns to Review.
       if (!(await page.locator("#project-navigation").isVisible())) continue;
       // A control may have moved the project to another step: come back.
       if (

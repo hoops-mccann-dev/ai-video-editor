@@ -135,10 +135,19 @@ export interface TranscriptionSourceResult {
   analysis: TranscriptAnalysis;
 }
 
+/** Whether the speech model is already on this device, and what a first download costs. */
+export interface TranscriptionModelView {
+  ready: boolean;
+  /** Whole megabytes the model's weights take to download. */
+  download_mb: number;
+}
+
 export interface TranscriptionProjectView {
   project_id: string;
   job: TranscriptionJobView;
   results: TranscriptionSourceResult[];
+  /** Added by main; absent in views built without a model check. */
+  model?: TranscriptionModelView;
 }
 
 const idPattern = /^[A-Za-z0-9][A-Za-z0-9._-]{1,127}$/u;
@@ -499,8 +508,13 @@ export function assertTranscriptionJobView(
 export function assertTranscriptionProjectView(
   value: unknown,
 ): asserts value is TranscriptionProjectView {
-  const view = exact(value, ["project_id", "job", "results"]);
+  const view = exact(value, ["project_id", "job", "results"], ["model"]);
   identifier(view.project_id);
+  if (view.model !== undefined) {
+    const model = exact(view.model, ["ready", "download_mb"]);
+    if (typeof model.ready !== "boolean") invalid();
+    integer(model.download_mb, 10_000);
+  }
   assertTranscriptionJobView(view.job);
   if (view.job.project_id !== view.project_id) invalid();
   if (!Array.isArray(view.results) || view.results.length > 100) invalid();

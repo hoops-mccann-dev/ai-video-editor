@@ -31,6 +31,10 @@ const reviewedGeminiEditingModels = new Set([
   "gemini-3.8-flash",
 ]);
 
+/** Current Claude families: claude-sonnet-4-5, claude-opus-4-1-20250805, claude-3-7-sonnet-latest. */
+const anthropicEditingModel =
+  /^claude-(?:(?:opus|sonnet|haiku)-\d[a-z0-9.-]*|3-[57]-(?:sonnet|haiku)[a-z0-9-]*)$/u;
+
 /** /models proves account access, not compatibility with our chat tool path. */
 export function editingModels(
   provider: ApiProviderId,
@@ -38,6 +42,8 @@ export function editingModels(
 ): string[] {
   if (provider === "gemini")
     return catalog.filter((model) => reviewedGeminiEditingModels.has(model));
+  if (provider === "anthropic")
+    return catalog.filter((model) => anthropicEditingModel.test(model));
   const supported =
     provider === "openai"
       ? /^gpt-4(?:\.1(?:-(?:mini|nano))?|o(?:-mini)?)(?:-\d{4}-\d{2}-\d{2})?$/u

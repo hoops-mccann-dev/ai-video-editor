@@ -21,10 +21,16 @@ export const testedClaudeCodeVersion = "2.1.285";
 export class ClaudeCliError extends Error {
   readonly code:
     "missing" | "outdated" | "runtime" | "status" | "catalog" | "timeout";
-  constructor(code: ClaudeCliError["code"]) {
+  /** The installed version, set only when it is older than the minimum. */
+  readonly installedVersion: string | null;
+  constructor(
+    code: ClaudeCliError["code"],
+    installedVersion: string | null = null,
+  ) {
     super(`Claude Code ${code}`);
     this.name = "ClaudeCliError";
     this.code = code;
+    this.installedVersion = installedVersion;
   }
 }
 
@@ -284,7 +290,7 @@ export async function resolveClaudeRuntime(input: {
   cwd: string;
   childEnv: NodeJS.ProcessEnv;
 }): Promise<ClaudeRuntime> {
-  let outdated = false;
+  let outdated: string | null = null;
   for (const candidate of claudeExecutableCandidates(
     input.platform,
     input.env,
@@ -305,12 +311,14 @@ export async function resolveClaudeRuntime(input: {
       result.code === 0 ? parseClaudeVersion(result.stdout) : null;
     if (!version) continue;
     if (compareVersions(version, minimumClaudeCodeVersion) < 0) {
-      outdated = true;
+      outdated ??= version;
       continue;
     }
     return { executable, prefix: [], version };
   }
-  throw new ClaudeCliError(outdated ? "outdated" : "missing");
+  throw outdated
+    ? new ClaudeCliError("outdated", outdated)
+    : new ClaudeCliError("missing");
 }
 
 export type ClaudeAuthMethod =

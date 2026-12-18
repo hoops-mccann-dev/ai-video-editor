@@ -1,4 +1,7 @@
-import type { ClaudeView } from "../../../packages/domain/src/claude-view.ts";
+import {
+  claudeIssues,
+  type ClaudeView,
+} from "../../../packages/domain/src/claude-view.ts";
 import type { Reply } from "../src/bridge.ts";
 
 const effortLabels: Record<string, string> = {
@@ -33,6 +36,17 @@ export function claudeAccountText(view: ClaudeView): string {
     signed_in: "Claude · Signed in",
     error: "Claude is unavailable",
   }[view.status];
+}
+
+/**
+ * One plain line when the installed Claude Code is older than the story edit
+ * needs (restricted mode, ADR 0021); null otherwise. Shown before the step
+ * that needs it, so the raw CLI error never reaches the middle of a flow.
+ */
+export function claudeUpdateNotice(view: ClaudeView): string | null {
+  if (view.status !== "unavailable" || view.message !== claudeIssues.outdated)
+    return null;
+  return `Update Claude Code to use the story edit${view.version ? ` (you have ${view.version})` : ""}.`;
 }
 
 export interface ClaudeSettingsSection {
@@ -92,6 +106,10 @@ export function setupClaudeSettings(
     show("claude-cancel-sign-in", view.status === "signing_in");
     show("claude-sign-out", view.status === "signed_in");
     show("claude-install", view.status === "unavailable");
+    element("claude-install").textContent =
+      claudeUpdateNotice(view) === null
+        ? "Get Claude Code"
+        : "Update Claude Code";
     show(
       "claude-check",
       ["unavailable", "error"].includes(view.status) || message !== null,

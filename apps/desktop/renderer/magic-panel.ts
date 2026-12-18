@@ -21,6 +21,7 @@ export const providerNames: Record<MagicWandProvider, string> = {
   deepseek: "DeepSeek",
   openai: "OpenAI API",
   gemini: "Gemini API",
+  anthropic: "Claude API",
 };
 
 /** The one line under the preset: what it does and who makes the story edit. */
@@ -29,7 +30,10 @@ export function magicNoteText(
   provider: MagicWandProvider,
 ): string {
   const paid =
-    provider === "deepseek" || provider === "openai" || provider === "gemini";
+    provider === "deepseek" ||
+    provider === "openai" ||
+    provider === "gemini" ||
+    provider === "anthropic";
   return `${presetNotes[preset]} The story edit uses ${providerNames[provider]}${provider === "claude" ? ", which gives the best results" : ""}${paid ? " and is billed to your API account" : ""}. Choose another in the assistant drawer.`;
 }
 
@@ -57,7 +61,7 @@ export function magicSummaryText(view: MagicWandView): string {
     : "";
   // Claude's rough cut explains itself in the conversation.
   const detail = parts.length ? `: ${parts.join(", ")}` : "";
-  return `Removed ${seconds(summary.removedUs)} in ${plural(summary.cuts, "cut", "cuts")}${detail}.${review} Undo in Refine reverses each step.`;
+  return `Removed ${seconds(summary.removedUs)} in ${plural(summary.cuts, "cut", "cuts")}${detail}.${review} Undo in Review reverses each step.`;
 }
 
 export interface MagicPanel {

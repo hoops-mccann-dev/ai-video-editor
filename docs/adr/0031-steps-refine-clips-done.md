@@ -1,6 +1,9 @@
 # ADR 0031: Five steps and a Done screen; Review removed; Refine is one simple screen
 
 - Status: Accepted user requirement (2026-11-02, play test of the Windows build); implemented, native run pending
+
+Addendum (2026-12-18): the step is shown to people as **Review** ("check what the assistant did") after the owner's 0.0.10 test; the stage id stays `edit`. Where this ADR says Refine, read Review; the retired step it replaces is the old watch-through step that was removed here.
+
 - Scope: the project flow and stage ids (ADR 0003, 0024, 0030), Refine, Clips, Export, the assistant drawer, the shared look (docs/55)
 - Supersedes: the Review step of ADR 0003 and the Review parts of docs/02, 04, 05 and 35
 
@@ -14,14 +17,14 @@ The owner played the Windows build and reported: Refine is confusing and its edi
 
 The project's stages (`workflow_step`, the `stage` of a project view, the `projects:navigate` payload) are now `record_import`, `auto_edit`, `edit`, `clips`, `export` and `done`:
 
-| Stage | Name in the app | What it is |
-| --- | --- | --- |
-| `record_import` | Import | Record or bring a video. |
-| `auto_edit` | Magic Edit | The AI makes the whole edit (Edit my video). |
-| `edit` | Refine | One big screen to check the result and make small changes. |
-| `clips` | Clips | Optional short clips from the best moments, with Skip. |
-| `export` | Export | Quality and destination; an explicit Export. |
-| `done` | (a screen, not a step) | After a finished export: the video is ready and what to do next. |
+| Stage           | Name in the app        | What it is                                                       |
+| --------------- | ---------------------- | ---------------------------------------------------------------- |
+| `record_import` | Import                 | Record or bring a video.                                         |
+| `auto_edit`     | Magic Edit             | The AI makes the whole edit (Edit my video).                     |
+| `edit`          | Refine                 | One big screen to check the result and make small changes.       |
+| `clips`         | Clips                  | Optional short clips from the best moments, with Skip.           |
+| `export`        | Export                 | Quality and destination; an explicit Export.                     |
+| `done`          | (a screen, not a step) | After a finished export: the video is ready and what to do next. |
 
 `review` is removed. A project saved in `review` opens in `edit` (Refine): the project store maps the saved value when it reads `project.json` (`migrateProjectStage`), nothing else in the file changes, and the next navigation writes the new value. No saved project is lost. The step bar shows five steps; on `done` all five read as finished. `done` is reached only by a completed export (never by an assistant: `app.go_to_step` accepts `record_import`, `auto_edit`, `edit`, `clips`, `export`).
 

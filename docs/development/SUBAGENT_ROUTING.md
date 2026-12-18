@@ -2,22 +2,22 @@
 
 The main agent owns phase selection, integration, final judgment, and evidence. It may delegate bounded work, but it must inspect every returned result. Do not spawn GPT-6 Astra subagents under any circumstances, including native Codex child tests. If a permitted non-Astra model cannot be selected or verified, do the work directly or report that test unavailable.
 
-| Need | Subagent | Required skill |
-| --- | --- | --- |
-| Current product and technical research | `researcher` | `research-product` |
-| Flow, visual hierarchy, and simple screens | `ux-designer` | `simple-desktop-ui` |
-| Electron process and IPC design | `desktop-architect` | `native-electron` |
-| Claude connection through the user's Claude Code CLI | `codex-bridge-engineer` (Claude: `ai-provider-engineer`) with `security-reviewer` | `claude-code-connection`, `security-privacy`, `timeline-editor` |
-| Codex protocol, auth, threads, and tools | `codex-bridge-engineer` | `codex-app-server`, `timeline-editor` |
-| OpenAI API, DeepSeek and Gemini API fixed-endpoint adapters, model discovery and guarded output | `codex-bridge-engineer` with `security-reviewer` | `codex-app-server`, `security-privacy`, `timeline-editor` |
-| Screen, audio, camera, and sync capture | `recording-engineer` | `recording-capture` |
-| FFmpeg, transcription, rendering, and media QA | `media-engineer` | `media-engine` |
-| Timeline interactions and history | `editor-engineer` | `timeline-editor` |
-| Magic Wand, zooms, speed, and B-roll plans | `automation-editor` | `magic-edit`, `automatic-zoom` |
-| Native launch, Playwright, and computer-use review | `native-qa` | `native-app-testing` |
-| Threat model, permissions, and privacy | `security-reviewer` | `security-privacy` |
-| Installer and release | `release-engineer` | `release-packaging` |
-| Cross-file updates and traceability | `spec-maintainer` | `spec-sync` |
+| Need                                                                                            | Subagent                                                                          | Required skill                                                  |
+| ----------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------- | --------------------------------------------------------------- |
+| Current product and technical research                                                          | `researcher`                                                                      | `research-product`                                              |
+| Flow, visual hierarchy, and simple screens                                                      | `ux-designer`                                                                     | `simple-desktop-ui`                                             |
+| Electron process and IPC design                                                                 | `desktop-architect`                                                               | `native-electron`                                               |
+| Claude connection through the user's Claude Code CLI                                            | `codex-bridge-engineer` (Claude: `ai-provider-engineer`) with `security-reviewer` | `claude-code-connection`, `security-privacy`, `timeline-editor` |
+| Codex protocol, auth, threads, and tools                                                        | `codex-bridge-engineer`                                                           | `codex-app-server`, `timeline-editor`                           |
+| OpenAI API, DeepSeek and Gemini API fixed-endpoint adapters, model discovery and guarded output | `codex-bridge-engineer` with `security-reviewer`                                  | `codex-app-server`, `security-privacy`, `timeline-editor`       |
+| Screen, audio, camera, and sync capture                                                         | `recording-engineer`                                                              | `recording-capture`                                             |
+| FFmpeg, transcription, rendering, and media QA                                                  | `media-engineer`                                                                  | `media-engine`                                                  |
+| Timeline interactions and history                                                               | `editor-engineer`                                                                 | `timeline-editor`                                               |
+| Magic Wand, zooms, speed, and B-roll plans                                                      | `automation-editor`                                                               | `magic-edit`, `automatic-zoom`                                  |
+| Native launch, Playwright, and computer-use review                                              | `native-qa`                                                                       | `native-app-testing`                                            |
+| Threat model, permissions, and privacy                                                          | `security-reviewer`                                                               | `security-privacy`                                              |
+| Installer and release                                                                           | `release-engineer`                                                                | `release-packaging`                                             |
+| Cross-file updates and traceability                                                             | `spec-maintainer`                                                                 | `spec-sync`                                                     |
 
 ## Claude continuation
 
@@ -50,7 +50,7 @@ Native Codex children are separate from implementation subagents. The current 0.
 
 The media engineer owns `lossless-media` checks across capture, intermediate rendering, and export. The UX designer and native QA agent use `reference-fidelity` for the current individual references and their correction notes. The release engineer uses `open-source-development` from P0 onward, not only at release. The parent reviews all changes and verifies remote publication.
 
-For five-step navigation changes (Import, Magic Edit, Refine, Clips, Export, then the Done screen; ADR 0031), the UX designer and native QA agent verify Refine's simple screen separately from the full editor it opens. The Codex bridge engineer and security reviewer verify that authorized active-draft edits and export staging do not require repeated confirmation, while final export and forbidden effects remain outside the AI tool surface.
+For five-step navigation changes (Import, Magic Edit, Review, Clips, Export, then the Done screen; ADR 0031), the UX designer and native QA agent verify Review's simple screen separately from the full editor it opens. The Codex bridge engineer and security reviewer verify that authorized active-draft edits and export staging do not require repeated confirmation, while final export and forbidden effects remain outside the AI tool surface.
 
 ## Editorial policy ownership
 

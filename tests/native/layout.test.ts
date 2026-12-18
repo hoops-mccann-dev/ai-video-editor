@@ -248,7 +248,7 @@ try {
       const stages: Array<[string, string]> = [
         ["Import", "record_import"],
         ["Magic Edit", "auto_edit"],
-        ["Refine", "edit"],
+        ["Review", "edit"],
         ["Clips", "clips"],
         ["Export", "export"],
       ];
@@ -422,11 +422,11 @@ try {
         document.getElementById("error")!.hidden = true;
       });
       // The assistant drawer and the source details.
-      await go("Refine", "edit");
+      await go("Review", "edit");
       const claude = page.getByRole("button", { name: "Claude", exact: true });
       if (await claude.isVisible()) {
         await claude.click();
-        await audit(`${tag} / Refine with the Claude drawer`);
+        await audit(`${tag} / Review with the Claude drawer`);
         await shot(
           join(evidence, `${themeId}-${size.replace("@", "x")}-drawer.png`),
         );
@@ -435,7 +435,7 @@ try {
       const details = page.locator("#source-details");
       if (await details.isVisible()) {
         await details.click();
-        await audit(`${tag} / Refine with source details`);
+        await audit(`${tag} / Review with source details`);
         await details.click();
       }
       // Settings, section by section.

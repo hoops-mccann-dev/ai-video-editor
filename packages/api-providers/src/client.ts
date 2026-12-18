@@ -17,6 +17,13 @@ const endpoints = {
     models: "https://api.openai.com/v1/models",
     chat: "https://api.openai.com/v1/chat/completions",
   },
+  // Anthropic's OpenAI-compatible endpoint: the same chat-completions
+  // request and tool-call shapes as the other providers. The key is the
+  // user's own Anthropic API key, never a Claude account credential.
+  anthropic: {
+    models: "https://api.anthropic.com/v1/models",
+    chat: "https://api.anthropic.com/v1/chat/completions",
+  },
   gemini: {
     models: "https://generativelanguage.googleapis.com/v1beta/openai/models",
     chat: "https://generativelanguage.googleapis.com/v1beta/openai/chat/completions",
@@ -386,6 +393,9 @@ export class ApiProviderClient {
         method,
         headers: {
           Authorization: `Bearer ${apiKey}`,
+          ...(provider === "anthropic"
+            ? { "x-api-key": apiKey, "anthropic-version": "2023-06-01" }
+            : {}),
           ...(provider === "gemini"
             ? { "x-goog-api-client": geminiClientHeader }
             : {}),

@@ -6559,7 +6559,7 @@
         },
         "provider": {
           "description": "The AI connection the user chose in the assistant drawer; it makes the story edit after the app tightens pauses and fillers.",
-          "enum": ["claude", "codex", "deepseek", "openai", "gemini"]
+          "enum": ["claude", "codex", "deepseek", "openai", "gemini", "anthropic"]
         }
       }
     },
@@ -6670,7 +6670,7 @@
             "The story edit found nothing more to cut for this preset.",
             "Your AI provider's usage limit was reached. Cuts made so far are kept; run the rough cut again after it resets.",
             "The story edit was skipped. Sign in with your Claude account in Settings, then run the rough cut again.",
-            "The story edit was skipped. Claude Code is too old (2.1.302 or newer is needed): install the latest from claude.com/claude-code, choose Check again in Settings, then run the rough cut again.",
+            "The story edit was skipped. Update Claude Code (Settings, Claude, Update Claude Code), choose Check again, then run the rough cut again.",
             "The story edit was skipped. Claude Code is not installed: install it from claude.com/claude-code, then run the rough cut again.",
             "The story edit was skipped. Claude is not ready: open Settings, choose Check again under Claude, then run the rough cut again.",
             "The story edit was skipped. Sign in to Codex in Settings, then run the rough cut again.",
@@ -6680,7 +6680,9 @@
             "The story edit was skipped. Add your OpenAI API key in Settings, then run the rough cut again.",
             "The story edit was skipped. Choose an OpenAI API model in Settings, then run the rough cut again.",
             "The story edit was skipped. Add your Gemini API key in Settings, then run the rough cut again.",
-            "The story edit was skipped. Choose a Gemini API model in Settings, then run the rough cut again."
+            "The story edit was skipped. Choose a Gemini API model in Settings, then run the rough cut again.",
+            "The story edit was skipped. Add your Claude API key in Settings, then run the rough cut again.",
+            "The story edit was skipped. Choose a Claude API model in Settings, then run the rough cut again."
           ]
         }
       }
@@ -8808,7 +8810,7 @@
             ],
             "properties": {
               "id": {
-                "enum": ["deepseek", "gemini", "openai"]
+                "enum": ["anthropic", "deepseek", "gemini", "openai"]
               },
               "connected": {
                 "type": "boolean"
@@ -8864,7 +8866,7 @@
           "$ref": "#/$defs/codexThreadId"
         },
         "provider": {
-          "enum": ["deepseek", "gemini", "openai"]
+          "enum": ["anthropic", "deepseek", "gemini", "openai"]
         }
       }
     },
@@ -8880,7 +8882,7 @@
           "$ref": "#/$defs/codexThreadId"
         },
         "provider": {
-          "enum": ["deepseek", "gemini", "openai"]
+          "enum": ["anthropic", "deepseek", "gemini", "openai"]
         },
         "text": {
           "type": "string",
@@ -8908,7 +8910,7 @@
           ]
         },
         "provider": {
-          "enum": ["deepseek", "gemini", "openai", null]
+          "enum": ["anthropic", "deepseek", "gemini", "openai", null]
         },
         "messages": {
           "type": "array",
@@ -8977,7 +8979,7 @@
                 "$ref": "#/$defs/codexThreadId"
               },
               "provider": {
-                "enum": ["deepseek", "gemini", "openai"]
+                "enum": ["anthropic", "deepseek", "gemini", "openai"]
               }
             }
           }
@@ -10505,7 +10507,7 @@
           "enum": [
             null,
             "Claude Code is not installed. Install it from claude.com/claude-code, then choose Check again.",
-            "Claude Code is too old (2.1.302 or newer is needed). Install the latest from claude.com/claude-code, then choose Check again.",
+            "Update Claude Code to use the story edit. Choose Update Claude Code, then Check again.",
             "Claude Code could not be started. Check the installation, then choose Check again.",
             "Claude sign-in status could not be read. Choose Check again.",
             "Sign-in did not finish. Choose Sign in with Claude to try again.",

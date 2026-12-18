@@ -16,16 +16,16 @@ A 75 to 90 second launch trailer that looks like a large studio made it: precise
 
 ## Story (about 85 seconds)
 
-| Time | Beat | What the viewer sees |
-| --- | --- | --- |
-| 0:00 to 0:06 | **Open** | Black. A single gold brush stroke draws itself across the frame to a low swell; it settles into the mark and the name URUSHI. |
-| 0:06 to 0:16 | **The problem** | A raw screen recording on a timeline: pauses, "um"s, a wandering cursor. Fast, slightly chaotic, desaturated. A cut on the first beat drop. |
-| 0:16 to 0:32 | **Magic Edit** | One click on "Edit my video". The timeline tightens on the beat, zooms push into what matters, silence disappears. Numbers count up ("14 pauses cut"). |
-| 0:32 to 0:46 | **Finish** | Captions, lower thirds, graphics and transitions arrive, each synced to the music. The assistant chat: "make the music quieter", and it happens. |
-| 0:46 to 0:58 | **Camera and screen** | The speaker's camera and the screen morph between full camera, a corner and screen-only. |
-| 0:58 to 1:08 | **Refine** | The simple screen: What Magic Edit did, six tools, Open full editor. The five themes switch in a quick montage. |
-| 1:08 to 1:16 | **Export** | Export, then the Done screen: "Your video is ready." |
-| 1:16 to 1:25 | **Close** | The mark, the name, one line of text, quiet. |
+| Time         | Beat                  | What the viewer sees                                                                                                                                   |
+| ------------ | --------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| 0:00 to 0:06 | **Open**              | Black. A single gold brush stroke draws itself across the frame to a low swell; it settles into the mark and the name URUSHI.                          |
+| 0:06 to 0:16 | **The problem**       | A raw screen recording on a timeline: pauses, "um"s, a wandering cursor. Fast, slightly chaotic, desaturated. A cut on the first beat drop.            |
+| 0:16 to 0:32 | **Magic Edit**        | One click on "Edit my video". The timeline tightens on the beat, zooms push into what matters, silence disappears. Numbers count up ("14 pauses cut"). |
+| 0:32 to 0:46 | **Finish**            | Captions, lower thirds, graphics and transitions arrive, each synced to the music. The assistant chat: "make the music quieter", and it happens.       |
+| 0:46 to 0:58 | **Camera and screen** | The speaker's camera and the screen morph between full camera, a corner and screen-only.                                                               |
+| 0:58 to 1:08 | **Review**            | The simple screen: What Magic Edit did, six tools, Open full editor. The five themes switch in a quick montage.                                        |
+| 1:08 to 1:16 | **Export**            | Export, then the Done screen: "Your video is ready."                                                                                                   |
+| 1:16 to 1:25 | **Close**             | The mark, the name, one line of text, quiet.                                                                                                           |
 
 The tagline is open; candidates: "Say what you want. Watch it cut." and "Edited for you. Finished by you."
 
@@ -51,14 +51,14 @@ Before any recording is used, sample frames are read to confirm there is no game
 
 Problems found while using the app for the trailer are listed here and fixed in the app.
 
-| Found | Where | Status |
-| --- | --- | --- |
-| A video with irregular frame timing imported but could not become a project (vague error) | Import | Fixed: a difference under one frame is accepted (`92bab32`) |
-| Silent or oddly timed audio made Magic Edit fail | Magic Edit | Fixed (`e9a4b51`) |
-| Screening the owner's two recordings (2026-11-05, contact sheets every 30 s of both): every minute is Hearts of Iron IV mod tooling with the tab titles visible, so none of it can be used under the no-HOI4 rule | Footage | Open: neutral footage needed (see Decisions) |
+| Found                                                                                                                                                                                                             | Where      | Status                                                      |
+| ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------- | ----------------------------------------------------------- |
+| A video with irregular frame timing imported but could not become a project (vague error)                                                                                                                         | Import     | Fixed: a difference under one frame is accepted (`92bab32`) |
+| Silent or oddly timed audio made Magic Edit fail                                                                                                                                                                  | Magic Edit | Fixed (`e9a4b51`)                                           |
+| Screening the owner's two recordings (2026-11-05, contact sheets every 30 s of both): every minute is Hearts of Iron IV mod tooling with the tab titles visible, so none of it can be used under the no-HOI4 rule | Footage    | Open: neutral footage needed (see Decisions)                |
 
 ## Decisions (owner, 2026-11-02)
 
-- **Everything is included:** recording (screen, microphone, camera), Import, Magic Edit, zooms and speed, graphics and captions, transitions, sound and music, camera layouts, the assistant chat that does things in the app, Refine with the simple tools and the full editor, Clips, Export (lossless master and smaller file), the Done screen, the five themes, and the choice of Claude, Codex or an API provider. The 85-second cut shows them in the story order above; nothing is dropped, some are shown briefly.
+- **Everything is included:** recording (screen, microphone, camera), Import, Magic Edit, zooms and speed, graphics and captions, transitions, sound and music, camera layouts, the assistant chat that does things in the app, Review with the simple tools and the full editor, Clips, Export (lossless master and smaller file), the Done screen, the five themes, and the choice of Claude, Codex or an API provider. The 85-second cut shows them in the story order above; nothing is dropped, some are shown briefly.
 - **A social media cut as well, made with the app:** a 30-second vertical (9:16) version produced by the app's own Clips step from the finished trailer, so the feature is shown by being used. A 30-second 16:9 version is cut the same way if wanted.
 - The music approval, the tagline and the cut are still the owner's to approve.

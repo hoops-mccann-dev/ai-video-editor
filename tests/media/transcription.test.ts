@@ -3,12 +3,14 @@ import { createHash } from "node:crypto";
 import {
   mkdir,
   mkdtemp,
+  open,
   readFile,
   rm,
   stat,
   writeFile,
 } from "node:fs/promises";
-import { join, resolve } from "node:path";
+import { tmpdir } from "node:os";
+import { dirname, join, resolve } from "node:path";
 import test from "node:test";
 import {
   assertTranscriptionJobRequest,
@@ -27,6 +29,7 @@ import {
   parseSilenceDetection,
   readSpeechAudioProxy,
   speechAudioProfile,
+  speechModelFilesPresent,
   verifySpeechModelCache,
   TranscriptBuildError,
 } from "../../packages/media-engine/src/transcription.ts";
@@ -407,7 +410,7 @@ test("local model cache rejects unverified bytes and downloader does not follow 
       requested = String(input);
       return {
         ok: false,
-        url: "https://huggingface.co/Xenova/whisper-base/resolve/pinned/onnx/encoder_model_quantized.onnx",
+        url: "https://huggingface.co/Xenova/whisper-small.en/resolve/pinned/onnx/encoder_model_quantized.onnx",
         body: null,
       } as Response;
     }) as typeof fetch;
@@ -417,10 +420,52 @@ test("local model cache rejects unverified bytes and downloader does not follow 
     });
     assert.match(
       requested,
-      /^https:\/\/huggingface\.co\/Xenova\/whisper-base\/resolve\//u,
+      /^https:\/\/huggingface\.co\/Xenova\/whisper-small\.en\/resolve\//u,
     );
   } finally {
     globalThis.fetch = originalFetch;
+    await rm(root, { recursive: true, force: true });
+  }
+});
+
+test("the pinned speech model is the English small model, so transcripts carry a language", () => {
+  assert.equal(localSpeechModel.id, "Xenova/whisper-small.en");
+  assert.match(localSpeechModel.revision, /^[a-f0-9]{40}$/u);
+  assert.equal(localSpeechModel.language, "en");
+  for (const file of localSpeechModel.files)
+    assert.match(file.sha256, /^[a-f0-9]{64}$/u);
+});
+
+test("speechModelFilesPresent needs every pinned file at its pinned size", async () => {
+  const root = await mkdtemp(join(tmpdir(), "speech-present-"));
+  try {
+    assert.equal(await speechModelFilesPresent(root), false);
+    for (const file of localSpeechModel.files) {
+      const path = join(
+        root,
+        localSpeechModel.id,
+        localSpeechModel.revision,
+        file.name,
+      );
+      await mkdir(dirname(path), { recursive: true });
+      const handle = await open(path, "w");
+      await handle.truncate(file.size - 1);
+      await handle.close();
+    }
+    assert.equal(await speechModelFilesPresent(root), false);
+    for (const file of localSpeechModel.files) {
+      const path = join(
+        root,
+        localSpeechModel.id,
+        localSpeechModel.revision,
+        file.name,
+      );
+      const handle = await open(path, "r+");
+      await handle.truncate(file.size);
+      await handle.close();
+    }
+    assert.equal(await speechModelFilesPresent(root), true);
+  } finally {
     await rm(root, { recursive: true, force: true });
   }
 });

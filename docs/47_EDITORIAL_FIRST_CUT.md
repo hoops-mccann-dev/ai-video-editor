@@ -4,13 +4,13 @@ Status: accepted product requirements for later implementation, adapted from the
 
 ## Preferences and boundaries
 
-| Preference | Default and interpretation |
-| --- | --- |
-| Spoken editor cue | `Hey Codex`; configurable per project. Accept only clear contextual/phonetic variants. Historical aliases, including `Hey Borumi`, require explicit opt-in; do not enable them globally. |
-| Camera inset | Prefer bottom-right, moving it whenever it covers meaningful evidence or captions. |
-| Camera-led appearance | Reuse the exact available properties of an approved project layout. Otherwise choose a restrained inset with margins and, where supported, rounded corners and subtle shadow. |
-| Generated graphics | Suggestions only. Creating, rendering, importing, or placing a particular graphic requires a separate explicit asset request. A recorded cue alone is not that request. |
-| Export | Off. Editing and pass checkpoints never authorize final export. |
+| Preference            | Default and interpretation                                                                                                                                                               |
+| --------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Spoken editor cue     | `Hey Codex`; configurable per project. Accept only clear contextual/phonetic variants. Historical aliases, including `Hey Borumi`, require explicit opt-in; do not enable them globally. |
+| Camera inset          | Prefer bottom-right, moving it whenever it covers meaningful evidence or captions.                                                                                                       |
+| Camera-led appearance | Reuse the exact available properties of an approved project layout. Otherwise choose a restrained inset with margins and, where supported, rounded corners and subtle shadow.            |
+| Generated graphics    | Suggestions only. Creating, rendering, importing, or placing a particular graphic requires a separate explicit asset request. A recorded cue alone is not that request.                  |
+| Export                | Off. Editing and pass checkpoints never authorize final export.                                                                                                                          |
 
 Apply this editorial policy within the selected Magic Wand options and authorized range. It complements captions, optional safe speed changes, audio treatment, cursor controls and permitted local B-roll; it does not silently disable those product features or authorize new assets. Existing approved edits and protected material take precedence over general cleanup preferences. A request for a complete re-edit changes scope only where explicitly authorized.
 
@@ -78,16 +78,16 @@ The final report provides measured runtime; removed categories and meaningful re
 
 ## Implementation and acceptance mapping
 
-| Requirement group | Later phase owners | Required evidence |
-| --- | --- | --- |
-| Guides, project context, transcription job lifecycle, scope and synchronization | P2, P5 | Real capability discovery, one transcription request with live polling, blocked/missing prerequisites, independent-source and protected-range rejection |
-| Spoken cue interpretation and meaning-preserving cuts | P5, P10 | Clear/ambiguous/quoted/variant cues, opt-in legacy aliases, final complete redos, unique context retention, all join checks, omission pass, full reread and restore |
-| Shared live pass groups and recovery | P2, P5, P7, P8 | Atomicity, stale sequence/hash rejection, undo/inverse, interruption, failed-batch rollback and truthful checkpoint state |
-| Deliberate layouts and suggestion-only graphics | P8, P10 | Approved-property reuse, occlusion and three-point checks, final-time prompt completeness, no asset side effects without separate authorization |
-| Named zoom targets and framing | P7, P10 | Purpose/range/scale evidence, cursor/fixed choice, overlap rejection, rests, boundary/midpoint/interior renders and protected-edit checks |
-| Final visual QA, counts, fidelity and export boundary | P9, P10 | Whole-video scans plus precise/A/V review, actual committed counts, immutable hashes, canonical sample equality, analysis/master separation and explicit export action |
+| Requirement group                                                               | Later phase owners | Required evidence                                                                                                                                                      |
+| ------------------------------------------------------------------------------- | ------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Guides, project context, transcription job lifecycle, scope and synchronization | P2, P5             | Real capability discovery, one transcription request with live polling, blocked/missing prerequisites, independent-source and protected-range rejection                |
+| Spoken cue interpretation and meaning-preserving cuts                           | P5, P10            | Clear/ambiguous/quoted/variant cues, opt-in legacy aliases, final complete redos, unique context retention, all join checks, omission pass, full reread and restore    |
+| Shared live pass groups and recovery                                            | P2, P5, P7, P8     | Atomicity, stale sequence/hash rejection, undo/inverse, interruption, failed-batch rollback and truthful checkpoint state                                              |
+| Deliberate layouts and suggestion-only graphics                                 | P8, P10            | Approved-property reuse, occlusion and three-point checks, final-time prompt completeness, no asset side effects without separate authorization                        |
+| Named zoom targets and framing                                                  | P7, P10            | Purpose/range/scale evidence, cursor/fixed choice, overlap rejection, rests, boundary/midpoint/interior renders and protected-edit checks                              |
+| Final visual QA, counts, fidelity and export boundary                           | P9, P10            | Whole-video scans plus precise/A/V review, actual committed counts, immutable hashes, canonical sample equality, analysis/master separation and explicit export action |
 
-The shared draft reducer now supports reversible half-open ripple cuts across ordered source fragments, including source joins, and exact restoration of one missing half-open source-time interval from an immutable baseline source. It records complete before/after clip maps, replays and undoes each operation, and preserves immutable source files. The native Refine stage exposes manual in/out marks, exact source-range restore, text-only transcript word correction, and an explicit selected-word structural cut when the range maps continuously to one current clip; guarded Codex and fixed API-provider tools use the shared non-transcript reducers. Main can record a structural-only checkpoint for the current manual group from validated timeline, journal and managed-source evidence, but this is not an editorial pass checkpoint. Automatic meaning-aware transcript selection, synchronized source sets, meaning checks, rendered A/V join review, omission pass, and automatic first cut remain unimplemented. This adaptation does not change P1 completion status or claim an editorial edit of the user-supplied video.
+The shared draft reducer now supports reversible half-open ripple cuts across ordered source fragments, including source joins, and exact restoration of one missing half-open source-time interval from an immutable baseline source. It records complete before/after clip maps, replays and undoes each operation, and preserves immutable source files. The native Review stage exposes manual in/out marks, exact source-range restore, text-only transcript word correction, and an explicit selected-word structural cut when the range maps continuously to one current clip; guarded Codex and fixed API-provider tools use the shared non-transcript reducers. Main can record a structural-only checkpoint for the current manual group from validated timeline, journal and managed-source evidence, but this is not an editorial pass checkpoint. Automatic meaning-aware transcript selection, synchronized source sets, meaning checks, rendered A/V join review, omission pass, and automatic first cut remain unimplemented. This adaptation does not change P1 completion status or claim an editorial edit of the user-supplied video.
 
 The guarded `cut.delete_ranges` primitive now accepts a confirmed, nonoverlapping descending batch of 2–16 output-time intervals and persists it as one reversible transaction. The app does not choose those ranges or mark the spoken pass verified. Synthetic and private supplied-footage native runs prove structural application, preview mapping, shared Undo and reopen; they do not prove meaning-preserving cleanup or listened A/V joins.
 

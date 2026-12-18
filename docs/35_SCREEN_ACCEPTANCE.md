@@ -47,9 +47,9 @@
 - Live changes appear in the draft and history.
 - Stop and Undo remain visible.
 
-## S08 Refine and the full editor
+## S08 Review and the full editor
 
-- Refine: the video uses the available width (no small box with black bars), the six tools are never cut off at 800 px window height, and Open full editor opens every existing tool with a Done button back.
+- Review: the video uses the available width (no small box with black bars), the six tools are never cut off at 800 px window height, and Open full editor opens every existing tool with a Done button back.
 - Preview is visually dominant.
 - The timeline shows only tracks that contain content.
 - One tool or inspector is open.
@@ -64,7 +64,7 @@
 
 ## S10 What Magic Edit did
 
-- Review is not a step (ADR 0031). The list in Refine shows plain one-line rows built from the draft's own transaction records.
+- Review is not a step (ADR 0031). The list in Review shows plain one-line rows built from the draft's own transaction records.
 - The draft check runs by itself when exporting and speaks only on a problem; a failed check stops the export with one plain message.
 - Technical evidence is optional.
 
@@ -85,7 +85,7 @@
 
 ## S14 Clips (step 4)
 
-- Clips is its own step between Refine and Export (ADR 0031). It offers one **Find clips** button until clips exist, then selectable clip cards with a short title and length.
+- Clips is its own step between Review and Export (ADR 0031). It offers one **Find clips** button until clips exist, then selectable clip cards with a short title and length.
 - Skip (or Continue once a clip is saved) always works; making clips is never required to export.
 - "Make N clips" makes only the selected clips; each is rendered by the Rust engine when present, otherwise by the TypeScript path, with a plain message and one retry on failure.
 - Face-following framing is used for Fill when a face is found; corner webcam bubbles are ignored; with no face the fixed crop is kept.
