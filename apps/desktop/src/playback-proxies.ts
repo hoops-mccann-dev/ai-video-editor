@@ -1,9 +1,11 @@
 import { access, mkdir } from "node:fs/promises";
 import { join } from "node:path";
 import {
+  canCopyVideo,
   createPlaybackProxy,
   needsPlaybackProxy,
   proxyEncoder,
+  proxyExtension,
   proxyMime,
   type ProxyEncoder,
 } from "../../../packages/media-engine/src/proxy.ts";
@@ -93,16 +95,21 @@ export class DesktopPlaybackProxies {
           current.status = "ready";
           return;
         }
-        const encoder = await this.chosenEncoder();
+        // A screen recorder's H.264 picture is copied as it is and only the
+        // sound is encoded (seconds); anything else is decoded, on the
+        // graphics hardware when possible, and re-encoded small.
+        const copyVideo = canCopyVideo(source.probe);
+        const encoder = copyVideo ? "h264" : await this.chosenEncoder();
         await mkdir(this.root, { recursive: true, mode: 0o700 });
         await createPlaybackProxy({
           ffmpeg: this.ffmpeg,
           input: source.path,
           output: join(
             this.root,
-            `${source.sha256}.${encoder === "h264" ? "mp4" : "webm"}`,
+            `${source.sha256}.${proxyExtension({ encoder, copyVideo })}`,
           ),
           encoder,
+          copyVideo,
           hasAudio: hasAudio(source.probe),
           durationUs: durationUs(source.probe),
           signal: this.controller.signal,

@@ -82,9 +82,11 @@ import {
 } from "../../../packages/recorder/src/take-test.ts";
 import {
   createPlaybackProxy,
+  canCopyVideo,
   needsPlaybackProxy,
   proxyEncoder,
-  proxyMime,
+  proxyExtension,
+  proxyMimeFor,
 } from "../../../packages/media-engine/src/proxy.ts";
 import type { MediaSummary } from "../../../packages/domain/src/library.ts";
 import {
@@ -1772,20 +1774,24 @@ export class DesktopRecorder {
     if (!cameraPath && !needsPlaybackProxy(streams.probe))
       return { path: take, mime: "video/x-matroska" };
     try {
-      const encoder = await proxyEncoder(this.ffmpeg);
+      // The picture of a take with no camera over it is copied when it is
+      // plain H.264; otherwise it is decoded and re-encoded small.
+      const copyVideo = !cameraPath && canCopyVideo(streams.probe);
+      const encoder = copyVideo ? "h264" : await proxyEncoder(this.ffmpeg);
       const output = join(
         directory,
-        `preview.${encoder === "h264" ? "mp4" : "webm"}`,
+        `preview.${proxyExtension({ encoder, copyVideo })}`,
       );
       await createPlaybackProxy({
         ffmpeg: this.ffmpeg,
         input: take,
         output,
         encoder,
+        copyVideo,
         hasAudio: streams.hasAudio,
         durationUs: streams.durationUs,
       });
-      return { path: output, mime: proxyMime(encoder) };
+      return { path: output, mime: proxyMimeFor({ encoder, copyVideo }) };
     } catch {
       return null;
     }
