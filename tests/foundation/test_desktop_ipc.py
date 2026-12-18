@@ -795,6 +795,37 @@ class DesktopIpcContractTests(unittest.TestCase):
         for wrong in [{}, {'schema_version': '1.0', 'note': 'x' * 201}, {'schema_version': '1.0', 'time_us': 1}]:
             self.invalid({'channel': 'obs:mark', 'payload': wrong, 'response': {'ok': True, 'value': view}})
 
+    def test_openscreen_recorder_channels(self):
+        view = {'state': 'ready', 'installed': True, 'imported': None, 'message': None}
+        imported = {'media_id': '3b241101-e2bb-4255-8caf-4136c566a962', 'name': 'recording-1.mp4',
+                    'duration_us': 60030000}
+        for channel in ['openscreen:status', 'openscreen:stop']:
+            for value in [view, dict(view, state='missing', installed=False),
+                          dict(view, state='recording'), dict(view, imported=imported, message='Done.')]:
+                self.valid({'channel': channel, 'response': {'ok': True, 'value': value}})
+            self.valid({'channel': channel, 'response': {'ok': False, 'message': 'x'}})
+            for wrong in [dict(view, state='idle'), dict(view, path='C:/x.mp4'),
+                          dict(view, imported=dict(imported, path='C:/x.mp4')),
+                          dict(view, imported=dict(imported, media_id='x')), dict(view, message='m' * 301)]:
+                self.invalid({'channel': channel, 'response': {'ok': True, 'value': wrong}})
+        sources = {'displays': [{'index': 0, 'id': 'screen:0:0', 'name': 'Screen 1'}],
+                   'windows': [{'id': 'window:1', 'name': 'Editor'}], 'microphones': [{'label': 'Desk mic'}]}
+        self.valid({'channel': 'openscreen:sources', 'response': {'ok': True, 'value': sources}})
+        self.valid({'channel': 'openscreen:sources', 'response': {'ok': True, 'value': dict(sources, displays=[])}})
+        for wrong in [dict(sources, cameras=[]), dict(sources, microphones=[{'label': 'm', 'deviceId': 'd'}]),
+                      dict(sources, displays=[{'index': -1, 'id': 'a', 'name': 'b'}])]:
+            self.invalid({'channel': 'openscreen:sources', 'response': {'ok': True, 'value': wrong}})
+        for good in [{'schema_version': '1.0', 'display': 0}, {'schema_version': '1.0', 'window': 'Editor'},
+                     {'schema_version': '1.0', 'display': 1, 'system_audio': True, 'mic_device': 'Desk'}]:
+            self.valid({'channel': 'openscreen:start', 'payload': good, 'response': {'ok': True, 'value': view}})
+        for wrong in [{}, {'schema_version': '1.0'}, {'schema_version': '1.0', 'display': 0, 'window': 'x'},
+                      {'schema_version': '1.0', 'display': 32}, {'schema_version': '1.0', 'display': 0, 'camera': True},
+                      {'schema_version': '1.0', 'display': 0, 'camera_device': 'x'},
+                      {'schema_version': '1.0', 'display': 0, 'project': 'C:/x.openscreen'},
+                      {'schema_version': '1.0', 'display': 0, 'mic_device': ''},
+                      {'schema_version': '1.0', 'window': 'a\x00b'}]:
+            self.invalid({'channel': 'openscreen:start', 'payload': wrong, 'response': {'ok': True, 'value': view}})
+
     def test_youtube_upload_channels(self):
         request = {'schema_version': '1.0', 'project_id': 'project-1', 'kind': 'video', 'subject_id': 'project-1'}
         receipt = {'video_id': 'abcDEF123_-', 'url': 'https://youtu.be/abcDEF123_-', 'title': 'Trailer',

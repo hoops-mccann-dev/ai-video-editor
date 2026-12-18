@@ -13,6 +13,16 @@ import {
 } from "../../../packages/domain/src/obs-bridge.ts";
 import { obsRecordingImporter } from "./obs-import.ts";
 import {
+  OpenscreenError,
+  OpenscreenRecorder,
+} from "../../../packages/recorder/src/openscreen.ts";
+import {
+  assertOpenscreenSourcesView,
+  assertOpenscreenStartRequest,
+  assertOpenscreenView,
+} from "../../../packages/domain/src/openscreen.ts";
+import { openscreenRecordingImporter } from "./openscreen-import.ts";
+import {
   assertRecordingMarkRequest,
   markersOnTimeline,
 } from "../../../packages/domain/src/recording-markers.ts";
@@ -464,6 +474,8 @@ let servicesClosed = false;
 let recorder: DesktopRecorder | undefined;
 // The optional OBS bridge (B6); undefined until the handlers are set up.
 let obsBridge: ObsBridge | undefined;
+// OpenScreen as a recorder (ADR 0034); undefined until the handlers are set up.
+let openscreenRecorder: OpenscreenRecorder | undefined;
 let playbackProxies: DesktopPlaybackProxies | undefined;
 let stemPreviews: DesktopStemPreviews | undefined;
 let waveforms: DesktopWaveforms | undefined;
@@ -503,6 +515,7 @@ app.on("before-quit", (event) => {
         .then(() => exports?.close()),
       Promise.resolve().then(() => recorder?.cancel()),
       Promise.resolve().then(() => obsBridge?.disconnect()),
+      Promise.resolve().then(() => openscreenRecorder?.dispose()),
       // The dialog's camera picture and level meters never outlive the app.
       Promise.resolve().then(() => recorder?.close()),
       Promise.resolve().then(() => playbackProxies?.close()),
@@ -2017,6 +2030,49 @@ async function start(): Promise<void> {
   register(channels.obsMark, async (request) => {
     assertRecordingMarkRequest(request);
     return obsWork(() => obs.mark(request.note ?? null));
+  });
+  // OpenScreen as a recorder (ADR 0034): its windowless command line, with
+  // the project files of each take in a folder Urushi owns.
+  const openscreen = new OpenscreenRecorder({
+    workRoot: path.join(userData, "openscreen"),
+    importRecording: openscreenRecordingImporter({ library }),
+  });
+  openscreenRecorder = openscreen;
+  const openscreenWork = async (
+    work: () => Promise<unknown>,
+    check: (v: unknown) => void,
+  ) => {
+    try {
+      const value = await work();
+      check(value);
+      return value;
+    } catch (error) {
+      if (error instanceof OpenscreenError)
+        throw new UserFacingError(error.message);
+      throw error;
+    }
+  };
+  register(channels.openscreenStatus, async (request) => {
+    assertEmptyRequest(request);
+    return openscreenWork(() => openscreen.status(), assertOpenscreenView);
+  });
+  register(channels.openscreenSources, async (request) => {
+    assertEmptyRequest(request);
+    return openscreenWork(
+      () => openscreen.sources(),
+      assertOpenscreenSourcesView,
+    );
+  });
+  register(channels.openscreenStart, async (request) => {
+    assertOpenscreenStartRequest(request);
+    return openscreenWork(
+      () => openscreen.start(request),
+      assertOpenscreenView,
+    );
+  });
+  register(channels.openscreenStop, async (request) => {
+    assertEmptyRequest(request);
+    return openscreenWork(() => openscreen.stop(), assertOpenscreenView);
   });
   // Leftovers of an export or picture render that was interrupted last time.
   void sweepTemporaryFolders().catch(() => undefined);

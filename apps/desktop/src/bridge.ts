@@ -120,6 +120,11 @@ import type {
   ObsConnectRequest,
   ObsView,
 } from "../../../packages/domain/src/obs-bridge.ts";
+import type {
+  OpenscreenSourcesView,
+  OpenscreenStartRequest,
+  OpenscreenView,
+} from "../../../packages/domain/src/openscreen.ts";
 import type { RecordingTestView } from "../../../packages/domain/src/recording-test.ts";
 import type {
   ExportProjectRequest,
@@ -404,6 +409,17 @@ export interface DesktopBridge {
   resumeObs(): Promise<Reply<ObsView>>;
   markObs(request: RecordingMarkRequest): Promise<Reply<ObsView>>;
   /**
+   * OpenScreen as a recorder (ADR 0034): the person's installed OpenScreen,
+   * driven through its windowless command line. Stopping returns once the
+   * finished take is imported as a normal recording.
+   */
+  getOpenscreen(): Promise<Reply<OpenscreenView>>;
+  getOpenscreenSources(): Promise<Reply<OpenscreenSourcesView>>;
+  startOpenscreen(
+    request: OpenscreenStartRequest,
+  ): Promise<Reply<OpenscreenView>>;
+  stopOpenscreen(): Promise<Reply<OpenscreenView>>;
+  /**
    * Records a five-second test take with exactly these settings, measures it
    * and returns the one-line result; `take_id` names the copy the page plays
    * from `recording-test/<take_id>/preview`. The test is refused like a real
@@ -666,6 +682,10 @@ export const channels = Object.freeze({
   obsPause: "obs:pause",
   obsResume: "obs:resume",
   obsMark: "obs:mark",
+  openscreenStatus: "openscreen:status",
+  openscreenSources: "openscreen:sources",
+  openscreenStart: "openscreen:start",
+  openscreenStop: "openscreen:stop",
   recordingTest: "recording:test",
   recordingTestClear: "recording:test-clear",
   recordingPause: "recording:pause",

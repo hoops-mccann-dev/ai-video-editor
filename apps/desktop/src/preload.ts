@@ -154,6 +154,11 @@ import {
   assertObsConnectRequest,
   assertObsView,
 } from "../../../packages/domain/src/obs-bridge.ts";
+import {
+  assertOpenscreenSourcesView,
+  assertOpenscreenStartRequest,
+  assertOpenscreenView,
+} from "../../../packages/domain/src/openscreen.ts";
 import { assertRecordingTestView } from "../../../packages/domain/src/recording-test.ts";
 import {
   assertExportProjectRequest,
@@ -681,6 +686,16 @@ const bridge: DesktopBridge = {
     assertRecordingMarkRequest(request);
     return invoke(channels.obsMark, request, assertObsView);
   },
+  getOpenscreen: () =>
+    invoke(channels.openscreenStatus, undefined, assertOpenscreenView),
+  getOpenscreenSources: () =>
+    invoke(channels.openscreenSources, undefined, assertOpenscreenSourcesView),
+  startOpenscreen: (request) => {
+    assertOpenscreenStartRequest(request);
+    return invoke(channels.openscreenStart, request, assertOpenscreenView);
+  },
+  stopOpenscreen: () =>
+    invoke(channels.openscreenStop, undefined, assertOpenscreenView),
   testRecording: (request) => {
     assertRecordingStartRequest(request);
     return invoke(channels.recordingTest, request, assertRecordingTestView);
