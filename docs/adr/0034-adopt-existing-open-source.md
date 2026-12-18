@@ -17,4 +17,4 @@ Our own effort goes to integration, interoperability between the adopted project
 - A new feature first names the existing project that provides it. Building it ourselves needs a written reason.
 - Licences are checked before adoption, and the notices ship with the app.
 - ADR 0032 (more engines written by us in Rust) stays on hold under this rule.
-- Replacement work is scheduled only after the owner has recorded with the current release and given feedback.
+- Replacement work happens on a branch. It merges only after it passes the same native user pass as the release the owner records with, so that build never breaks.
