@@ -63,12 +63,63 @@ export function proxyMime(encoder: ProxyEncoder): string {
   return encoder === "h264" ? "video/mp4" : "video/webm";
 }
 
+const copyableProfiles = new Set([
+  "baseline",
+  "constrained baseline",
+  "main",
+  "high",
+]);
+
+/**
+ * True when the picture can be copied into an MP4 as it is: 8-bit 4:2:0
+ * H.264 of a profile every Chromium decodes, which is what a screen recorder
+ * writes. Then only a sound Chromium cannot play (PCM) needs encoding, which
+ * takes seconds. The result is then a different container around the same
+ * encoded frames, so frame times and picture are the source's own. Anything
+ * else (HEVC, 10-bit, 4:4:4, lossless) is decoded and re-encoded.
+ */
+export function canCopyVideo(probe: unknown): boolean {
+  const video = streams(probe).find((stream) => stream.codec_type === "video");
+  if (!video || video.codec_name !== "h264") return false;
+  if (video.pix_fmt !== "yuv420p" && video.pix_fmt !== "yuvj420p") return false;
+  if (!copyableProfiles.has(String(video.profile ?? "").toLowerCase()))
+    return false;
+  const field = String(video.field_order ?? "progressive");
+  if (field !== "progressive" && field !== "unknown") return false;
+  return (
+    Number(video.width) <= 3840 &&
+    Number(video.height) <= 2160 &&
+    Number(video.width) > 0
+  );
+}
+
+/** The copy's file extension: a copied picture is always MP4. */
+export function proxyExtension(options: {
+  encoder: ProxyEncoder;
+  copyVideo?: boolean;
+}): "mp4" | "webm" {
+  return options.copyVideo || options.encoder === "h264" ? "mp4" : "webm";
+}
+
+/** The MIME type of the copy `proxyExtension` names. */
+export function proxyMimeFor(options: {
+  encoder: ProxyEncoder;
+  copyVideo?: boolean;
+}): string {
+  return proxyExtension(options) === "mp4" ? "video/mp4" : "video/webm";
+}
+
 export function proxyArguments(options: {
   input: string;
   output: string;
   encoder: ProxyEncoder;
   hasAudio: boolean;
+  /** Copy the encoded H.264 picture; only the sound is encoded (MP4). */
+  copyVideo?: boolean;
+  /** Let FFmpeg decode on the graphics hardware when it can. */
+  hardwareDecode?: boolean;
 }): string[] {
+  if (options.copyVideo) return remuxArguments(options);
   const video =
     options.encoder === "h264"
       ? [
@@ -116,6 +167,14 @@ export function proxyArguments(options: {
     "error",
     "-progress",
     "pipe:1",
+    // The picture is decoded on the graphics hardware when that works (the
+    // decoder, not the scaler, is the slow part for HEVC); FFmpeg falls back
+    // to software for anything the hardware cannot decode, and the scaler
+    // then sees the same frames either way. Windows asks for Direct3D 11
+    // (measured about 1.3 times faster than "auto", which picks DXVA2).
+    ...(options.hardwareDecode
+      ? ["-hwaccel", process.platform === "win32" ? "d3d11va" : "auto"]
+      : []),
     "-i",
     options.input,
     "-map",
@@ -142,6 +201,35 @@ export function proxyArguments(options: {
   ];
 }
 
+function remuxArguments(options: {
+  input: string;
+  output: string;
+  hasAudio: boolean;
+}): string[] {
+  return [
+    "-hide_banner",
+    "-nostdin",
+    "-loglevel",
+    "error",
+    "-progress",
+    "pipe:1",
+    "-i",
+    options.input,
+    "-map",
+    "0:v:0",
+    ...(options.hasAudio
+      ? ["-map", "0:a:0", "-c:a", "aac", "-b:a", "128k"]
+      : []),
+    "-c:v",
+    "copy",
+    "-f",
+    "mp4",
+    "-movflags",
+    "+faststart",
+    options.output,
+  ];
+}
+
 /**
  * Writes the proxy beside `output` and renames it into place when complete,
  * so a partial file is never served.
@@ -153,11 +241,32 @@ export async function createPlaybackProxy(options: {
   encoder: ProxyEncoder;
   hasAudio: boolean;
   durationUs: number;
+  copyVideo?: boolean;
+  /** Try graphics-hardware decoding first (default), then software. */
+  hardwareDecode?: boolean;
   signal?: AbortSignal;
   onProgress?: (fraction: number) => void;
 }): Promise<void> {
   const partial = `${options.output}.partial`;
-  const args = proxyArguments({ ...options, output: partial });
+  const useHardware = options.hardwareDecode ?? !options.copyVideo;
+  try {
+    await runProxy(options, partial, useHardware && !options.copyVideo);
+  } catch (error) {
+    if (!useHardware || options.copyVideo || options.signal?.aborted)
+      throw error;
+    // A driver that cannot decode this picture: do it in software.
+    await runProxy(options, partial, false);
+  }
+  await rename(partial, options.output);
+  options.onProgress?.(1);
+}
+
+async function runProxy(
+  options: Parameters<typeof createPlaybackProxy>[0],
+  partial: string,
+  hardwareDecode: boolean,
+): Promise<void> {
+  const args = proxyArguments({ ...options, output: partial, hardwareDecode });
   await new Promise<void>((resolve, reject) => {
     const child = spawn(options.ffmpeg, args, {
       shell: false,
@@ -186,6 +295,4 @@ export async function createPlaybackProxy(options: {
     await rm(partial, { force: true }).catch(() => undefined);
     throw error;
   });
-  await rename(partial, options.output);
-  options.onProgress?.(1);
 }
