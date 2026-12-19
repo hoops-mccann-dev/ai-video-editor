@@ -309,6 +309,7 @@ class SpeechWorkerClient {
     sourceStartUs: number;
     transcriptId: string;
     modelSha256: string;
+    speechWords: string[];
     signal: AbortSignal;
   }): Promise<LocalTranscript> {
     const pending = this.waitFor(
@@ -324,6 +325,7 @@ class SpeechWorkerClient {
       sourceStartUs: request.sourceStartUs,
       transcriptId: request.transcriptId,
       modelSha256: request.modelSha256,
+      speechWords: request.speechWords,
     });
     const result = await pending;
     if (result.type === "worker-error")
@@ -519,13 +521,17 @@ export class DesktopTranscriptionManager {
   private readonly baselines = new Map<string, Baseline>();
   private readonly results = new Map<string, TranscriptionSourceResult[]>();
   private readonly jobs = new Map<string, RunningTranscription>();
+  private readonly speechWords: () => Promise<string[]>;
 
   constructor(options: {
     projects: ProjectStore;
     library: MediaLibrary;
     userData: string;
     workerPath: string;
+    /** Words the person expects in their videos (Settings). */
+    speechWords?: () => Promise<string[]>;
   }) {
+    this.speechWords = options.speechWords ?? (async () => []);
     this.projects = options.projects;
     this.library = options.library;
     this.store = new TranscriptResultStore(
@@ -815,6 +821,7 @@ export class DesktopTranscriptionManager {
           sourceStartUs: prepared.sourceStartUs,
           transcriptId: `transcript-${randomUUID()}`,
           modelSha256,
+          speechWords: await this.speechWords().catch(() => []),
           signal: state.controller.signal,
         });
         const result: TranscriptionSourceResult = {

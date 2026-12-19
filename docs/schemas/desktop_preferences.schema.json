@@ -300,6 +300,11 @@
           ]
         }
       }
+    },
+    "speechWords": {
+      "type": "string",
+      "maxLength": 400,
+      "description": "Words to expect in the person's videos (names, game titles, jargon), comma or line separated. The local speech model is prompted with them, and words it heard get this spelling."
     }
   }
 }

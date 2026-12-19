@@ -1606,6 +1606,16 @@
             <option value="1.5">150%</option>
             <option value="2">200%</option>
           </select>
+          <label for="speech-words">Words in your videos</label
+          ><textarea
+            id="speech-words"
+            rows="2"
+            maxlength="400"
+            placeholder="Names, game titles, jargon, separated by commas"
+          ></textarea>
+          <p class="field-note">
+            The transcript spells these as you write them.
+          </p>
         </div>
         <section id="claude-settings" aria-label="Claude account" hidden>
           <p id="claude-account" role="status"></p>
@@ -2282,7 +2292,8 @@
               ><span id="record-size-lossless"></span>
             </p>
             <p id="record-quality-note" class="muted" hidden>
-              This computer has no video encoder for the smaller format.
+              Urushi cannot record on this computer: none of its video encoders
+              works here, and it does not record uncompressed video.
             </p>
             <label for="record-planned" class="field-label"
               >Planned length</label

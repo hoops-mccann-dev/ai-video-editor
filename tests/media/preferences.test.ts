@@ -150,3 +150,14 @@ test("changed shortcuts are kept with the other settings, and every shortcut cha
   );
   await assert.rejects(new PreferencesStore(root).read());
 });
+
+test("the words list for the transcript is a short plain string", () => {
+  assertPreferences({ interfaceScale: 1, speechWords: "Hearts of Iron, HOI4" });
+  assert.throws(() =>
+    assertPreferences({ interfaceScale: 1, speechWords: "x".repeat(401) }),
+  );
+  assert.throws(() =>
+    assertPreferences({ interfaceScale: 1, speechWords: "a\u0000b" }),
+  );
+  assert.throws(() => assertPreferences({ interfaceScale: 1, speechWords: 4 }));
+});

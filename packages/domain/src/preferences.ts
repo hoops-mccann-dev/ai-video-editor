@@ -30,6 +30,12 @@ export interface Preferences {
    * decision U-009, docs/06).
    */
   recordingFormat?: RecordingFormatPreference;
+  /**
+   * Words to expect in the person's videos (names, game titles, jargon),
+   * comma or line separated, at most 400 characters: the speech model is
+   * prompted with them and gives words it heard the same spelling.
+   */
+  speechWords?: string;
 }
 
 export interface RecordingFormatPreference {
@@ -89,7 +95,8 @@ export function assertPreferences(
         key !== "assetPolicy" &&
         key !== "theme" &&
         key !== "shortcuts" &&
-        key !== "recordingFormat",
+        key !== "recordingFormat" &&
+        key !== "speechWords",
     ) ||
     !Object.hasOwn(value, "interfaceScale") ||
     !("interfaceScale" in value) ||
@@ -106,6 +113,13 @@ export function assertPreferences(
   if ("shortcuts" in value) assertShortcutChoices(value.shortcuts);
   if ("recordingFormat" in value)
     assertRecordingFormatPreference(value.recordingFormat);
+  if (
+    "speechWords" in value &&
+    (typeof value.speechWords !== "string" ||
+      value.speechWords.length > 400 ||
+      /[\u0000-\u0008\u000b-\u001f\u007f]/u.test(value.speechWords))
+  )
+    throw new Error("Keep the words list under 400 characters.");
 }
 
 /** The asset policy in effect: any material unless the user chose otherwise. */

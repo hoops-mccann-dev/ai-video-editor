@@ -1,24 +1,28 @@
 import { spawn } from "node:child_process";
 import {
   encoderCodec,
+  encoderPixelFormat,
   type HardwareEncoder,
   type VideoCodec,
 } from "./capture.ts";
 
 /**
- * Hardware video encoder detection for the small "high quality" recording
- * preset. The bundled FFmpeg is the LGPL build, which has no software H.264
- * encoder, so a computer without a working hardware encoder records lossless
- * (or not at all in the small preset); it never falls back silently.
+ * Video encoder detection for the small recording formats. The hardware
+ * encoders come first; OpenH264, the software H.264 encoder in the bundled
+ * LGPL FFmpeg, is the last H.264 choice, so a computer without a working
+ * hardware encoder still records the small format (it is not offered
+ * lossless). It never falls back silently: the chosen encoder is the one the
+ * probe below opened.
  *
  * `ffmpeg -encoders` only says what the build contains: this FFmpeg lists
  * NVENC and Quick Sync on a computer with neither GPU. So each candidate that
  * is listed is opened once on a tiny synthetic picture, in the preference
- * order AMD (AMF), NVIDIA (NVENC), Intel (Quick Sync), and the first that
- * encodes is the one for that codec.
+ * order AMD (AMF), NVIDIA (NVENC), Intel (Quick Sync), x264 (where the build
+ * has it), OpenH264, and the
+ * first that encodes is the one for that codec.
  */
 export const hardwareEncoderOrder: Record<VideoCodec, HardwareEncoder[]> = {
-  h264: ["h264_amf", "h264_nvenc", "h264_qsv"],
+  h264: ["h264_amf", "h264_nvenc", "h264_qsv", "libx264", "libopenh264"],
   hevc: ["hevc_amf", "hevc_nvenc", "hevc_qsv"],
 };
 
@@ -58,7 +62,7 @@ export function encoderProbeArguments(encoder: HardwareEncoder): string[] {
     "-frames:v",
     "3",
     "-pix_fmt",
-    "nv12",
+    encoderPixelFormat(encoder),
     "-c:v",
     encoder,
     "-f",

@@ -842,3 +842,48 @@ test(
     }
   },
 );
+
+test("software H.264 (x264, then OpenH264) records the small format where no hardware encoder works", async () => {
+  const names = [
+    listing,
+    " V....D libx264             libx264 H.264 / AVC (codec h264)",
+    " V....D libopenh264         OpenH264 H.264 (codec h264)",
+  ].join("\n");
+  // The Windows build has OpenH264 only.
+  const lgpl = fakeRunner(
+    ["libopenh264"],
+    listing + "\n V....D libopenh264  OpenH264 (codec h264)\n",
+  );
+  assert.deepEqual(await detectHardwareEncoders("ffmpeg", lgpl.runner), {
+    h264: "libopenh264",
+    hevc: null,
+  });
+  // A build with x264 prefers it; hardware still comes first.
+  const gpl = fakeRunner(["libx264", "libopenh264"], names);
+  assert.equal(
+    (await detectHardwareEncoders("ffmpeg", gpl.runner)).h264,
+    "libx264",
+  );
+  const amd = fakeRunner(["h264_amf", "libx264"], names);
+  assert.equal(
+    (await detectHardwareEncoders("ffmpeg", amd.runner)).h264,
+    "h264_amf",
+  );
+  // The software encoders take planar 4:2:0 and keep closed one-second groups.
+  const openh264 = hardwareEncoderArguments("libopenh264", 16, 30);
+  assert.deepEqual(openh264.slice(0, 2), ["-c:v", "libopenh264"]);
+  assert.ok(openh264.join(" ").includes("-qmin 16 -qmax 16"));
+  assert.ok(openh264.join(" ").includes("-g 30"));
+  const x264 = hardwareEncoderArguments("libx264", 16, 60);
+  assert.ok(x264.join(" ").includes("-qp 16 -bf 0 -sc_threshold 0 -g 60"));
+  assert.match(
+    screenFilter({
+      format: { quality: "high_quality", encoder: "libopenh264" },
+    }),
+    /format=yuv420p$/u,
+  );
+  assert.match(
+    screenFilter({ format: { quality: "high_quality", encoder: "h264_amf" } }),
+    /format=nv12$/u,
+  );
+});

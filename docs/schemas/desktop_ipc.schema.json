@@ -8076,6 +8076,11 @@
           "enum": ["any", "copyright_free"],
           "description": "Which media Claude may use: any material including copyrighted (the default when absent) or copyright-free material only."
         },
+        "speechWords": {
+          "type": "string",
+          "maxLength": 400,
+          "description": "Words to expect in the person's videos (names, game titles, jargon), comma or line separated. The local speech model is prompted with them, and words it heard get this spelling."
+        },
         "theme": {
           "description": "The interface theme (ADR 0024). Light Canvas when absent. A custom theme holds exactly four #rrggbb colours and a layout; the palette is derived from them in the renderer's style sheet. Custom colours must keep text readable (contrast 4.5:1 on the background and cards, 3:1 for white on the accent).",
           "oneOf": [

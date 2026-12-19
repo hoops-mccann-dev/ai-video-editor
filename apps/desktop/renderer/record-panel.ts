@@ -274,6 +274,9 @@ export function setupRecordPanel(options: {
   let checkSequence = 0;
   /** The quality and frame rate in the form. */
   let choice: QualityChoice | null = null;
+  // The labelled synthetic capture of the native tests has no encoder and
+  // records lossless test takes; a real computer never does.
+  let syntheticLossless = false;
   /** The stored preference, so a choice the computer forces is not saved. */
   let stored: RecordingFormatPreference = effectiveRecordingFormat({
     interfaceScale: 1,
@@ -290,6 +293,7 @@ export function setupRecordPanel(options: {
       unavailable ||
       checkBlocked ||
       !selectedDisplay ||
+      ((choice?.losslessOnly ?? false) && !syntheticLossless) ||
       (useWindow && !windowSelect.value);
     // A test is refused for the same reasons as a take.
     testButton.disabled = start.disabled;
@@ -425,6 +429,7 @@ export function setupRecordPanel(options: {
 
   function renderQuality(): void {
     if (!choice) return;
+    updateStart();
     const lean = choice.quality === "lean";
     const waiting = choice.quality === "waiting";
     const high = choice.quality === "high_quality";
@@ -432,9 +437,11 @@ export function setupRecordPanel(options: {
     qualityLean.hidden = choice.losslessOnly;
     qualityWaiting.hidden = choice.losslessOnly;
     qualityHigh.hidden = choice.losslessOnly;
-    qualityNote.hidden = !choice.losslessOnly;
-    // Lossless is shown only where it is all the computer can record.
-    qualityLossless.hidden = !choice.losslessOnly;
+    // Lossless is never offered on a real computer (owner, 18 Dec). With no
+    // encoder at all the note says it cannot record and Start stays off;
+    // only the labelled synthetic test capture records lossless.
+    qualityLossless.hidden = !(choice.losslessOnly && syntheticLossless);
+    qualityNote.hidden = !choice.losslessOnly || syntheticLossless;
     sizeLean.hidden = choice.losslessOnly;
     sizeWaiting.hidden = choice.losslessOnly;
     sizeHigh.hidden = choice.losslessOnly;
@@ -1117,6 +1124,9 @@ export function setupRecordPanel(options: {
     desktopAudio.checked = devices.desktop_audio;
     desktopAudioNote.hidden = devices.desktop_audio;
     desktopMeter.root.hidden = !devices.desktop_audio;
+    syntheticLossless =
+      devices.displays.length > 0 &&
+      devices.displays.every((display) => display.id === "test-pattern");
     choice = initialQuality(sessionFormat ?? stored, devices.hardware_codecs);
     renderQuality();
     camera.replaceChildren();

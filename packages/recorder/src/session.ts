@@ -377,7 +377,9 @@ export class CaptureSession {
         },
         ...(record.quality === "high_quality" &&
         typeof record.encoder === "string" &&
-        /^(h264|hevc)_(amf|nvenc|qsv)$/u.test(record.encoder)
+        /^(?:(?:h264|hevc)_(?:amf|nvenc|qsv)|libx264|libopenh264)$/u.test(
+          record.encoder,
+        )
           ? {
               format: {
                 quality: "high_quality" as const,

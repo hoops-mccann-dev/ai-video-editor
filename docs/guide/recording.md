@@ -23,7 +23,7 @@ The line at the bottom says how much recording fits, for example "Room for about
 
 ## Quality
 
-**High quality, smaller** uses your computer's video encoder (H.264) at a constant high quality, so files are a fraction of the size. **Lossless** keeps every captured pixel (FFV1); files are very large, so choose it for footage you will edit heavily. If the computer has no video encoder for the smaller format, only **Lossless** is offered. Sound is always 16-bit PCM at 48 kHz, aligned to the first video frame, so pausing and resuming keeps sound and picture in sync. If the computer cannot keep up, the dialog shows how many frames were missed.
+**High quality, smaller** uses your computer's video encoder (H.264) at a constant high quality, so files are a fraction of the size. **Lossless** keeps every captured pixel (FFV1); files are very large, so choose it for footage you will edit heavily. Without a hardware video encoder Urushi uses a software encoder, which works the processor harder; Lossless is not offered. If no encoder works at all, the dialog says Urushi cannot record on this computer. Sound is always 16-bit PCM at 48 kHz, aligned to the first video frame, so pausing and resuming keeps sound and picture in sync. If the computer cannot keep up, the dialog shows how many frames were missed.
 
 ## If the app quits during a recording
 

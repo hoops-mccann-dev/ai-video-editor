@@ -3752,7 +3752,25 @@ const settingsButton = element<HTMLButtonElement>("settings");
 const settingsDialog = element<HTMLDialogElement>("settings-dialog");
 const scaleSelect = element<HTMLSelectElement>("interface-scale");
 const assetPolicySelect = element<HTMLSelectElement>("asset-policy");
+const speechWordsInput = element<HTMLTextAreaElement>("speech-words");
 const themeSettings = setupThemeSettings();
+// The words for the transcript are saved when the field is left.
+speechWordsInput.addEventListener("change", async () => {
+  try {
+    const current = await window.desktop.getPreferences();
+    if (!current.ok) throw new Error("load");
+    const value = {
+      ...current.value,
+      speechWords: speechWordsInput.value.slice(0, 400),
+    };
+    assertPreferences(value);
+    const reply = await window.desktop.setPreferences(value);
+    if (!reply.ok) throw new Error("save");
+    showToast("The next transcript will use these words");
+  } catch {
+    showToast("The words could not be saved. Try again.");
+  }
+});
 // The material Claude may use is saved as soon as it changes.
 assetPolicySelect.addEventListener("change", async () => {
   assetPolicySelect.disabled = true;
@@ -4445,6 +4463,7 @@ async function openSettings(): Promise<void> {
     if (!reply.ok) throw new Error("load");
     scaleSelect.value = String(reply.value.interfaceScale);
     assetPolicySelect.value = reply.value.assetPolicy ?? "any";
+    speechWordsInput.value = reply.value.speechWords ?? "";
     themeSettings.load(reply.value.theme);
     themeSettings.enable(true);
     scaleSelect.disabled = false;
@@ -4520,6 +4539,11 @@ async function savePreferences(): Promise<void> {
       ...(stored.ok && stored.value.shortcuts
         ? { shortcuts: stored.value.shortcuts }
         : {}),
+      // Kept, not reset, by saving the other settings.
+      ...(stored.ok && stored.value.recordingFormat
+        ? { recordingFormat: stored.value.recordingFormat }
+        : {}),
+      speechWords: speechWordsInput.value.slice(0, 400),
     };
     assertPreferences(value);
     const reply = await window.desktop.setPreferences(value);

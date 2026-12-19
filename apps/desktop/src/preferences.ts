@@ -200,5 +200,8 @@ function snapshotOf(value: Preferences): Preferences {
     ...(value.recordingFormat
       ? { recordingFormat: { ...value.recordingFormat } }
       : {}),
+    ...(value.speechWords !== undefined
+      ? { speechWords: value.speechWords }
+      : {}),
   };
 }

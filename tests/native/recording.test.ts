@@ -54,15 +54,17 @@ try {
   ]);
 
   step = "quality";
-  // The synthetic capture reports no hardware encoder, so only Lossless is
-  // offered and the dialog says why.
+  // The synthetic capture reports no encoder, so its test takes are
+  // lossless (a real computer is never offered Lossless).
   await expect(page.locator("#record-quality-lean")).toBeHidden();
   await expect(page.locator("#record-quality-high")).toBeHidden();
   await expect(page.locator("#record-quality-lossless")).toHaveAttribute(
     "aria-checked",
     "true",
   );
-  await expect(page.locator("#record-quality-note")).toBeVisible();
+  // The synthetic capture records lossless test takes without the
+  // cannot-record note a real computer with no encoder gets.
+  await expect(page.locator("#record-quality-note")).toBeHidden();
   // There are no windows to record with the synthetic capture.
   await expect(page.locator("#record-displays [data-window]")).toHaveCount(0);
   await expect(page.locator("#record-window")).toBeHidden();

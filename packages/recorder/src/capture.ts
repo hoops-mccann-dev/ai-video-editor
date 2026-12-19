@@ -82,7 +82,15 @@ export type HardwareEncoder =
   | "h264_qsv"
   | "hevc_amf"
   | "hevc_nvenc"
-  | "hevc_qsv";
+  | "hevc_qsv"
+  /**
+   * OpenH264, the software H.264 encoder in the bundled LGPL FFmpeg: the
+   * last choice, so a computer with no working hardware encoder still
+   * records the small format instead of being offered lossless.
+   */
+  | "libopenh264"
+  /** x264, where the FFmpeg in use has it (not the bundled Windows build). */
+  | "libx264";
 
 export type VideoCodec = "h264" | "hevc";
 
@@ -136,6 +144,16 @@ export function cappedEncoderArguments(
   const buffer = String(Math.round(bitsPerSecond * 2));
   const gop = String(Math.round(frameRate));
   const profile = codec === "h264" ? ["-profile:v", "high"] : [];
+  if (encoder === "libx264")
+    return x264Arguments(
+      ["-b:v", rate, "-maxrate", rate, "-bufsize", buffer],
+      gop,
+    );
+  if (encoder === "libopenh264")
+    return openH264Arguments(
+      ["-rc_mode", "bitrate", "-b:v", rate, "-maxrate", rate],
+      gop,
+    );
   if (encoder.endsWith("_amf"))
     return [
       "-c:v",
@@ -197,6 +215,46 @@ export function cappedEncoderArguments(
     "-idr_interval",
     "0",
     ...profile,
+  ];
+}
+
+/** The software encoders take planar 4:2:0; the hardware encoders NV12. */
+export function encoderPixelFormat(
+  encoder: HardwareEncoder,
+): "nv12" | "yuv420p" {
+  return encoder.startsWith("lib") ? "yuv420p" : "nv12";
+}
+
+/** OpenH264's options: the same closed one-second groups, no skipped frames. */
+function x264Arguments(rate: string[], gop: string): string[] {
+  return [
+    "-c:v",
+    "libx264",
+    "-preset",
+    "veryfast",
+    ...rate,
+    "-bf",
+    "0",
+    "-sc_threshold",
+    "0",
+    "-g",
+    gop,
+    "-profile:v",
+    "high",
+  ];
+}
+
+function openH264Arguments(rate: string[], gop: string): string[] {
+  return [
+    "-c:v",
+    "libopenh264",
+    ...rate,
+    "-allow_skip_frames",
+    "0",
+    "-g",
+    gop,
+    "-profile:v",
+    "high",
   ];
 }
 
@@ -505,7 +563,7 @@ export function screenFilter(request: {
     rgb,
     "scale=out_color_matrix=bt709:out_range=tv:flags=accurate_rnd+full_chroma_int",
     "setparams=colorspace=bt709:color_primaries=bt709:color_trc=bt709:range=tv",
-    "format=nv12",
+    `format=${encoderPixelFormat(request.format.encoder)}`,
   ].join(",");
 }
 
@@ -524,6 +582,12 @@ export function hardwareEncoderArguments(
   const q = String(qp);
   const gop = String(Math.round(frameRate));
   const profile = codec === "h264" ? ["-profile:v", "high"] : [];
+  if (encoder === "libx264") return x264Arguments(["-qp", q], gop);
+  if (encoder === "libopenh264")
+    return openH264Arguments(
+      ["-rc_mode", "quality", "-qmin", q, "-qmax", q, "-b:v", "0"],
+      gop,
+    );
   if (encoder.endsWith("_amf"))
     return [
       "-c:v",
@@ -608,7 +672,7 @@ function screenEncodeArguments(request: SegmentRequest): string[] {
               request.frameRate,
             )),
       "-pix_fmt",
-      "nv12",
+      encoderPixelFormat(format.encoder),
       ...colorArguments(format),
     ];
   return [
@@ -674,10 +738,10 @@ function cameraEncodeArguments(request: SegmentRequest): string[] {
   if (format?.quality === "high_quality")
     return [
       "-vf",
-      "format=nv12",
+      `format=${encoderPixelFormat(format.encoder)}`,
       ...cameraRateArguments(format, request.camera, request.frameRate),
       "-pix_fmt",
-      "nv12",
+      encoderPixelFormat(format.encoder),
     ];
   return [
     "-c:v",

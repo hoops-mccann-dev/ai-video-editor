@@ -1,4 +1,5 @@
 import { DesktopCodex } from "./codex.ts";
+import { speechWordList } from "../../../packages/media-engine/src/speech-words.ts";
 import { ShortcutService } from "./shortcuts.ts";
 import { RecordingExtras } from "./recording-extras.ts";
 import { physicalFromDip } from "../../../packages/recorder/src/pointer-track.ts";
@@ -2398,6 +2399,14 @@ async function start(): Promise<void> {
     library,
     userData,
     workerPath: path.join(app.getAppPath(), "transcription-worker.mjs"),
+    speechWords: async () =>
+      speechWordList(
+        (
+          await new PreferencesStore(
+            path.join(app.getPath("userData"), "preferences"),
+          ).read()
+        ).speechWords,
+      ),
   });
   let activeProjectId: string | undefined;
   const activeAutoEditProject = async (projectId: string): Promise<void> => {

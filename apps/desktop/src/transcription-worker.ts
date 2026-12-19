@@ -1,5 +1,10 @@
 import { env, LogLevel, pipeline } from "@huggingface/transformers";
 import {
+  applySpeechWords,
+  speechPrompt,
+  speechWordList,
+} from "../../../packages/media-engine/src/speech-words.ts";
+import {
   buildLocalTranscript,
   localSpeechModel,
   localSpeechChunkLengthSeconds,
@@ -25,6 +30,8 @@ interface TranscribeRequest {
   sourceStartUs: number;
   transcriptId: string;
   modelSha256: string;
+  /** Words the person expects (Settings); may be absent. */
+  speechWords?: string[];
 }
 
 type WorkerFailureReason =
@@ -92,6 +99,28 @@ async function main(): Promise<void> {
       },
     },
   );
+  // Whisper's prompt: the words go before the start-of-transcript token as
+  // if said just before, so the model expects them. Capped well under the
+  // model's 224-token context.
+  const promptOptions = (words: string[]) => {
+    if (!words.length) return {};
+    const tokenizer = transcriber.tokenizer;
+    const single = (token: string) => {
+      const ids = tokenizer.encode(token, { add_special_tokens: false });
+      if (ids.length !== 1) throw new Error("Unexpected speech tokens.");
+      return ids[0]!;
+    };
+    const prompt = tokenizer
+      .encode(speechPrompt(words), { add_special_tokens: false })
+      .slice(-100);
+    return {
+      decoder_input_ids: [
+        single("<|startofprev|>"),
+        ...prompt,
+        single("<|startoftranscript|>"),
+      ],
+    };
+  };
   env.allowRemoteModels = false;
   if (
     verifiedModelHash !==
@@ -109,7 +138,15 @@ async function main(): Promise<void> {
     try {
       const audio = await readSpeechAudioProxy(request.audioPath);
       failureReason = "model_inference";
+      const words = Array.isArray(request.speechWords)
+        ? speechWordList(
+            request.speechWords
+              .filter((word) => typeof word === "string")
+              .join(","),
+          )
+        : [];
       const output = await transcriber(audio, {
+        ...promptOptions(words),
         return_timestamps: "word",
         chunk_length_s: localSpeechChunkLengthSeconds,
         stride_length_s: localSpeechChunkStrideSeconds,
@@ -130,7 +167,12 @@ async function main(): Promise<void> {
       };
       let transcript;
       try {
-        const chunks = normalizeTimedWordChunks(output.chunks);
+        const chunks = normalizeTimedWordChunks(
+          applySpeechWords(
+            Array.isArray(output.chunks) ? output.chunks : [],
+            words,
+          ),
+        );
         transcript = buildLocalTranscript(buildOptions, chunks);
       } catch (error) {
         if (!(error instanceof TranscriptBuildError)) throw error;
