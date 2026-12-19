@@ -522,6 +522,21 @@ try {
   await save();
 
   // ---------------------------------------------------------------- 5
+  // USERPASS_SPEECH_WORDS: the person's words go into Settings first.
+  if (process.env.USERPASS_SPEECH_WORDS)
+    await run("06a-speech-words", async () => {
+      await page.locator("#settings").click();
+      const field = page.locator("#speech-words");
+      await expect(field).toBeVisible({ timeout: 30_000 });
+      await field.fill(process.env.USERPASS_SPEECH_WORDS!);
+      await field.blur();
+      await expect(
+        page.getByText("The next transcript will use these words"),
+      ).toBeVisible({ timeout: 15_000 });
+      await shot("settings-speech-words");
+      await page.locator("#close-settings").click();
+    });
+
   await run("06-transcription", async () => {
     assert.ok(combined, "no combined project");
     await openStep(page, "Magic Edit");
@@ -704,20 +719,15 @@ try {
     // Export the first clip.
     const first = page.locator("#shorts-list .short-item").first();
     await first.getByRole("button", { name: /^Export / }).click();
-    await expect(first.locator(".short-status")).toContainText(/.+/u, {
-      timeout: 60_000,
+    // A saved clip joins the project's list of saved clips.
+    await expect(page.locator(".short-saved").first()).toBeVisible({
+      timeout: 15 * 60_000,
     });
-    await expect
-      .poll(
-        async () => (await first.locator(".short-status").textContent()) ?? "",
-        {
-          timeout: 15 * 60_000,
-        },
-      )
-      .toMatch(/saved|exported|done|ready/iu);
-    notes.shortExportStatus = await first
-      .locator(".short-status")
+    notes.shortExportStatus = await page
+      .locator(".short-saved")
+      .first()
       .textContent();
+    await shot("clip-saved");
   });
   await save();
 
@@ -838,6 +848,10 @@ try {
   const doExport = async (profile: string, file: string, label: string) => {
     await stub(file, [footagePath]);
     await openStep(page, "Export");
+    // After an export the step shows its result; Export again returns to
+    // the choice of format.
+    if (await page.locator("#export-again").isVisible())
+      await page.locator("#export-again").click();
     await page.locator(`[data-profile="${profile}"]`).click();
     await expect(page.locator("#export-profile")).toHaveValue(profile);
     const t0 = Date.now();
@@ -931,6 +945,14 @@ try {
     exportedMp4 = true;
     await probe(file, "mp4");
     await shot("export-done");
+    // Play the export in the app's own player for a moment.
+    const open = page.getByRole("button", { name: "Open video" });
+    if (await open.isVisible()) {
+      await page.locator("#play").click();
+      await page.waitForTimeout(2_000);
+      await shot("export-playing");
+      await page.locator("#play").click();
+    }
   });
   await save();
 
