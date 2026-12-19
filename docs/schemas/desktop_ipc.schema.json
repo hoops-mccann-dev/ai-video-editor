@@ -10685,7 +10685,7 @@
             null,
             "Sign in to Claude in Settings to continue.",
             "Choose a Claude model in Settings to continue.",
-            "Your Claude usage limit was reached. Wait for it to reset, then send again.",
+            "Your Claude usage limit was reached. Try again after it resets.",
             "Claude account access is unavailable. Your organization may have turned off Claude Code for subscriptions: ask your admin or sign in with another account in Settings, then send again.",
             "The selected Claude model is unavailable. Choose another model in Settings.",
             "Claude could not complete this turn. Send again to retry.",

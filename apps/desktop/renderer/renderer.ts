@@ -3754,6 +3754,11 @@ const scaleSelect = element<HTMLSelectElement>("interface-scale");
 const assetPolicySelect = element<HTMLSelectElement>("asset-policy");
 const speechWordsInput = element<HTMLTextAreaElement>("speech-words");
 const themeSettings = setupThemeSettings();
+// The words for the transcript sit in Magic Edit's Transcript card; they
+// load once and are saved when the field is left.
+void window.desktop.getPreferences().then((reply) => {
+  if (reply.ok) speechWordsInput.value = reply.value.speechWords ?? "";
+});
 // The words for the transcript are saved when the field is left.
 speechWordsInput.addEventListener("change", async () => {
   try {
@@ -3766,7 +3771,7 @@ speechWordsInput.addEventListener("change", async () => {
     assertPreferences(value);
     const reply = await window.desktop.setPreferences(value);
     if (!reply.ok) throw new Error("save");
-    showToast("The next transcript will use these words");
+    showToast("Saved. The next transcript uses these words.");
   } catch {
     showToast("The words could not be saved. Try again.");
   }
@@ -4463,7 +4468,6 @@ async function openSettings(): Promise<void> {
     if (!reply.ok) throw new Error("load");
     scaleSelect.value = String(reply.value.interfaceScale);
     assetPolicySelect.value = reply.value.assetPolicy ?? "any";
-    speechWordsInput.value = reply.value.speechWords ?? "";
     themeSettings.load(reply.value.theme);
     themeSettings.enable(true);
     scaleSelect.disabled = false;
@@ -4543,7 +4547,9 @@ async function savePreferences(): Promise<void> {
       ...(stored.ok && stored.value.recordingFormat
         ? { recordingFormat: stored.value.recordingFormat }
         : {}),
-      speechWords: speechWordsInput.value.slice(0, 400),
+      ...(stored.ok && stored.value.speechWords !== undefined
+        ? { speechWords: stored.value.speechWords }
+        : {}),
     };
     assertPreferences(value);
     const reply = await window.desktop.setPreferences(value);

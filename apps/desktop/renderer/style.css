@@ -5425,11 +5425,12 @@ button.publish-concept .concept-waiting {
 #viewer[data-editor="full"] .timeline-graphics::before {
   content: "Graphics";
 }
-/* The lane name is a placeholder for an empty lane: a chip near 0:00 would
-   otherwise sit on top of it. */
+/* With chips in the lane its name moves to the right end, so a chip near
+   0:00 never covers it. */
 #viewer[data-editor="full"] .timeline-zooms:has(.timeline-zoom)::before,
 #viewer[data-editor="full"] .timeline-graphics:has(.timeline-graphic)::before {
-  content: none;
+  left: auto;
+  right: 8px;
 }
 #viewer[data-editor="full"] .timeline-zoom {
   top: 4px;

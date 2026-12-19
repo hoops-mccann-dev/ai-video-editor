@@ -522,19 +522,19 @@ try {
   await save();
 
   // ---------------------------------------------------------------- 5
-  // USERPASS_SPEECH_WORDS: the person's words go into Settings first.
+  // USERPASS_SPEECH_WORDS: the person's words go in the Transcript card.
   if (process.env.USERPASS_SPEECH_WORDS)
     await run("06a-speech-words", async () => {
-      await page.locator("#settings").click();
+      await openStep(page, "Magic Edit");
+      await openDisclosures(page);
       const field = page.locator("#speech-words");
       await expect(field).toBeVisible({ timeout: 30_000 });
       await field.fill(process.env.USERPASS_SPEECH_WORDS!);
       await field.blur();
       await expect(
-        page.getByText("The next transcript will use these words"),
+        page.getByText("Saved. The next transcript uses these words."),
       ).toBeVisible({ timeout: 15_000 });
-      await shot("settings-speech-words");
-      await page.locator("#close-settings").click();
+      await shot("magic-speech-words");
     });
 
   await run("06-transcription", async () => {

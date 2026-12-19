@@ -114,7 +114,7 @@ export const claudeThreadIssues = Object.freeze({
   signIn: "Sign in to Claude in Settings to continue.",
   model: "Choose a Claude model in Settings to continue.",
   limit:
-    "Your Claude usage limit was reached. Wait for it to reset, then send again.",
+    "Your Claude usage limit was reached. Try again after it resets.",
   account:
     "Claude account access is unavailable. Your organization may have turned off Claude Code for subscriptions: ask your admin or sign in with another account in Settings, then send again.",
   modelUnavailable:
