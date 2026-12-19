@@ -441,6 +441,7 @@ export function setupRecordPanel(options: {
     // encoder at all the note says it cannot record and Start stays off;
     // only the labelled synthetic test capture records lossless.
     qualityLossless.hidden = !(choice.losslessOnly && syntheticLossless);
+    sizeLossless.hidden = qualityLossless.hidden;
     qualityNote.hidden = !choice.losslessOnly || syntheticLossless;
     sizeLean.hidden = choice.losslessOnly;
     sizeWaiting.hidden = choice.losslessOnly;
