@@ -10,7 +10,7 @@
 ## Build and run
 
 ```bash
-git clone https://github.com/klimPaskov/ai-video-editor.git
+git clone https://github.com/hoops-mccann-dev/ai-video-editor.git
 cd ai-video-editor
 npm ci --ignore-scripts
 npm run desktop:build:local

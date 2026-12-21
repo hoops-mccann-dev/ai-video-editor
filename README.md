@@ -70,7 +70,7 @@ Each project moves through five steps. Only the current step's tools are shown.
 You need [Node.js](https://nodejs.org/) 24, Python 3.9 or later, and [FFmpeg](https://ffmpeg.org/) with `ffprobe` on your `PATH`.
 
 ```bash
-git clone https://github.com/klimPaskov/ai-video-editor.git
+git clone https://github.com/hoops-mccann-dev/ai-video-editor.git
 cd ai-video-editor
 npm ci --ignore-scripts
 npm run check          # type checks and the media test suite

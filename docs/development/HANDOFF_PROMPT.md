@@ -14,10 +14,10 @@ The user requested actual Claude Code project files: `CLAUDE.md` and `.claude/` 
 
 ## Repository and exact stopping state
 
-- Public repository: https://github.com/klimPaskov/ai-video-editor
+- Public repository: https://github.com/hoops-mccann-dev/ai-video-editor
 - Current local branch: `codex/ai-video-editor-identity`
 - Current base/HEAD: `e95b15fc8f7cda1b2d5c28bb394fbbb2c2740935`, from `codex/p2-native-child-tools`
-- Existing open PR: https://github.com/klimPaskov/ai-video-editor/pull/61
+- Existing open PR: https://github.com/hoops-mccann-dev/ai-video-editor/pull/61
 - The identity branch has not been pushed and has no PR. **All rename, handoff and Claude-project changes are uncommitted.** Inspect `git status`, the index and the complete diff before changing them; do not discard them.
 
 GitHub's repository rename, public visibility, owner, new remote and retained PR were verified. Actual source and Git metadata now live in the `ai-video-editor` root. Rename patches change visible branding, package/executable names, local URL scheme, schema IDs and old tracked slug references. They also preserve prior per-user stores and existing Codex wire identifiers for compatibility. Evaluate those patches and their migration behavior yourself.
