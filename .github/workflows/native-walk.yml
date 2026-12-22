@@ -78,8 +78,8 @@ jobs:
           TEST: ${{ matrix.test }}
         run: |
           # The app keeps Chromium's sandbox on, which needs user namespaces.
-          sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
-          docker run -d --name desk --security-opt seccomp=unconfined --shm-size=1g desktop-test
+          sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0 kernel.core_pattern=/tmp/core.%e.%p
+          docker run -d --name desk --ulimit core=-1 --security-opt seccomp=unconfined --shm-size=1g desktop-test
           docker exec -u root desk sh -c 'apt-get update -qq && apt-get install -y -qq --no-install-recommends fonts-inter >/dev/null'
           docker exec desk mkdir -p /home/node/src
           tar -cf - package.json tsconfig.json node_modules packages apps scripts tests docs guest | docker exec -i -u node desk tar -xf - -C /home/node/src
@@ -87,7 +87,7 @@ jobs:
           docker exec -u node -w /home/node/src -e TEST="$TEST" \
             -e USERPASS_NO_CLAUDE=1 -e USERPASS_TAKE_ONLY=1 -e USERPASS_RECORD_SECONDS=70 -e USERPASS_AI_MINUTES=15 \
             -e "USERPASS_SPEECH_WORDS=agentic, Hearts of Iron, HOI4, modding" desk bash -c '
-            ulimit -c 0; G=/home/node/src/guest; export PATH=$G/ff/bin:$PATH
+            ulimit -c unlimited; G=/home/node/src/guest; export PATH=$G/ff/bin:$PATH
             app=$G/ai-video-editor-linux-x64/ai-video-editor
             if [ "$TEST" = user-pass ]; then
               export AI_VIDEO_EDITOR_TEST_HARDWARE_ENCODER=1 URUSHI_TEST_SPEECH_FILE=$G/speech.wav URUSHI_TEST_SCREEN_FILE=$G/screen.mp4
@@ -103,8 +103,13 @@ jobs:
             exit $code'
           code=$?
           docker cp desk:/home/node/src/walk.log walk.log; docker cp desk:/home/node/src/left.log left.log
+          # A crashed program explains itself: the trace of each core dump.
+          if docker exec desk sh -c 'ls /tmp/core.* >/dev/null 2>&1'; then
+            docker exec -u root desk sh -c 'apt-get install -y -qq --no-install-recommends gdb >/dev/null
+              for core in /tmp/core.*; do echo "== $core"; timeout 120 gdb -batch -ex "set pagination off" -ex "bt 40" -ex "info threads" -ex "info sharedlibrary" /home/node/src/guest/ai-video-editor-linux-x64/ai-video-editor "$core"; done' > crash.log 2>&1
+          else echo "no crash" > crash.log; fi
           tail -c 200000 walk.log; echo "still running after the test:"; cat left.log
-          mkdir -p evidence && docker cp desk:/home/node/src/test-results evidence/ ; cp walk.log left.log evidence/
+          mkdir -p evidence && docker cp desk:/home/node/src/test-results evidence/ ; cp walk.log left.log crash.log evidence/
           find evidence -type f -size +60M -delete
           # The walk records faults and goes on; any fault fails the job.
           if [ "$TEST" = user-pass ] && ! grep -q '"faults": \[\]' walk.log; then code=1; fi
