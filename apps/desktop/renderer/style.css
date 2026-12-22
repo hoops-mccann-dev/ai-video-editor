@@ -2156,9 +2156,11 @@ dd {
 #toast {
   position: fixed;
   z-index: 30;
-  bottom: 96px;
-  left: 50%;
-  transform: translateX(-50%);
+  /* In the free middle of the app bar, clear of every control below. */
+  top: 16px;
+  left: 190px;
+  max-width: 400px;
+  pointer-events: none;
   padding: 10px 18px;
   background: var(--surface-3);
   border: 1px solid var(--border-strong);
@@ -6437,4 +6439,85 @@ button.transcript-word.cut {
 #codex-drawer:has(#open-codex-thread:not([hidden]))
   :is(#codex-thread-messages, #codex-thread-activity) {
   display: none;
+}
+/* Captions and Volume open over the list beside the picture, so the picture,
+   the position control and the timeline all stay in view. */
+#did-card {
+  anchor-name: --did-card;
+}
+@container page (min-width: 861px) {
+  #viewer[data-stage="edit"][data-editor="simple"]
+    :is(#rt-captions-pop, #rt-volume-pop) {
+    position: fixed;
+    position-anchor: --did-card;
+    inset: auto;
+    bottom: anchor(bottom);
+    left: anchor(left);
+    width: anchor-size(width);
+    max-width: none;
+    padding: var(--space-4);
+    transform: none;
+  }
+  #viewer[data-stage="edit"][data-editor="simple"]
+    #rt-volume-pop
+    .captions-controls {
+    grid-template-columns: minmax(0, 1fr);
+    gap: var(--space-3);
+  }
+}
+/* The wide editor keeps history and markers in its toolbar, always in view. */
+.full-history {
+  display: none;
+}
+#viewer[data-editor="full"] .full-history {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+}
+#viewer[data-editor="full"] .full-history .tool {
+  min-width: 0;
+  min-height: 40px;
+  margin: 0;
+  padding: 0 var(--space-3);
+  font-size: var(--text-small);
+  background: transparent;
+  border: 0;
+  border-radius: var(--radius-control, 10px);
+}
+#viewer[data-editor="full"] .full-history .tool:hover:not(:disabled) {
+  background: var(--surface-3);
+}
+.full-history + .rtool-slot .tool-pop {
+  left: 0;
+  transform: none;
+}
+/* One way forward at a time while a whole edit runs or has finished. */
+.action-bar:has(
+    #auto-all-actions:not([hidden])
+      :is(#auto-all-stop:not([hidden]), #auto-all-refine:not([hidden]))
+  )
+  #action-secondary {
+  display: none;
+}
+/* Found clips show their name and length first, above a tall picture. */
+.short-foot {
+  order: -1;
+}
+#viewer[data-stage="clips"]:has(.short-item) .workspace {
+  max-height: 24vh;
+  min-height: 150px;
+}
+#viewer[data-stage="clips"]:has(.short-item) .clips-head p {
+  display: none;
+}
+.publish-post-head .field-label {
+  margin-top: 0;
+}
+@media (max-height: 860px) {
+  .short-picture {
+    aspect-ratio: 1;
+  }
+  .publish-brand-head {
+    display: none;
+  }
 }

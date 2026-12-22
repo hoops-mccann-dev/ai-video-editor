@@ -720,6 +720,11 @@ try {
     const items = page.locator("#shorts-list .short-item");
     await expect(items.first()).toBeVisible({ timeout: 5 * 60_000 });
     notes.shortClipsFound = await items.count();
+    // Every card gets its picture, and reading them disturbs nothing.
+    await expect(
+      page.locator("#shorts-list .short-picture canvas"),
+    ).toHaveCount(await items.count(), { timeout: 2 * 60_000 });
+    await expect(page.locator("#error")).toBeHidden();
     await shot("clips-found");
     await items
       .first()
@@ -771,6 +776,7 @@ try {
     });
     assert.equal(`${decoded.stderr}`.trim(), "", "the clip file plays");
     await shot("clip-saved");
+    await expect(page.locator("#error")).toBeHidden();
   });
   await save();
 

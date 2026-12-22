@@ -347,6 +347,10 @@ test(
       assert.equal(service.meterActive(), false);
       await service.levels(request);
       assert.equal(service.meterActive(), true);
+      // The dialog still asks while the app quits; that starts nothing new.
+      await service.close();
+      await service.levels(request);
+      assert.equal(service.meterActive(), false);
     } finally {
       await service.close();
       await rm(root, { recursive: true, force: true });

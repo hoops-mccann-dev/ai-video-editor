@@ -390,6 +390,20 @@ function clip(text: string, limit: number): string {
     : `${clean.slice(0, limit - 1).trimEnd()}…`;
 }
 
+/** The first whole sentences within the limit; else whole words and "…". */
+function clipSentences(text: string, limit: number): string {
+  const clean = text.replaceAll(/\s+/gu, " ").trim();
+  if (clean.length <= limit) return clean;
+  const cut = clean.slice(0, limit - 1);
+  const end = Math.max(
+    cut.lastIndexOf(". "),
+    cut.lastIndexOf("? "),
+    cut.lastIndexOf("! "),
+  );
+  if (end > 40) return cut.slice(0, end + 1);
+  return `${cut.slice(0, Math.max(1, cut.lastIndexOf(" "))).trimEnd()}…`;
+}
+
 /** Like clip, but keeps paragraph breaks (posts are written in paragraphs). */
 function clipPost(text: string, limit: number): string {
   const clean = text
@@ -409,16 +423,19 @@ function postsFor(
   minutes: number,
   spoken: string,
 ): PublishPosts {
-  const length = minutes >= 1 ? `${Math.round(minutes)} minute` : "short";
+  const length = minutes >= 1 ? `${Math.round(minutes)} minute video` : "video";
   const opening: Record<PublishTone, string> = {
-    casual: `Made a ${length} video: ${title}.`,
+    casual: `Made a ${length}: ${title}.`,
     professional: `New video: ${title}.`,
-    funny: `I made a ${length} video so you don't have to watch the footage: ${title}.`,
+    funny: `I made a ${length} so you don't have to watch the footage: ${title}.`,
   };
   const quote = (limit: number): string =>
-    spoken ? `\n\n"${clip(spoken, limit)}"` : "";
+    // A word or two is no quote.
+    spoken.split(" ").length >= 6
+      ? `\n\n"${clipSentences(spoken, limit)}"`
+      : "";
   return {
-    x: clipPost(`${opening[tone]} Link below.`, publishLimits.x),
+    x: clipPost(opening[tone], publishLimits.x),
     redditTitle: clip(title, publishLimits.redditTitle),
     redditBody: clipPost(
       `${opening[tone]}${quote(220)}\n\nWhat do you think, and what would you change?`,
@@ -468,7 +485,7 @@ export function draftKit(input: KitInput): PublishKit {
     youtube: {
       title,
       titleIdeas: [],
-      intro: clip(spoken, 280) || title,
+      intro: clipSentences(spoken, 280) || title,
       chapters,
       tags: cleanTags(keywordTags(input.words)),
     },

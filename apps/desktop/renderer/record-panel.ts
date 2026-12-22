@@ -163,7 +163,7 @@ export function setupRecordPanel(options: {
       .catch(() => null);
   }
   camera.addEventListener("change", () => {
-    cameraNote.hidden = !camera.value;
+    cameraNote.hidden = !camera.value || !testVideo.hidden;
     window.clearInterval(previewTimer);
     previewTimer = undefined;
     if (camera.value) void askPreview();

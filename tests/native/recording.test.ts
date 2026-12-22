@@ -81,10 +81,10 @@ try {
       return stored.ok ? stored.value.recordingFormat : null;
     })
     .toEqual({
-      quality: "high_quality",
-      codec: "h264",
+      quality: "lean",
+      codec: "hevc",
       frameRate: 60,
-      plannedMinutes: 60,
+      plannedMinutes: 0,
     });
   await page.locator("#record-fps-60").press("ArrowLeft");
   await expect(page.locator("#record-fps-30")).toHaveAttribute(

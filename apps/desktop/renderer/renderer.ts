@@ -409,12 +409,17 @@ function renderStage(): void {
   const secondary =
     stage === "edit" && !fullEditor
       ? ([openFullEditor, "Open full editor"] as const)
-      : stage === "clips"
+      : stage === "auto_edit"
         ? ([
-            () => void navigate("export"),
-            clipsSaved > 0 ? "Continue" : "Skip",
+            () => void navigate("edit"),
+            (activeProject?.draft.sequence ?? 0) > 0 ? "Continue" : "Skip",
           ] as const)
-        : undefined;
+        : stage === "clips"
+          ? ([
+              () => void navigate("export"),
+              clipsSaved > 0 ? "Continue" : "Skip",
+            ] as const)
+          : undefined;
   secondaryAction = secondary?.[0];
   actionSecondary.hidden = !secondary;
   actionSecondary.textContent = secondary?.[1] ?? "";
@@ -507,9 +512,53 @@ function populateRestoreSources(project: ProjectView): void {
 const exportPanel = setupExportPanel({
   completed: () => void navigate("done"),
 });
-async function projectPicture(
-  timeUs: number,
-): Promise<HTMLCanvasElement | null> {
+let pictureQueue: Promise<unknown> = Promise.resolve();
+/** One picture at a time, so the player always finds a free frame reader. */
+function projectPicture(timeUs: number): Promise<HTMLCanvasElement | null> {
+  const project = activeProject?.id;
+  const next = pictureQueue.then(() =>
+    activeProject?.id === project ? readPicture(timeUs) : null,
+  );
+  pictureQueue = next.catch(() => undefined);
+  return next;
+}
+/**
+ * Small pictures for the clip cards, kept for the current draft: the list is
+ * drawn again on every progress update and must not read them again.
+ */
+let clipPictureDraft = "";
+const clipPictures = new Map<number, Promise<HTMLCanvasElement | null>>();
+async function clipPicture(timeUs: number): Promise<HTMLCanvasElement | null> {
+  const draft = activeProject?.draft.timelineSha256 ?? "";
+  if (draft !== clipPictureDraft) {
+    clipPictures.clear();
+    clipPictureDraft = draft;
+  }
+  let small = clipPictures.get(timeUs);
+  if (!small) {
+    small = projectPicture(timeUs).then((full) => {
+      if (full) return copyPicture(full, 640);
+      if (clipPictureDraft === draft) clipPictures.delete(timeUs);
+      return null;
+    });
+    clipPictures.set(timeUs, small);
+  }
+  const picture = await small;
+  return picture ? copyPicture(picture, 640) : null;
+}
+function copyPicture(
+  source: HTMLCanvasElement,
+  maxWidth: number,
+): HTMLCanvasElement {
+  const scale = Math.min(1, maxWidth / source.width);
+  const copy = document.createElement("canvas");
+  copy.width = Math.round(source.width * scale);
+  copy.height = Math.round(source.height * scale);
+  copy.setAttribute("aria-hidden", "true");
+  copy.getContext("2d")?.drawImage(source, 0, 0, copy.width, copy.height);
+  return copy;
+}
+async function readPicture(timeUs: number): Promise<HTMLCanvasElement | null> {
   const project = activeProject;
   if (!project) return null;
   const at = Math.min(
@@ -582,7 +631,7 @@ const shortsPanel = setupShortsPanel({
     clipsSaved = count;
     renderStage();
   },
-  picture: projectPicture,
+  picture: clipPicture,
   preview: (startUs, endUs) => {
     playback.stop();
     requestFrame(startUs);

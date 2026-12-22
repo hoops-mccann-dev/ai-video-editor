@@ -846,7 +846,7 @@ export class DesktopRecorder {
         message: null,
       };
     }
-    if (cameraId === null || this.busy()) {
+    if (cameraId === null || this.busy() || this.closed) {
       await this.stopPreview();
       return off;
     }
@@ -956,7 +956,8 @@ export class DesktopRecorder {
     };
     if (
       (request.microphone_id === null && !request.desktop_audio) ||
-      this.busy()
+      this.busy() ||
+      this.closed
     ) {
       await this.stopMeter();
       return off;
@@ -1041,6 +1042,8 @@ export class DesktopRecorder {
     return view;
   }
 
+  private closed = false;
+
   /** Whether any level meter's FFmpeg process is running. */
   meterActive(): boolean {
     const meter = this.meter;
@@ -1065,9 +1068,11 @@ export class DesktopRecorder {
 
   /**
    * Stops everything the dialog started (camera picture and level meters).
-   * Called when the app quits, so no capture process outlives it.
+   * Called when the app quits, so no capture process outlives it. The dialog
+   * keeps asking until its window is gone, so later asks start nothing.
    */
   async close(): Promise<void> {
+    this.closed = true;
     await Promise.all([this.stopPreview(), this.stopMeter(), this.clearTest()]);
   }
 

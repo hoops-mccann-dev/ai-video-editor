@@ -163,7 +163,7 @@ function safeName(title: string): string {
       .replace(/\s+/gu, " ")
       .trim()
       .slice(0, 80)
-      .trim() || "Clip"
+      .replace(/[.\s]+$/u, "") || "Clip"
   );
 }
 

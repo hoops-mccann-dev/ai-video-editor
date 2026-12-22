@@ -184,6 +184,44 @@
                   aria-label="Edit tools"
                   hidden
                 >
+                  <div class="full-history">
+                    <button
+                      id="undo-edit"
+                      aria-keyshortcuts="Control+Z"
+                      title="Undo (Ctrl+Z)"
+                      class="tool"
+                      data-icon="undo"
+                    >
+                      Undo
+                    </button>
+                    <button
+                      id="redo-edit"
+                      aria-keyshortcuts="Control+Shift+Z"
+                      title="Redo (Ctrl+Shift+Z)"
+                      class="tool"
+                      data-icon="redo"
+                    >
+                      Redo
+                    </button>
+                    <div class="marker-nav">
+                      <button
+                        id="marker-prev"
+                        class="tool"
+                        data-icon="marker-prev"
+                        aria-label="Previous marker"
+                        title="Previous marker"
+                        disabled
+                      ></button>
+                      <button
+                        id="marker-next"
+                        class="tool"
+                        data-icon="marker-next"
+                        aria-label="Next marker"
+                        title="Next marker"
+                        disabled
+                      ></button>
+                    </div>
+                  </div>
                   <div class="rtool-slot">
                     <button
                       id="rt-trim"
@@ -713,42 +751,6 @@
                   >
                     Split
                   </button>
-                  <button
-                    id="undo-edit"
-                    aria-keyshortcuts="Control+Z"
-                    title="Undo (Ctrl+Z)"
-                    class="tool"
-                    data-icon="undo"
-                  >
-                    Undo
-                  </button>
-                  <button
-                    id="redo-edit"
-                    aria-keyshortcuts="Control+Shift+Z"
-                    title="Redo (Ctrl+Shift+Z)"
-                    class="tool"
-                    data-icon="redo"
-                  >
-                    Redo
-                  </button>
-                  <div class="marker-nav">
-                    <button
-                      id="marker-prev"
-                      class="tool"
-                      data-icon="marker-prev"
-                      aria-label="Previous marker"
-                      title="Previous marker"
-                      disabled
-                    ></button>
-                    <button
-                      id="marker-next"
-                      class="tool"
-                      data-icon="marker-next"
-                      aria-label="Next marker"
-                      title="Next marker"
-                      disabled
-                    ></button>
-                  </div>
                   <details id="edit-more" class="more">
                     <summary>More tools</summary>
                     <div class="range-actions">
@@ -1028,7 +1030,7 @@
                         aria-checked="true"
                       >
                         <strong>Lossless master</strong>
-                        <span>Every frame and sample kept</span>
+                        <span>For keeping (.mkv)</span>
                       </button>
                       <button
                         type="button"
@@ -1038,7 +1040,7 @@
                         aria-checked="false"
                       >
                         <strong>Smaller file</strong>
-                        <span>A copy for sharing</span>
+                        <span>For sharing (.mp4)</span>
                       </button>
                       <button
                         type="button"
@@ -2368,10 +2370,10 @@
               recorded.
             </p>
             <p id="record-level-note" class="muted" hidden></p>
-            <label for="record-camera" class="field-label">Camera</label>
-            <select id="record-camera"></select>
           </div>
           <div class="record-camera-panel">
+            <label for="record-camera" class="field-label">Camera</label>
+            <select id="record-camera"></select>
             <div id="record-camera-frame" class="record-camera-frame">
               <canvas
                 id="record-camera-image"
@@ -2395,7 +2397,8 @@
               ></video>
             </div>
             <p id="record-camera-note" class="muted" hidden>
-              Saved as its own video, so you can place it anywhere.
+              The camera is saved as its own video, so you can place it
+              anywhere.
             </p>
             <p id="record-test-result" class="record-test-result" hidden>
               <span id="record-test-text" role="status"></span
