@@ -353,7 +353,7 @@ export class FinishPipeline {
     this.emit(run);
     this.track(
       this.work(run, controller).finally(() =>
-        this.controllers.delete(run.run_id),
+        this.release(run.run_id, controller),
       ),
     );
     return toView(run);
@@ -378,7 +378,7 @@ export class FinishPipeline {
     this.emit(run);
     this.track(
       this.upload(run, controller).finally(() =>
-        this.controllers.delete(run.run_id),
+        this.release(run.run_id, controller),
       ),
     );
     return toView(run);
@@ -426,6 +426,16 @@ export class FinishPipeline {
     );
     if (!run) throw new Error(finishMessages.unknownRun);
     return run;
+  }
+
+  /**
+   * The next stage may already have its own controller by the time the last
+   * one winds down; only the finished stage's is let go, or Cancel would
+   * silently do nothing.
+   */
+  private release(runId: string, controller: AbortController): void {
+    if (this.controllers.get(runId) === controller)
+      this.controllers.delete(runId);
   }
 
   private track(task: Promise<void>): void {

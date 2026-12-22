@@ -1,5 +1,11 @@
 import { env, LogLevel, pipeline } from "@huggingface/transformers";
 import {
+  speechBlockSampleRate,
+  splitSpeechBlocks,
+  timedBlockWords,
+  wordsWithinSource,
+} from "../../../packages/media-engine/src/speech-blocks.ts";
+import {
   applySpeechWords,
   speechPrompt,
   speechWordList,
@@ -7,11 +13,9 @@ import {
 import {
   buildLocalTranscript,
   localSpeechModel,
-  localSpeechChunkLengthSeconds,
-  localSpeechChunkStrideSeconds,
-  normalizeTimedWordChunks,
   readSpeechAudioProxy,
   verifySpeechModelCache,
+  type TimedWordChunk,
   type TranscriptBuildFailureReason,
   TranscriptBuildError,
 } from "../../../packages/media-engine/src/transcription.ts";
@@ -44,6 +48,8 @@ type WorkerFailureReason =
 type WorkerOutput =
   | { type: "model-progress"; progress: number }
   | { type: "ready" }
+  /** The share of the current source already heard, 0 to 1. */
+  | { type: "source-progress"; progress: number }
   | { type: "source-result"; sourceId: string; transcript: unknown }
   | { type: "worker-error"; reason: WorkerFailureReason };
 
@@ -145,56 +151,53 @@ async function main(): Promise<void> {
               .join(","),
           )
         : [];
-      const output = await transcriber(audio, {
-        ...promptOptions(words),
-        return_timestamps: "word",
-        chunk_length_s: localSpeechChunkLengthSeconds,
-        stride_length_s: localSpeechChunkStrideSeconds,
-        do_sample: false,
-        num_beams: 1,
-      });
-      if (Array.isArray(output))
-        throw new Error("Local model returned multiple outputs.");
+      const heard: TimedWordChunk[] = [];
+      for (const block of splitSpeechBlocks(audio)) {
+        if (!block.silent) {
+          const output = await transcriber(
+            audio.subarray(block.start, block.end),
+            {
+              ...promptOptions(words),
+              return_timestamps: "word",
+              do_sample: false,
+              num_beams: 1,
+            },
+          );
+          if (Array.isArray(output))
+            throw new Error("Local model returned multiple outputs.");
+          heard.push(
+            ...timedBlockWords(
+              output.chunks,
+              block.start / speechBlockSampleRate,
+              (block.end - block.start) / speechBlockSampleRate,
+            ),
+          );
+        }
+        send({ type: "source-progress", progress: block.end / audio.length });
+      }
       failureReason = "model_output";
-      const buildOptions = {
-        projectId: request.projectId,
-        sourceId: request.sourceId,
-        durationUs: request.durationUs,
-        sourceStartUs: request.sourceStartUs,
-        language: localSpeechModel.language,
-        modelSha256: request.modelSha256,
-        transcriptId: request.transcriptId,
-      };
       let transcript;
       try {
-        const chunks = normalizeTimedWordChunks(
-          applySpeechWords(
-            Array.isArray(output.chunks) ? output.chunks : [],
-            words,
-          ),
-        );
-        transcript = buildLocalTranscript(buildOptions, chunks);
-      } catch (error) {
-        if (!(error instanceof TranscriptBuildError)) throw error;
-        // Silent or noisy audio can make the model invent word times. That
-        // is not a failure: the source simply has no usable speech.
-        const unusable = [
-          "outside_source",
-          "out_of_order",
-          "invalid_timing",
-          "invalid_chunk",
-        ];
-        if (!unusable.includes(error.reason)) {
-          failureReason = `transcript_${error.reason}`;
-          throw error;
-        }
         transcript = buildLocalTranscript(
           {
-            ...buildOptions,
-            warnings: ["The speech in this source could not be timed."],
+            projectId: request.projectId,
+            sourceId: request.sourceId,
+            durationUs: request.durationUs,
+            sourceStartUs: request.sourceStartUs,
+            language: localSpeechModel.language,
+            modelSha256: request.modelSha256,
+            transcriptId: request.transcriptId,
           },
-          [],
+          wordsWithinSource(
+            applySpeechWords(heard, words),
+            request.sourceStartUs,
+            request.durationUs,
+          ),
         );
+      } catch (error) {
+        if (error instanceof TranscriptBuildError)
+          failureReason = `transcript_${error.reason}`;
+        throw error;
       }
       send({ type: "source-result", sourceId: request.sourceId, transcript });
     } catch {

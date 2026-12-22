@@ -36,11 +36,11 @@ jobs:
   walk:
     needs: package
     runs-on: ubuntu-latest
-    timeout-minutes: 60
+    timeout-minutes: 240
     strategy:
       fail-fast: false
       matrix:
-        test: ${{ fromJSON(inputs.tests || '["user-pass","recording","camera-recording","recording-recovery","playback","export","short-clips","captions","magic-edit","step-screens","stem-audio","markers","layout"]') }}
+        test: ${{ fromJSON(inputs.tests || '["user-pass","recording","camera-recording","recording-recovery","playback","export","short-clips","captions","magic-edit","step-screens","stem-audio","markers","layout","long-take-mp4","long-take-master"]') }}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -61,11 +61,18 @@ jobs:
           echo "97ce978979194b5cf7e06a5e68020dbdaa7a4f3294c5452b6a1bc347100dbb79  ff.tar.xz" | sha256sum -c -
           mkdir -p guest/ff && tar -xJf ff.tar.xz -C guest/ff --strip-components=1 && rm ff.tar.xz
           rev=$(grep -oE 'sampleRevision = *"[0-9a-f]{40}"' tests/native/transcription.test.ts | grep -oE '[0-9a-f]{40}')
-          curl -fsSL --retry 3 -o guest/speech.wav "https://huggingface.co/datasets/Xenova/transformers.js-docs/resolve/$rev/jfk.wav"
+          curl -fsSL --retry 3 -o guest/speech.wav "https://huggingface.co/datasets/Xenova/transformers.js-docs/resolve/$rev/ted_60_16k.wav"
+          echo "c118a98686f286284bf8d69a9049ef48e3031338609d9db970fb00ec7ab04948  guest/speech.wav" | sha256sum -c -
           mkdir -p guest/bin guest/profile && tar -xzf app.tar.gz -C guest && rm app.tar.gz
           # A readable "screen": source text scrolling like an editor.
           expand -t2 packages/recorder/src/capture.ts | cut -c1-100 | head -400 > guest/screen.txt
           guest/ff/bin/ffmpeg -v error -f lavfi -i "color=0x1e2430:s=1280x720:r=30:d=60,drawtext=fontfile=/usr/share/fonts/truetype/dejavu/DejaVuSansMono.ttf:textfile=guest/screen.txt:expansion=none:fontsize=20:fontcolor=0xd7dce5:line_spacing=6:x=40:y=30-40*t" -c:v libx264 -preset veryfast -pix_fmt yuv420p guest/screen.mp4
+      - name: Make an hour-long take
+        if: startsWith(matrix.test, 'long-take')
+        run: |
+          # A public-domain reading, repeated to 63 minutes over the screen.
+          curl -fsSL --retry 3 -o guest/reading.mp3 https://archive.org/download/art_of_war_librivox/art_of_war_05-06_sun_tzu_64kb.mp3
+          guest/ff/bin/ffmpeg -v error -stream_loop -1 -i guest/screen.mp4 -stream_loop -1 -i guest/reading.mp3 -t 3780 -map 0:v -map 1:a -c:v copy -c:a aac -b:a 160k -ar 48000 guest/long.mp4
       - name: Run
         env:
           TEST: ${{ matrix.test }}
@@ -85,6 +92,9 @@ jobs:
             if [ "$TEST" = user-pass ]; then
               export AI_VIDEO_EDITOR_TEST_HARDWARE_ENCODER=1 URUSHI_TEST_SPEECH_FILE=$G/speech.wav URUSHI_TEST_SCREEN_FILE=$G/screen.mp4
               timeout 3000 node tests/native/user-pass.test.ts $app $G/bin $G/profile $G/screen.mp4
+            elif [ "${TEST%-*}" = long-take ]; then
+              case "$TEST" in *master) only=lossless_master;; *) only=smaller_mp4;; esac
+              timeout 13000 node tests/native/long-take.test.ts $app $G/long.mp4 --only=$only
             else
               timeout 3000 node tests/native/$TEST.test.ts $app
             fi' 2>&1 | tee walk.log

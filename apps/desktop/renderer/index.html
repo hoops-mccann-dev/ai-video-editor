@@ -267,26 +267,38 @@
                             ><input id="captions-enabled" type="checkbox" />Show
                             captions</label
                           >
-                          <select
-                            id="captions-style"
-                            aria-label="Caption style"
+                          <label class="captions-field"
+                            ><span>Style</span
+                            ><select
+                              id="captions-style"
+                              aria-label="Caption style"
+                            >
+                              <option value="plain">Plain</option>
+                              <option value="highlight">Highlight words</option>
+                              <option value="minimal">Minimal</option>
+                            </select></label
                           >
-                            <option value="plain">Plain</option>
-                            <option value="highlight">Highlight words</option>
-                            <option value="minimal">Minimal</option>
-                          </select>
-                          <select id="captions-size" aria-label="Caption size">
-                            <option value="small">Small</option>
-                            <option value="medium">Medium</option>
-                            <option value="large">Large</option>
-                          </select>
-                          <select
-                            id="captions-position"
-                            aria-label="Caption position"
+                          <label class="captions-field"
+                            ><span>Size</span
+                            ><select
+                              id="captions-size"
+                              aria-label="Caption size"
+                            >
+                              <option value="small">Small</option>
+                              <option value="medium">Medium</option>
+                              <option value="large">Large</option>
+                            </select></label
                           >
-                            <option value="bottom">Bottom</option>
-                            <option value="top">Top</option>
-                          </select>
+                          <label class="captions-field"
+                            ><span>Position</span
+                            ><select
+                              id="captions-position"
+                              aria-label="Caption position"
+                            >
+                              <option value="bottom">Bottom</option>
+                              <option value="top">Top</option>
+                            </select></label
+                          >
                           <label class="switch" for="captions-burn-in"
                             ><input id="captions-burn-in" type="checkbox" />Burn
                             into export</label

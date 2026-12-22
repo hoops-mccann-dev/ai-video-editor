@@ -921,6 +921,20 @@ test("cancel while the upload is starting cancels it again once start returns", 
   assert.equal(r.pipeline.get(projectId)!.message, finishMessages.cancelled);
 });
 
+test("cancel still works when the upload is approved the moment it is offered", async () => {
+  const hold = gate();
+  const r = await rig({ startGate: hold.opened });
+  await r.pipeline.start(r.startRequest());
+  // Approved while the offer itself is still being saved, so the earlier
+  // stages wind down after the upload has begun.
+  while (r.state() !== "awaiting_approval") await tick();
+  await r.pipeline.approve(projectId, r.pipeline.get(projectId)!.run_id);
+  await new Promise((resolve) => setTimeout(resolve, 300));
+  await r.pipeline.cancel(projectId, r.pipeline.get(projectId)!.run_id);
+  hold.open();
+  await r.wait("cancelled");
+});
+
 test("an upload already running from Publish is not adopted", async () => {
   const r = await rig({ uploadBusy: true });
   await r.pipeline.start(r.startRequest());

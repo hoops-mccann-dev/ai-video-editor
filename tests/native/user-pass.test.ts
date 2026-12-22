@@ -580,10 +580,13 @@ try {
     await expect(page.locator("#magic-start")).toBeVisible({ timeout: aiMs });
     notes.magicEditSeconds = Math.round((Date.now() - t0) / 1000);
     notes.magicStatus = await page.locator("#magic-status").textContent();
-    if (await page.locator("#magic-error").isVisible())
-      throw new Error(
-        `Magic Edit error: ${await page.locator("#magic-error").textContent()}`,
-      );
+    if (await page.locator("#magic-error").isVisible()) {
+      const error = (await page.locator("#magic-error").textContent()) ?? "";
+      // Without Claude the tightening still runs and says what was skipped.
+      if (noClaude && /Claude Code is not installed/u.test(error))
+        notes.magicStoryEdit = "skipped: no Claude in this container";
+      else throw new Error(`Magic Edit error: ${error}`);
+    }
     notes.magicRemovedSeconds = Math.round(
       (before - (await current()).timeline.durationUs) / 1e6,
     );
@@ -739,9 +742,12 @@ try {
       notes.claudePickSeconds = Math.round((Date.now() - t0) / 1000);
       await shot("clips-claude-pick");
     } else notes.claudePick = "button disabled";
-    // Export the first clip.
-    const first = page.locator("#shorts-list .short-item").first();
-    await first.getByRole("button", { name: /^Export / }).click();
+    // Save the chosen clips with the step's own button, into a folder.
+    await stub(null);
+    await expect(page.locator("#shorts-export-all")).toHaveText(
+      /^Make \d+ clip/,
+    );
+    await page.locator("#shorts-export-all").click();
     // A saved clip joins the project's list of saved clips.
     await expect(page.locator(".short-saved").first()).toBeVisible({
       timeout: 15 * 60_000,
@@ -750,6 +756,20 @@ try {
       .locator(".short-saved")
       .first()
       .textContent();
+    const clipName = (await readdir(join(outputs, "folder"))).find((name) =>
+      name.endsWith(".mp4"),
+    );
+    assert.ok(clipName, "the clip file is in the chosen folder");
+    const decoded = await runProcess({
+      executable: "ffmpeg",
+      args: [
+        ...["-v", "error", "-nostdin", "-i"],
+        join(outputs, "folder", clipName),
+        ...["-map", "0:v", "-map", "0:a", "-f", "null", "-"],
+      ],
+      timeoutMs: 5 * 60_000,
+    });
+    assert.equal(`${decoded.stderr}`.trim(), "", "the clip file plays");
     await shot("clip-saved");
   });
   await save();

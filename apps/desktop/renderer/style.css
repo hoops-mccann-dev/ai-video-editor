@@ -1076,6 +1076,7 @@ dd {
 }
 .timeline-ruler {
   position: relative;
+  flex: none;
   height: 14px;
   margin: 0 4px;
   color: var(--text-2);
@@ -1100,6 +1101,7 @@ dd {
 /* Markers dropped while recording: a thin lane above the ruler. */
 .timeline-markers {
   position: relative;
+  flex: none;
   height: 16px;
   margin: 0 4px;
   font-size: 10px;
@@ -2150,10 +2152,11 @@ dd {
   max-width: 1056px;
   margin: 0 auto 32px;
 }
+/* Above the step's own button, never over it. */
 #toast {
   position: fixed;
   z-index: 30;
-  bottom: 24px;
+  bottom: 96px;
   left: 50%;
   transform: translateX(-50%);
   padding: 10px 18px;
@@ -3307,6 +3310,33 @@ button.rtool.unavailable:hover {
 }
 .tool-pop .captions-controls select {
   width: 100%;
+}
+/* Low and wide, so the captions being styled stay in view above it. */
+#rt-captions-pop {
+  width: 480px;
+  max-width: 90vw;
+}
+#rt-captions-pop .captions-controls {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  align-items: center;
+}
+#rt-captions-pop .card-title {
+  margin: 0;
+}
+#rt-captions-pop .captions-controls > .switch[for="captions-enabled"] {
+  grid-column: 2 / -1;
+  justify-self: end;
+}
+#rt-captions-pop .captions-controls > .switch[for="captions-burn-in"] {
+  grid-column: 1 / -1;
+}
+.captions-field {
+  display: grid;
+  gap: 4px;
+  min-width: 0;
+  font-size: var(--text-small);
+  color: var(--text-2);
 }
 .tool-pop > button {
   justify-content: flex-start;

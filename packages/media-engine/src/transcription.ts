@@ -27,9 +27,6 @@ export const speechAudioProfile = Object.freeze({
   minimumSilenceUs: 250_000,
 });
 
-export const localSpeechChunkLengthSeconds = 30;
-export const localSpeechChunkStrideSeconds = 5;
-
 /**
  * The English speech model (changed 2026-12-18 after the owner's 0.0.10 test:
  * the earlier 76 MB multilingual base model was inaccurate on clear English
@@ -90,57 +87,6 @@ export class TranscriptBuildError extends Error {
     super("Local transcript timing could not be validated.");
     this.reason = reason;
   }
-}
-
-/** Keep only empty model chunks without timing; spoken words require exact estimated bounds. */
-export function normalizeTimedWordChunks(
-  value: unknown,
-  maximumBacktrackUs = localSpeechChunkStrideSeconds * 1_000_000,
-): TimedWordChunk[] {
-  if (!Array.isArray(value)) fail();
-  if (!Number.isSafeInteger(maximumBacktrackUs) || maximumBacktrackUs < 0)
-    fail();
-  const chunks: Array<{ word: TimedWordChunk; originalIndex: number }> = [];
-  for (const raw of value) {
-    if (!raw || typeof raw !== "object" || Array.isArray(raw)) fail();
-    const word = raw as Record<string, unknown>;
-    if (typeof word.text !== "string") fail();
-    if (!word.text.trim()) continue;
-    if (
-      !Array.isArray(word.timestamp) ||
-      word.timestamp.length !== 2 ||
-      !word.timestamp.every(
-        (part) => typeof part === "number" && Number.isFinite(part),
-      )
-    )
-      fail();
-    chunks.push({
-      word: {
-        text: word.text,
-        timestamp: [word.timestamp[0] as number, word.timestamp[1] as number],
-      },
-      originalIndex: chunks.length,
-    });
-  }
-  let highestStartSeconds = Number.NEGATIVE_INFINITY;
-  for (const entry of chunks) {
-    const startSeconds = entry.word.timestamp[0];
-    if (
-      Math.round((highestStartSeconds - startSeconds) * 1_000_000) >
-      maximumBacktrackUs
-    )
-      throw new TranscriptBuildError("out_of_order");
-    highestStartSeconds = Math.max(highestStartSeconds, startSeconds);
-  }
-  const ordered = [...chunks].sort(
-    (left, right) =>
-      left.word.timestamp[0] - right.word.timestamp[0] ||
-      left.originalIndex - right.originalIndex,
-  );
-  return ordered.map((entry, index) => ({
-    ...entry.word,
-    ...(entry.originalIndex !== index ? { flags: ["uncertain" as const] } : {}),
-  }));
 }
 
 export interface TranscriptBuildOptions {
@@ -239,7 +185,7 @@ export function buildLocalTranscript(
   const warnings = [...(options.warnings ?? [])];
   if (chunks.some((chunk) => chunk.flags?.includes("uncertain")))
     warnings.push(
-      "Word order was reconciled within overlapping local model chunks; review uncertain timings before editing.",
+      "Some word times were estimated from the words around them; review uncertain timings before editing.",
     );
   const words: TranscriptWord[] = [];
   let priorStartUs = -1;

@@ -48,6 +48,7 @@ type WorkerFailureReason =
 type WorkerReply =
   | { type: "model-progress"; progress: number }
   | { type: "ready" }
+  | { type: "source-progress"; progress: number }
   | { type: "source-result"; sourceId: string; transcript: unknown }
   | { type: "worker-error"; reason: WorkerFailureReason };
 type WorkerResponseType = WorkerReply["type"];
@@ -89,7 +90,11 @@ const workerFailureMessages: Record<WorkerFailureReason, TranscriptionMessage> =
       "The local model returned transcript data this editor cannot validate. Try transcribing again.",
   };
 
+/** The worker reports after every block of speech, so this long means stuck. */
+const workerSilenceLimitMs = 900_000;
+
 interface WorkerWaiter {
+  timer: NodeJS.Timeout;
   types: readonly WorkerResponseType[];
   resolve: (value: WorkerReply) => void;
   reject: (error: Error) => void;
@@ -167,6 +172,14 @@ function parseWorkerReply(value: unknown): WorkerReply {
       )
         invalid();
       return { type: value.type, progress: value.progress };
+    case "source-progress":
+      if (
+        Object.keys(value).sort().join() !== "progress,type" ||
+        typeof value.progress !== "number" ||
+        !(value.progress >= 0 && value.progress <= 1)
+      )
+        invalid();
+      return { type: value.type, progress: value.progress };
     case "ready":
       if (Object.keys(value).join() !== "type") invalid();
       return { type: value.type };
@@ -202,6 +215,8 @@ class SpeechWorkerClient {
   private readonly waiters: WorkerWaiter[] = [];
   private failure: Error | undefined;
   private closing = false;
+  /** Told the share of the current source heard so far, 0 to 1. */
+  onSourceProgress: ((progress: number) => void) | undefined;
 
   constructor(
     workerPath: string,
@@ -227,7 +242,13 @@ class SpeechWorkerClient {
       try {
         const message = parseWorkerReply(value);
         if (message.type === "model-progress") {
+          this.alive();
           onModelProgress(message.progress);
+          return;
+        }
+        if (message.type === "source-progress") {
+          this.alive();
+          this.onSourceProgress?.(message.progress);
           return;
         }
         const index = this.waiters.findIndex((waiter) =>
@@ -252,6 +273,11 @@ class SpeechWorkerClient {
     });
   }
 
+  /** A long recording may take hours; only a silent worker is stuck. */
+  private alive(): void {
+    for (const waiter of this.waiters) waiter.timer.refresh();
+  }
+
   private fail(error: Error): void {
     this.failure ??= error;
     for (const waiter of this.waiters.splice(0)) {
@@ -273,10 +299,8 @@ class SpeechWorkerClient {
     if (queued >= 0) return Promise.resolve(this.queue.splice(queued, 1)[0]!);
     return new Promise((resolvePromise, rejectPromise) => {
       const timer = setTimeout(() => {
-        this.fail(
-          new Error("The local speech worker exceeded its time limit."),
-        );
-      }, 1_800_000);
+        this.fail(new Error("The local speech worker stopped responding."));
+      }, workerSilenceLimitMs);
       const onAbort = () => {
         const waiter = this.waiters.find(
           (item) => item.resolve === resolvePromise,
@@ -291,6 +315,7 @@ class SpeechWorkerClient {
         signal.removeEventListener("abort", onAbort);
       };
       this.waiters.push({
+        timer,
         types,
         resolve: resolvePromise,
         reject: rejectPromise,
@@ -360,6 +385,8 @@ class SpeechWorkerClient {
     clearTimeout(timer);
   }
 }
+
+const discardedWordsWarning = "The speech in this source could not be timed.";
 
 class TranscriptResultStore {
   private readonly root: string;
@@ -439,6 +466,12 @@ class TranscriptResultStore {
       invalid();
     assertLocalTranscript(value.transcript);
     assertTranscriptAnalysis(value.analysis);
+    // Earlier versions threw away every word when one had an impossible time
+    // and kept the empty result. It is heard again instead.
+    if (value.transcript.warnings?.includes(discardedWordsWarning)) {
+      await unlink(path);
+      return undefined;
+    }
     if (
       value.transcript.project_id !== projectId ||
       value.transcript.source_id !== source.source_id ||
@@ -813,6 +846,13 @@ export class DesktopTranscriptionManager {
         );
         if (prepared.source.sha256 !== source.sha256)
           throw new Error("The source changed during local transcription.");
+        const share = 60 / pendingSources.length;
+        worker.onSourceProgress = (progress) => {
+          state.view.progress_percent = Math.max(
+            state.view.progress_percent ?? 40,
+            Math.round(40 + (index + progress) * share),
+          );
+        };
         const transcript = await worker.transcribe({
           projectId: state.view.project_id,
           sourceId: source.source_id,

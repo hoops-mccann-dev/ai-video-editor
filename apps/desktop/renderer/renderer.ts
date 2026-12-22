@@ -1412,11 +1412,13 @@ function renderTranscriptionActions(): void {
   transcriptionStatus.textContent =
     transcriptionErrorMessage === null && !failed && baseMessage
       ? view?.job.status === "completed"
-        ? `Transcript complete · ${view.job.word_count} words.`
+        ? view.job.word_count === 0
+          ? "No speech was found in the sound."
+          : `Transcript complete · ${view.job.word_count} words.`
         : downloadProgress
           ? `${baseMessage} ${view?.job.progress_percent ?? 0}%`
           : view?.job.status === "transcribing"
-            ? `${baseMessage} ${view.job.completed_source_count} of ${view.job.source_count} sources complete.`
+            ? `${baseMessage} ${view.job.progress_percent ?? 0}%${view.job.source_count > 1 ? ` · ${view.job.completed_source_count} of ${view.job.source_count} videos done` : ""}`
             : baseMessage
       : "";
   transcriptionStatus.hidden = !transcriptionStatus.textContent;

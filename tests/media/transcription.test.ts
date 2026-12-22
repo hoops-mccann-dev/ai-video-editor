@@ -25,13 +25,11 @@ import {
   downloadSpeechModelWeights,
   extractSpeechAudioProxy,
   localSpeechModel,
-  normalizeTimedWordChunks,
   parseSilenceDetection,
   readSpeechAudioProxy,
   speechAudioProfile,
   speechModelFilesPresent,
   verifySpeechModelCache,
-  TranscriptBuildError,
 } from "../../packages/media-engine/src/transcription.ts";
 import { runProcess } from "../../packages/media-engine/src/process.ts";
 
@@ -105,67 +103,6 @@ test("word timing is converted to integer microseconds and bounded to the source
       },
       [{ text: "late", timestamp: [2, 3] }],
     ),
-  );
-});
-
-test("empty untimed Whisper chunks are ignored but spoken words require time bounds", () => {
-  assert.deepEqual(
-    normalizeTimedWordChunks([
-      { text: "", timestamp: null },
-      { text: "   ", timestamp: [null, null] },
-      { text: " hello ", timestamp: [1, 2] },
-    ]),
-    [{ text: " hello ", timestamp: [1, 2] }],
-  );
-  assert.throws(() =>
-    normalizeTimedWordChunks([{ text: "hello", timestamp: null }]),
-  );
-  assert.throws(() =>
-    normalizeTimedWordChunks([{ text: 5, timestamp: [1, 2] }]),
-  );
-});
-
-test("overlap-window timing regressions reorder words with uncertainty; larger ones fail closed", () => {
-  const chunks = normalizeTimedWordChunks([
-    { text: "before", timestamp: [0, 0.5] },
-    { text: "after", timestamp: [10, 10.5] },
-    { text: "overlap", timestamp: [9.8, 10.1] },
-  ]);
-  assert.deepEqual(
-    chunks.map((chunk) => chunk.text),
-    ["before", "overlap", "after"],
-  );
-  const transcript = buildLocalTranscript(
-    {
-      projectId: "project-0001",
-      sourceId: "source-0001",
-      durationUs: 15_000_000,
-      sourceStartUs: 0,
-      transcriptId: "transcript-overlap-001",
-    },
-    chunks,
-  );
-  const words = transcript.segments.flatMap((segment) => segment.words);
-  assert.deepEqual(
-    words.map((word) => word.text),
-    ["before", "overlap", "after"],
-  );
-  assert.deepEqual(words[1]?.flags, ["uncertain"]);
-  assert.deepEqual(words[2]?.flags, ["uncertain"]);
-  assert.ok(
-    transcript.warnings?.some((warning) =>
-      warning.includes("reconciled within overlapping local model chunks"),
-    ),
-  );
-  assert.throws(
-    () =>
-      normalizeTimedWordChunks([
-        { text: "before", timestamp: [0, 0.5] },
-        { text: "far later", timestamp: [20, 20.5] },
-        { text: "far earlier", timestamp: [12, 12.5] },
-      ]),
-    (error) =>
-      error instanceof TranscriptBuildError && error.reason === "out_of_order",
   );
 });
 
