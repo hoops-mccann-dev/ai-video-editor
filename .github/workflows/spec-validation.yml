@@ -1,16 +1,22 @@
 name: Foundation checks
+# The same checks as `npm run check` and `npm run check:publication`, split into
+# parallel jobs so one failure never hides another.
 on:
   push:
   pull_request:
 permissions:
   contents: read
 jobs:
-  workspace-checks:
+  static-checks:
     strategy:
+      fail-fast: false
       matrix:
         os: [ubuntu-latest, windows-latest]
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 30
+    timeout-minutes: 20
+    defaults:
+      run:
+        shell: bash
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
@@ -20,13 +26,53 @@ jobs:
         with:
           node-version: '24.15.0'
           cache: npm
-      - name: Install test-only FFmpeg (Linux)
-        if: runner.os == 'Linux'
-        run: sudo apt-get update && sudo apt-get install -y ffmpeg
-      - name: Install test-only FFmpeg (Windows)
-        if: runner.os == 'Windows'
-        run: choco install ffmpeg --no-progress -y
       - run: python -m pip install -r requirements-validation.txt
       - run: npm ci --ignore-scripts
-      - run: npm run check
-      - run: npm run check:publication
+      - run: npm run typecheck
+      - if: '!cancelled()'
+        run: npm run lint
+      - if: '!cancelled()'
+        run: npm run format:check
+      - if: '!cancelled()'
+        run: python -m unittest discover -s tests/foundation -p 'test_*.py'
+      - if: '!cancelled()'
+        run: npm run check:contracts
+      - if: '!cancelled()'
+        run: npm run check:publication
+  media-tests:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+        shard: [1, 2, 3, 4]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24.15.0'
+          cache: npm
+      # The FFmpeg release the app ships (scripts/windows/windows-release.json),
+      # as the GPL build because the tests make their own H.264 sources.
+      - name: Install test-only FFmpeg 8.1
+        run: |
+          base=https://github.com/BtbN/FFmpeg-Builds/releases/download/autobuild-2026-09-30-13-08
+          if [ "$RUNNER_OS" = Windows ]; then
+            name=ffmpeg-n8.1.3-9-g29e619e767-win64-gpl-8.1; file=$name.zip
+            sum=7b801cdd3a1a0bb54ae6f572187e68b4ed54f52086cfee133fab2180bfb429fa
+          else
+            name=ffmpeg-n8.1.3-9-g29e619e767-linux64-gpl-8.1; file=$name.tar.xz
+            sum=97ce978979194b5cf7e06a5e68020dbdaa7a4f3294c5452b6a1bc347100dbb79
+          fi
+          cd "$RUNNER_TEMP"
+          curl -fsSL --retry 3 -o "$file" "$base/$file"
+          echo "$sum  $file" | sha256sum -c -
+          if [ "$RUNNER_OS" = Windows ]; then 7z x -y "$file" > /dev/null; else tar -xJf "$file"; fi
+          if [ "$RUNNER_OS" = Windows ]; then cygpath -w "$PWD/$name/bin" >> "$GITHUB_PATH"; else echo "$PWD/$name/bin" >> "$GITHUB_PATH"; fi
+      - run: ffmpeg -version
+      - run: npm ci --ignore-scripts
+      - run: node --test --test-concurrency=1 --test-shard=${{ matrix.shard }}/4 tests/media/*.test.ts

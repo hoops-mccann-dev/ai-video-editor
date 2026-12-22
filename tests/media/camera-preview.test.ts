@@ -42,7 +42,7 @@ test("the preview reads the same camera as a take, small and without sound", () 
   assert.ok(dshow.includes("video=Integrated Camera"));
   assert.ok(dshow.includes("-an"));
   assert.equal(dshow.at(-1), "pipe:1");
-  assert.ok(dshow.join(" ").includes("scale=480:-2"));
+  assert.ok(dshow.join(" ").includes("fps=24,scale=640:-2"));
   const v4l2 = cameraPreviewArguments({
     id: "c",
     label: "Cam",

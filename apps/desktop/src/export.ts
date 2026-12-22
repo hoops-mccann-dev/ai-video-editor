@@ -462,12 +462,9 @@ function composition(
 
 /** The folder's own name for the Done screen, never its path. */
 export function folderLabel(file: string): string {
-  const directory = path.dirname(file);
-  return (
-    path.basename(directory) ||
-    path.parse(directory).root.replace(/[\\/]+$/u, "") ||
-    "this computer"
-  );
+  // Split on either separator, so a Windows path reads the same everywhere.
+  const folders = file.split(/[\\/]+/u).slice(0, -1);
+  return folders.at(-1) || "this computer";
 }
 
 /**

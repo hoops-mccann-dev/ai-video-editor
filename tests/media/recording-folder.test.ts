@@ -355,7 +355,7 @@ test("the recording format preference defaults to the lean preset and lossless i
     { ...lossless, plannedMinutes: "60" },
     { ...lossless, quality: "small" },
     { ...lossless, codec: "av1" },
-    { ...lossless, frameRate: 24 },
+    { ...lossless, frameRate: 23 },
     { quality: "lossless", codec: "h264" },
     { ...lossless, extra: 1 },
     null,
