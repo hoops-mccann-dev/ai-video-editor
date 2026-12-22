@@ -2587,8 +2587,10 @@ button {
 .primary {
   border-radius: 999px;
 }
-/* One shape for every text button. */
-button:not([class]) {
+/* One shape for every text button; choices drawn as cards keep theirs. */
+button:not([class]):where(
+    :not(.card-grid *, .media-list *, #record-displays *)
+  ) {
   border-radius: 999px;
 }
 .settings-sections button {
