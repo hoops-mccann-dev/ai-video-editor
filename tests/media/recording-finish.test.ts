@@ -24,8 +24,9 @@ test(
     const root = await realpath(
       await mkdtemp(join(tmpdir(), "recording-fast-")),
     );
+    let session: CaptureSession | undefined;
     try {
-      const session = new CaptureSession({
+      session = new CaptureSession({
         ffmpeg: "ffmpeg",
         ffprobe: "ffprobe",
         directory: root,
@@ -85,6 +86,8 @@ test(
       assert.match(tags.stdout.toString(), /color_primaries=bt709/u);
       assert.match(tags.stdout.toString(), /color_transfer=iec61966-2-1/u);
     } finally {
+      // A failed assertion must not leave FFmpeg writing to the disk.
+      await session?.stop().catch(() => undefined);
       await rm(root, { recursive: true, force: true });
     }
   },

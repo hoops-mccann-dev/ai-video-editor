@@ -808,7 +808,7 @@ canvas,
   margin: 0;
   padding: 4px 10px;
   font-size: var(--text-small);
-  color: var(--text);
+  color: #fff;
   background: rgb(10 11 16 / 72%);
   border-radius: 6px;
   opacity: 0;
@@ -1118,6 +1118,7 @@ dd {
   align-items: center;
   gap: 4px;
   height: 16px;
+  min-height: 0;
   padding: 0;
   font: inherit;
   color: inherit;
@@ -1163,7 +1164,6 @@ dd {
   border: 1px solid var(--border);
   border-radius: var(--radius-sm);
   cursor: pointer;
-  overflow: hidden;
 }
 .timeline-clips,
 .timeline-thumbs {
@@ -2595,6 +2595,7 @@ button.large {
 #inspector,
 #codex-drawer,
 .card-grid li {
+  border-radius: var(--radius-card);
   box-shadow: var(--shadow);
 }
 .next-step {
@@ -3428,7 +3429,11 @@ button.rtool.unavailable:hover {
   align-items: center;
   gap: var(--space-3);
   padding: var(--space-3) var(--space-6) var(--space-4);
-  padding-inline: max(var(--space-6), calc((100% - var(--column)) / 2));
+  /* The 10 px are the page's scrollbar gutter. */
+  padding-inline: max(
+    calc(var(--space-6) + 10px),
+    calc((100% - var(--column)) / 2)
+  );
   background: var(--bg);
   border-top: 1px solid var(--border);
 }
@@ -4483,7 +4488,7 @@ button.short-preview:hover:not(:disabled) {
   display: none;
 }
 #viewer[data-stage="export"] .workspace {
-  max-height: 44vh;
+  max-height: 30vh;
 }
 .export-actions {
   padding: var(--space-5);
@@ -5455,10 +5460,9 @@ button.publish-concept .concept-waiting {
 #viewer[data-editor="full"] .timeline-graphics::before {
   content: "Graphics";
 }
-/* With chips in the lane its name moves to the right end, so a chip near
-   0:00 never covers it. */
-#viewer[data-editor="full"] .timeline-zooms:has(.timeline-zoom)::before,
-#viewer[data-editor="full"] .timeline-graphics:has(.timeline-graphic)::before {
+/* Lane names sit at the right end, clear of the playhead and the first chips. */
+#viewer[data-editor="full"] .timeline-zooms::before,
+#viewer[data-editor="full"] .timeline-graphics::before {
   left: auto;
   right: 8px;
 }
@@ -6323,4 +6327,114 @@ button.transcript-word.cut {
 }
 .timeline-clips .timeline-clip.current:hover {
   background-color: rgb(255 255 255 / 28%);
+}
+
+/* Screen review, 22 December. */
+/* The page keeps room for its scrollbar on both sides, so the steps, cards
+   and buttons stay in line whether or not a step scrolls. */
+#viewer:not([data-editor="full"]) .project-page {
+  scrollbar-gutter: stable both-edges;
+}
+/* New recording: the title and the buttons stay, only the form scrolls. */
+@media (min-width: 621px), (min-height: 161px) {
+  #record-dialog[open] {
+    display: flex;
+    flex-direction: column;
+    overflow: hidden;
+  }
+  #record-dialog > .panel-header,
+  .record-actions,
+  .record-notice {
+    flex: none;
+  }
+  .record-setup:not([hidden]) {
+    flex: 0 1 auto;
+    min-height: 0;
+  }
+  .record-columns {
+    min-height: 0;
+    padding: 0 var(--space-2) var(--space-2) 2px;
+    overflow-y: auto;
+  }
+  .record-camera-panel {
+    position: sticky;
+    top: 0;
+  }
+}
+.dialog-actions > button,
+.export-result-actions > button {
+  border-radius: 999px;
+}
+/* Volume: low and wide like Captions, so the timeline stays in view. */
+#rt-volume-pop {
+  width: 480px;
+  max-width: 90vw;
+}
+#rt-volume-pop .captions-controls {
+  display: grid;
+  grid-template-columns: auto auto;
+  justify-content: space-between;
+  align-items: center;
+}
+#rt-volume-pop .card-title,
+#rt-volume-pop .audio-computer {
+  grid-column: 1 / -1;
+}
+#rt-volume-pop .card-title {
+  margin: 0;
+}
+#rt-volume-pop .audio-computer:not([hidden]) {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) 6ch;
+  align-items: center;
+  gap: 0 var(--space-3);
+}
+#rt-volume-pop #audio-computer-note {
+  grid-column: 2 / -1;
+}
+/* Rough cut and Transcript read as a pair and are as tall as they need. */
+.auto-cards {
+  align-items: start;
+}
+.auto-card > #magic-note,
+.auto-card > #transcription-purpose {
+  color: var(--text-2);
+  font-size: var(--text-body);
+}
+/* Word tools appear with the words. */
+#transcript-edit-details:has(#transcript-empty:not([hidden]))
+  :is(.transcript-selection, #transcript-edit-note) {
+  display: none;
+}
+#viewer[data-editor="full"] #transcript-edit-note {
+  margin-top: var(--space-2);
+}
+.tool-group-label {
+  padding: var(--space-1) var(--space-1) 0;
+  color: var(--text-2);
+  font-size: var(--text-small);
+  font-weight: 500;
+}
+/* A soft edge says the tool list goes on. */
+#viewer[data-editor="full"] .edit-actions {
+  background:
+    linear-gradient(var(--surface) 40%, transparent) top / 100% 28px no-repeat
+      local,
+    linear-gradient(transparent, var(--surface) 60%) bottom / 100% 28px
+      no-repeat local,
+    linear-gradient(rgb(0 0 0 / 10%), transparent) top / 100% 8px no-repeat
+      scroll,
+    linear-gradient(transparent, rgb(0 0 0 / 10%)) bottom / 100% 8px no-repeat
+      scroll,
+    var(--surface);
+}
+/* An error lines up with the page's own column. */
+#viewer:not([hidden]) ~ #error {
+  width: min(calc(100% - 48px), 1180px);
+  margin: 0 auto 16px;
+}
+/* Before a conversation is open its button follows the note above it. */
+#codex-drawer:has(#open-codex-thread:not([hidden]))
+  :is(#codex-thread-messages, #codex-thread-activity) {
+  display: none;
 }

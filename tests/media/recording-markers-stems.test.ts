@@ -109,17 +109,27 @@ async function tonePower(path: string, frequency: number): Promise<number> {
   const { samples, channels, perChannel } = await decode(path);
   const w = (2 * Math.PI * frequency) / 48_000;
   const coefficient = 2 * Math.cos(w);
-  let previous = 0;
-  let before = 0;
-  for (let at = 0; at < perChannel; at++) {
-    const next =
-      samples[at * channels]! / 32768 + coefficient * previous - before;
-    before = previous;
-    previous = next;
+  // The mean over tenths of a second: a tone that starts again after a pause
+  // has another phase, and over the whole file the two parts could cancel out.
+  const block = 4_800;
+  const blocks = Math.floor(perChannel / block);
+  let total = 0;
+  for (let index = 0; index < blocks; index++) {
+    let previous = 0;
+    let before = 0;
+    for (let at = index * block; at < (index + 1) * block; at++) {
+      const next =
+        samples[at * channels]! / 32768 + coefficient * previous - before;
+      before = previous;
+      previous = next;
+    }
+    total +=
+      (previous * previous +
+        before * before -
+        coefficient * previous * before) /
+      (block * block);
   }
-  const power =
-    previous * previous + before * before - coefficient * previous * before;
-  return power / (perChannel * perChannel);
+  return total / blocks;
 }
 
 /** How many dB stronger `wanted` is than `other` in a file. */

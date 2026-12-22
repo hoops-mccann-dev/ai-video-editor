@@ -342,7 +342,7 @@ export function setupRecordPanel(options: {
       const sizes = sizeLines(view);
       sizeLean.textContent = sizes.lean ? `Smaller files: ${sizes.lean}` : "";
       sizeWaiting.textContent = sizes.waiting
-        ? `Waiting: ${sizes.waiting}`
+        ? `Screen only, 5 fps: ${sizes.waiting}`
         : "";
       sizeHigh.textContent = sizes.high_quality
         ? `High quality: ${sizes.high_quality}`
@@ -443,9 +443,10 @@ export function setupRecordPanel(options: {
     qualityLossless.hidden = !(choice.losslessOnly && syntheticLossless);
     sizeLossless.hidden = qualityLossless.hidden;
     qualityNote.hidden = !choice.losslessOnly || syntheticLossless;
-    sizeLean.hidden = choice.losslessOnly;
-    sizeWaiting.hidden = choice.losslessOnly;
-    sizeHigh.hidden = choice.losslessOnly;
+    // One line: the size of the choice that is on.
+    sizeLean.hidden = choice.losslessOnly || !lean;
+    sizeWaiting.hidden = choice.losslessOnly || !waiting;
+    sizeHigh.hidden = choice.losslessOnly || !high;
     planned.value = String(choice.plannedMinutes);
     qualityLean.setAttribute("aria-checked", String(lean));
     qualityWaiting.setAttribute("aria-checked", String(waiting));
@@ -537,7 +538,7 @@ export function setupRecordPanel(options: {
     }
   }
   segmented(
-    [qualityLean, qualityWaiting, qualityHigh, qualityLossless],
+    [qualityLean, qualityHigh, qualityWaiting, qualityLossless],
     (button) =>
       pickQuality({
         quality:

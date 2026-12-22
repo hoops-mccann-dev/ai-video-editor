@@ -1751,7 +1751,7 @@ export class DesktopRecorder {
               "-i",
               cameraPath,
               "-filter_complex",
-              "[0:v]scale='min(1280,iw)':-2,format=yuv420p[screen];[1:v][screen]scale2ref=w=oh*mdar:h=ih/4[camera][base];[base][camera]overlay=W-w-24:H-h-24:eof_action=pass,format=yuv420p[v]",
+              "[0:v]scale='min(1280,iw)':-2,format=yuv420p[screen];[1:v][screen]scale2ref=w=oh*mdar:h=ih/4[camera][base];[base][camera]overlay=W-w-24:24:eof_action=pass,format=yuv420p[v]",
               "-map",
               "[v]",
               ...(streams.hasAudio

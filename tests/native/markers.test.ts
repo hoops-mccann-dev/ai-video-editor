@@ -101,7 +101,7 @@ try {
     );
   }
   await expect(flags.nth(0)).toContainText("Marker 1");
-  await expect(flags.nth(1)).toContainText("Marker 2");
+  await expect(flags.nth(1)).toContainText(/^Mark(er 2|\S*…)/u); // cut short near the end
   await page.screenshot({ path: join(evidence, "lane.png") });
 
   step = "previous and next";

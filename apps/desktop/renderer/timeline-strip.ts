@@ -72,6 +72,7 @@ export function setupTimelineStrip(options: {
   // The filmstrip of the current draft, and the cell count it was asked for.
   let thumbRun = 0;
   let thumbCells = 0;
+  let thumbProject = "";
   let resizeTimer: number | undefined;
 
   const minutes = (us: number): string => {
@@ -94,7 +95,16 @@ export function setupTimelineStrip(options: {
   /** Time labels along the strip, at a step that keeps them apart. */
   function drawRuler(): void {
     const width = clips.getBoundingClientRect().width;
-    const ticks = rulerTicks(durationUs, width);
+    const share = (us: number) => us / Math.max(1, durationUs);
+    const all = rulerTicks(durationUs, width);
+    // The end label sits left of its tick, so the one before it needs room.
+    const ticks = all.filter(
+      (tick, index) =>
+        index !== all.length - 2 ||
+        index === 0 ||
+        share(all[index + 1]!.us) <= 0.94 ||
+        (share(all[index + 1]!.us) - share(tick.us)) * width >= 90,
+    );
     ruler.replaceChildren(
       ...ticks.map((tick, index) => {
         const mark = document.createElement("span");
@@ -137,6 +147,8 @@ export function setupTimelineStrip(options: {
     ].sort((a, b) => a.us - b.us);
     const width = Math.max(1, pinLayer.getBoundingClientRect().width - 8);
     let lastLabelled = Number.NEGATIVE_INFINITY;
+    let lastLabel: HTMLElement | undefined;
+    let lastX = Number.NEGATIVE_INFINITY;
     pinLayer.replaceChildren(
       ...pins.map((pin) => {
         const x = (pin.us / Math.max(1, durationUs)) * width;
@@ -150,7 +162,16 @@ export function setupTimelineStrip(options: {
         if (x - lastLabelled >= 76) {
           label.textContent = pin.label;
           lastLabelled = x;
-        } else node.classList.add("bare");
+          lastLabel = label;
+          lastX = x;
+        } else {
+          node.classList.add("bare");
+          // Pins at the same place share one label.
+          if (x - lastX < 14 && !lastLabel!.textContent!.includes(pin.label)) {
+            lastLabel!.textContent += `, ${pin.label}`;
+            lastLabelled += 70;
+          }
+        }
         node.append(label);
         return node;
       }),
@@ -230,6 +251,11 @@ export function setupTimelineStrip(options: {
     return new ImageData(bytes, frame.width, frame.height);
   }
 
+  function clearThumbs(): void {
+    thumbs.classList.remove("filled");
+    thumbs.replaceChildren();
+  }
+
   /**
    * Small pictures of the edit under the parts, one per cell. They are
    * cosmetic and loaded after the strip is drawn; if they cannot be had
@@ -254,15 +280,12 @@ export function setupTimelineStrip(options: {
         timesUs: times,
       });
     } catch {
+      if (run === thumbRun) clearThumbs();
       return;
     }
-    if (
-      run !== thumbRun ||
-      !reply.ok ||
-      reply.value.status !== "ready" ||
-      current?.id !== project.id
-    )
-      return;
+    if (run !== thumbRun || current?.id !== project.id) return;
+    // Old pictures would no longer match the edit.
+    if (!reply.ok || reply.value.status !== "ready") return clearThumbs();
     const cells = reply.value.frames;
     const cellShare = 1 / cells.length;
     const nodes: HTMLCanvasElement[] = [];
@@ -408,8 +431,10 @@ export function setupTimelineStrip(options: {
       // the playhead must be marked again, not only once the playhead moves.
       markCurrent(headUs);
       drawRuler();
-      thumbs.classList.remove("filled");
-      thumbs.replaceChildren();
+      // The last pictures stay until the new ones are read, so an edit does
+      // not flash a plain bar; another project starts empty.
+      if (thumbProject !== project.id) clearThumbs();
+      thumbProject = project.id;
       void loadThumbs(project);
     }
     const layers: HTMLElement[] = [];

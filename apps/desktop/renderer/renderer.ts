@@ -354,6 +354,20 @@ stageSelect.addEventListener("change", () => {
   renderStage();
   void navigate(value);
 });
+/** Whether Magic Edit has changes in the open video. */
+let magicEditRan = false;
+/** A passed step has a check; Magic Edit only when it changed the video. */
+function markSteps(): void {
+  const order = [...projectStages];
+  const current = activeProject ? order.indexOf(activeProject.stage) : -1;
+  for (const [stage, button] of stageButtons) {
+    const index = order.indexOf(stage);
+    const done = index < current && (stage !== "auto_edit" || magicEditRan);
+    button.classList.toggle("done", done);
+    const number = button.querySelector(".step-number");
+    if (number) number.textContent = done ? "✓" : String(index + 1);
+  }
+}
 function renderStage(): void {
   if (activeProject?.stage !== "edit") fullEditor = false;
   viewer.dataset.stage = activeProject?.stage ?? "";
@@ -370,18 +384,13 @@ function renderStage(): void {
   stageSelect.disabled = navigating;
   if (activeProject && activeProject.stage !== "done")
     stageSelect.value = activeProject.stage;
-  const order = [...projectStages];
-  const current = activeProject ? order.indexOf(activeProject.stage) : -1;
   for (const [stage, button] of stageButtons) {
     button.disabled = navigating;
-    const index = order.indexOf(stage);
     if (activeProject?.stage === stage)
       button.setAttribute("aria-current", "step");
     else button.removeAttribute("aria-current");
-    button.classList.toggle("done", index < current);
-    const number = button.querySelector(".step-number");
-    if (number) number.textContent = index < current ? "✓" : String(index + 1);
   }
+  markSteps();
   // One clear way forward from the steps that have nothing else to do.
   const forward =
     activeProject?.stage === "record_import"
@@ -1735,7 +1744,7 @@ function renderEditTools(): void {
   if (!project || project.stage !== "edit" || !project.clips) {
     editActions.hidden = true;
     refineTools.hidden = true;
-    didList.render(undefined, false);
+    didList.render(activeProject ?? undefined, false);
     popovers.closeAll();
     restoreRangeOpen = false;
     restoreHead = undefined;
@@ -1930,6 +1939,11 @@ for (const tool of [rtTrim, rtCaptions, rtMusic, rtVolume])
 refineUndo.addEventListener("click", () => void submitManualUndo());
 refineRedo.addEventListener("click", () => void submitManualRedo());
 const didList = setupDidList({
+  known(changed) {
+    if (magicEditRan === changed) return;
+    magicEditRan = changed;
+    markSteps();
+  },
   apply: (reply) => applyProjectDraft(reply),
   busy: () => manualEditPending || navigating,
   fail: (message) => showError(message),

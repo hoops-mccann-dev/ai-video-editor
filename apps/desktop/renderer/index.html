@@ -446,7 +446,8 @@
                   <h2 id="did-title">What Magic Edit did</h2>
                   <ul id="did-list" class="did-list"></ul>
                   <p id="did-empty" class="muted" hidden>
-                    Magic Edit has not changed this video yet.
+                    No automatic changes yet. Your own edits are on the
+                    timeline.
                   </p>
                   <div class="did-history">
                     <button
@@ -474,7 +475,8 @@
                 >
                   <div id="auto-all" class="auto-all">
                     <p class="auto-all-lead">
-                      Cuts, graphics, captions and sound, in one go.
+                      Edit my video makes the cuts, graphics, captions and sound
+                      in one go.
                     </p>
                     <div id="auto-all-update" class="auto-all-update" hidden>
                       <p id="auto-all-update-text"></p>
@@ -833,7 +835,8 @@
                           Remove zoom
                         </button>
                       </span>
-                      <span id="transition-tools" class="transition-tools">
+                      <span id="transition-tools" class="transition-tools"
+                        ><span class="tool-group-label">Transition</span>
                         <select
                           id="transition-kind"
                           aria-label="Transition style"
@@ -1285,6 +1288,19 @@
                           Pick with Claude
                         </button>
                       </div>
+                      <p id="shorts-note" class="muted"></p>
+                      <div
+                        id="shorts-batch"
+                        class="short-status"
+                        role="status"
+                        hidden
+                      ></div>
+                      <ul
+                        id="shorts-list"
+                        class="shorts-list"
+                        aria-label="Short clips"
+                      ></ul>
+                      <p id="shorts-error" role="alert" hidden></p>
                       <section
                         class="shorts-options-card"
                         aria-labelledby="shorts-options-title"
@@ -1343,19 +1359,6 @@
                           >
                         </div>
                       </section>
-                      <p id="shorts-note" class="muted"></p>
-                      <div
-                        id="shorts-batch"
-                        class="short-status"
-                        role="status"
-                        hidden
-                      ></div>
-                      <ul
-                        id="shorts-list"
-                        class="shorts-list"
-                        aria-label="Short clips"
-                      ></ul>
-                      <p id="shorts-error" role="alert" hidden></p>
                       <div
                         id="shorts-library-box"
                         class="shorts-library"
@@ -2230,19 +2233,20 @@
                 ><button
                   type="button"
                   role="radio"
-                  id="record-quality-waiting"
-                  aria-checked="false"
-                  tabindex="-1"
-                >
-                  Waiting</button
-                ><button
-                  type="button"
-                  role="radio"
                   id="record-quality-high"
                   aria-checked="false"
                   tabindex="-1"
                 >
                   High quality</button
+                ><button
+                  type="button"
+                  role="radio"
+                  id="record-quality-waiting"
+                  aria-checked="false"
+                  tabindex="-1"
+                  title="Screen only, 5 pictures a second, for hours of waiting"
+                >
+                  Long waits</button
                 ><button
                   type="button"
                   role="radio"

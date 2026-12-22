@@ -39,6 +39,8 @@ export function setupDidList(options: {
   /** Another edit is being saved; the list waits. */
   busy(): boolean;
   fail(message: string): void;
+  /** Whether Magic Edit has changes in the video, once that is known. */
+  known(changed: boolean): void;
 }): { render(project: ProjectView | undefined, visible: boolean): void } {
   const card = element("did-card");
   const list = element("did-list");
@@ -111,7 +113,10 @@ export function setupDidList(options: {
       .getEditSummary({ schema_version: "1.0", project_id: id })
       .catch(() => null);
     if (attempt !== generation || id !== projectId) return;
-    if (reply?.ok) view = reply.value;
+    if (reply?.ok) {
+      view = reply.value;
+      options.known(view.rows.length > 0);
+    }
     draw();
   }
 
@@ -141,11 +146,12 @@ export function setupDidList(options: {
   return {
     render(project, visible) {
       card.hidden = !visible || !project;
-      if (!visible || !project) return;
+      if (!project) return;
       if (project.id !== projectId) {
         projectId = project.id;
         view = undefined;
         key = "";
+        options.known(false);
         list.replaceChildren();
       }
       const next = `${project.id}:${project.draft.sequence}:${project.draft.timelineSha256}`;

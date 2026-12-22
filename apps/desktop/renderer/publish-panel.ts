@@ -167,6 +167,8 @@ export function setupPublishDialog(options: {
     youtubePane.hidden = name !== "youtube" || !kit;
     postsPane.hidden = name !== "posts" || !kit;
     thumbnailsPane.hidden = name !== "thumbnails" || !kit;
+    // These two act on the YouTube text only.
+    copyAll.hidden = upload.hidden = name !== "youtube";
     if (name === "thumbnails" && kit) void renderConcepts();
   }
 
@@ -643,9 +645,8 @@ export function setupPublishDialog(options: {
       return false;
     }
     kit = reply.value.kit;
-    folderText.textContent = reply.value.folder
-      ? `Saved to ${reply.value.folder}`
-      : "";
+    folderText.textContent = reply.value.folder ? "Saved with your video." : "";
+    folderText.title = reply.value.folder ?? "";
     folderText.hidden = !reply.value.folder;
     say(reply.value.message);
     return true;

@@ -58,6 +58,11 @@ export function safeFolderName(name: string): string {
 
 export type ProjectFolder = "Video" | "Shorts" | "Publish" | "Thumbnails";
 
+/** A name for people: "Trailer.mp4" reads "Trailer". */
+export function withoutVideoExtension(name: string): string {
+  return name.replace(/\.(mp4|mkv|mov|webm|avi|m4v)$/iu, "") || name;
+}
+
 /**
  * Everything made for a project lives together: Videos\Urushi\<project>\
  * with Video, Shorts, Publish and Thumbnails inside.
@@ -68,8 +73,12 @@ export function organizedFolder(
   kind: ProjectFolder,
 ): string {
   // A project named after its file ("Trailer.mp4") gets the folder "Trailer".
-  const name = project.replace(/\.(mp4|mkv|mov|webm|avi|m4v)$/iu, "");
-  return path.join(videos, "Urushi", safeFolderName(name), kind);
+  return path.join(
+    videos,
+    "Urushi",
+    safeFolderName(withoutVideoExtension(project)),
+    kind,
+  );
 }
 
 export interface PublishContext {

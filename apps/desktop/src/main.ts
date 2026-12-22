@@ -21,7 +21,12 @@ import {
   assertRecordingTestView,
   type RecordingTestView,
 } from "../../../packages/domain/src/recording-test.ts";
-import { organizedFolder, Publisher, type ProjectFolder } from "./publish.ts";
+import {
+  organizedFolder,
+  Publisher,
+  withoutVideoExtension,
+  type ProjectFolder,
+} from "./publish.ts";
 import {
   readYoutubeConfig,
   SecretVault,
@@ -3862,7 +3867,7 @@ async function start(): Promise<void> {
       if (request.kind === "video")
         return {
           projectName: project.name,
-          name: project.name,
+          name: withoutVideoExtension(project.name),
           durationUs: project.timeline.durationUs,
           words,
           // Markers from recording that are still in the edit.

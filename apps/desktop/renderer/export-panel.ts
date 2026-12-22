@@ -29,10 +29,9 @@ import {
 const youtubeNote = (size: string) =>
   `MP4 for YouTube: ${size}, H.264 High, AAC at 48 kHz. A lossy copy; your lossless master is untouched.`;
 const profileNotes: Record<ExportProfileChoice, string> = {
-  lossless_master:
-    "Matroska, FFV1 video and PCM audio. Nothing is lost; files are large.",
+  lossless_master: "Nothing is lost. The largest file (.mkv), for keeping.",
   smaller_mp4:
-    "Compressed H.264/AAC copy for sharing. Your lossless master is untouched.",
+    "A compressed copy (.mp4) for sharing. Your recording is untouched.",
   youtube_1080p: youtubeNote("1920 × 1080"),
   youtube_1440p: youtubeNote("2560 × 1440"),
   youtube_4k: youtubeNote("3840 × 2160"),
