@@ -180,7 +180,7 @@ try {
   step = "remove-protected-key";
   await page.locator("#api-provider-remove").click();
   await expect(page.locator("#api-provider-status")).toHaveText(
-    "Add a key to discover models",
+    "Add your key to see the models",
   );
   const removed = await page.evaluate(() => window.desktop.getApiProviders());
   assert.ok(removed.ok);

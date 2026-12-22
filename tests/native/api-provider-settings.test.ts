@@ -55,7 +55,7 @@ try {
   await expect(page.locator("#codex-settings")).toBeHidden();
   await expect(page.locator("#appearance-settings")).toBeHidden();
   await expect(page.locator("#api-provider-status")).toHaveText(
-    "Add a key to discover models",
+    "Add your key to see the models",
     { timeout: 60000 },
   );
   const initial = await page.evaluate(() => window.desktop.getApiProviders());
@@ -84,7 +84,7 @@ try {
   step = "provider-switch";
   await page.locator("#api-provider-id").selectOption("gemini");
   await expect(page.locator("#api-provider-status")).toHaveText(
-    "Add a key to discover models",
+    "Add your key to see the models",
   );
   await expect(page.locator("#api-provider-key")).toHaveValue("");
   await expect(page.locator("#api-provider-model-settings")).toBeHidden();

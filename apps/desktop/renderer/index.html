@@ -409,7 +409,7 @@
                       <div id="audio-card" class="captions-card">
                         <div class="captions-controls">
                           <span class="card-title" data-icon="audio"
-                            >Audio</span
+                            >Volume</span
                           >
                           <label class="switch" for="audio-normalize"
                             ><input id="audio-normalize" type="checkbox" />Even
@@ -1160,6 +1160,9 @@
                     <button id="export-reveal" type="button" data-icon="folder">
                       Show in folder
                     </button>
+                    <button id="export-publish" type="button" data-icon="send">
+                      Publish text
+                    </button>
                     <button id="export-again" type="button">
                       Export again
                     </button>
@@ -1655,7 +1658,7 @@
               Cancel sign-in
             </button>
             <button type="button" id="claude-sign-out" hidden>Sign out</button>
-            <button type="button" id="claude-install" hidden>
+            <button type="button" id="claude-install" class="primary" hidden>
               Get Claude Code
             </button>
             <button type="button" id="claude-check" hidden>Check again</button>
@@ -1669,7 +1672,7 @@
             <label for="claude-rough-cut-model">Rough cut model</label
             ><select id="claude-rough-cut-model"></select>
           </div>
-          <label for="asset-policy">Material to use</label
+          <label for="asset-policy">Music and pictures Claude may use</label
           ><select id="asset-policy">
             <option value="any">Any, including copyrighted</option>
             <option value="copyright_free">Copyright-free only</option>
@@ -2040,7 +2043,6 @@
               </button>
             </div>
             <div class="composer">
-              <span class="avatar" data-icon="user" aria-hidden="true"></span>
               <textarea id="publish-x" rows="3" maxlength="280"></textarea>
             </div>
           </div>
@@ -2070,11 +2072,7 @@
               autocomplete="off"
               aria-label="Reddit post title"
             />
-            <div class="composer votes">
-              <span class="vote-column" aria-hidden="true">
-                <span class="vote-up"></span>
-                <span class="vote-down"></span>
-              </span>
+            <div class="composer reddit-body">
               <textarea
                 id="publish-reddit-body"
                 rows="4"
@@ -2101,7 +2099,6 @@
               </button>
             </div>
             <div class="composer">
-              <span class="avatar" data-icon="user" aria-hidden="true"></span>
               <textarea
                 id="publish-linkedin"
                 rows="4"
@@ -2127,7 +2124,6 @@
               </button>
             </div>
             <div class="composer discord-message">
-              <span class="avatar" data-icon="user" aria-hidden="true"></span>
               <textarea
                 id="publish-discord"
                 rows="3"

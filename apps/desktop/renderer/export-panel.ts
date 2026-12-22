@@ -59,6 +59,8 @@ export interface ExportPanel {
 export function setupExportPanel(options: {
   /** An export that was running has finished and is verified. */
   completed(): void;
+  /** Opens the title, description and posts for the finished video. */
+  publish(project: ProjectView, opener: HTMLElement): void;
 }): ExportPanel {
   const element = <T extends HTMLElement = HTMLElement>(id: string) =>
     document.getElementById(id)! as T;
@@ -219,13 +221,16 @@ export function setupExportPanel(options: {
     cancelButton.disabled = pending || state === "cancelling";
     if (state === "completed" && view?.result) {
       const exported = view.result;
-      result.textContent = `${exported.fileName} · ${clock(exported.durationUs)} · ${size(exported.outputBytes)}${
+      const file = document.createElement("strong");
+      file.textContent = exported.fileName;
+      const facts = `${clock(exported.durationUs)} · ${size(exported.outputBytes)}${
         exported.profile === "lossless_master" ? " · verified lossless" : ""
       }${exported.loudnessLufs !== null ? ` · ${exported.loudnessLufs} LUFS` : exported.audioCleaned ? " · audio cleaned" : ""}${
         view.queue
           ? ` · ${view.queue.filter((item) => item.kind === "short" && item.state === "done").length} of ${view.queue.length - 1} clips saved`
           : ""
       }${exported.captionsBurnedIn ? " · captions burned in" : ""}${exported.captionsFileName ? ` · captions in ${exported.captionsFileName}` : ""}`;
+      result.replaceChildren(file, " ", facts);
     }
     const message =
       localError ??
@@ -554,6 +559,10 @@ export function setupExportPanel(options: {
     "click",
     () => void act(() => window.desktop.openExport(request())),
   );
+  const publishButton = element<HTMLButtonElement>("export-publish");
+  publishButton.addEventListener("click", () => {
+    if (project) options.publish(project, publishButton);
+  });
   element("export-reveal").addEventListener(
     "click",
     () => void act(() => window.desktop.revealExport(request())),

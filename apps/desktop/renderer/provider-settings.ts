@@ -42,7 +42,7 @@ export function setupProviderSettings(dialog: HTMLDialogElement): {
         : "Key available for this session"
       : entry.remembered
         ? "Saved key unavailable"
-        : "Add a key to discover models";
+        : "Add your key to see the models";
     remember.disabled = !entry.canRemember || pending;
     if (!entry.canRemember) remember.checked = false;
     element("api-provider-session-note").hidden = entry.canRemember;

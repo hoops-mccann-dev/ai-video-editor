@@ -119,7 +119,7 @@ try {
     .click();
   await page.locator("#api-provider-id").selectOption("openai");
   await expect(page.locator("#api-provider-status")).toHaveText(
-    "Add a key to discover models",
+    "Add your key to see the models",
   );
   const reopened = await page.evaluate(() => window.desktop.getApiProviders());
   assert.ok(reopened.ok);

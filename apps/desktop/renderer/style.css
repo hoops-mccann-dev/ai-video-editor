@@ -1782,8 +1782,8 @@ dd {
 /* One box behind the whole caption, as in the exported video. */
 .caption-overlay[data-style="plain"] .caption-block,
 .caption-overlay[data-style="highlight"] .caption-block {
-  padding: 0.24em 0.28em;
-  background: rgb(0 0 0 / 72%);
+  padding: 0.3em;
+  background: rgb(0 0 0 / 80%);
 }
 .caption-overlay[data-style="minimal"] .caption-line {
   text-shadow:
@@ -2586,6 +2586,13 @@ button {
 }
 .primary {
   border-radius: 999px;
+}
+/* One shape for every text button. */
+button:not([class]) {
+  border-radius: 999px;
+}
+.settings-sections button {
+  border-radius: var(--radius-sm);
 }
 button.large {
   min-height: 48px;
@@ -4583,9 +4590,6 @@ button.short-preview:hover:not(:disabled) {
   #viewer[data-stage="edit"][data-editor="simple"] .workspace {
     min-height: 160px;
   }
-  #viewer[data-editor="simple"] .timeline-ruler {
-    display: none;
-  }
 }
 
 /* Cinematic: the floating action bar leaves room for an open side panel, and
@@ -4996,7 +5000,7 @@ button.short-preview:hover:not(:disabled) {
 }
 .composer {
   display: grid;
-  grid-template-columns: 36px minmax(0, 1fr);
+  grid-template-columns: minmax(0, 1fr);
   gap: var(--space-3);
   align-items: start;
   padding: var(--space-3);
@@ -5016,44 +5020,9 @@ button.short-preview:hover:not(:disabled) {
 .composer:focus-within {
   border-color: var(--brand);
 }
-.avatar {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  width: 36px;
-  height: 36px;
-  color: var(--brand);
-  background: color-mix(in srgb, var(--brand) 16%, var(--surface-3));
-  border-radius: 50%;
-}
-.avatar svg {
-  width: 20px;
-  height: 20px;
-}
-.composer.votes {
-  grid-template-columns: 28px minmax(0, 1fr);
+.composer.reddit-body {
   margin-top: var(--space-2);
   background: color-mix(in srgb, var(--text) 4%, var(--surface));
-}
-.vote-column {
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-3);
-  align-items: center;
-  padding-top: var(--space-2);
-}
-.vote-up,
-.vote-down {
-  width: 0;
-  height: 0;
-  border-right: 8px solid transparent;
-  border-left: 8px solid transparent;
-}
-.vote-up {
-  border-bottom: 11px solid #ff4500;
-}
-.vote-down {
-  border-top: 11px solid var(--text-2);
 }
 .publish-post[data-brand="reddit"] > input[type="text"] {
   margin-top: var(--space-1);
@@ -5064,10 +5033,6 @@ button.short-preview:hover:not(:disabled) {
 }
 .composer.discord-message textarea {
   color: #dbdee1;
-}
-.composer.discord-message .avatar {
-  color: #fff;
-  background: #5865f2;
 }
 .publish-post-head .field-label {
   font-size: 16px;
@@ -6458,7 +6423,7 @@ button.transcript-word.cut {
     position-anchor: --did-card;
     inset: auto;
     /* Undo and Redo below the list stay in reach. */
-    bottom: anchor(--did-history top, 88px);
+    bottom: calc(anchor(--did-history top, 88px) + 8px);
     left: anchor(left);
     width: anchor-size(width);
     max-width: none;
@@ -6657,5 +6622,83 @@ button.transcript-word.cut {
   }
   .publish-lower {
     grid-template-columns: minmax(0, 1fr) minmax(0, 200px);
+  }
+}
+/* Settings keeps its size and place; only the chosen section scrolls. */
+@media (min-width: 761px) {
+  #settings-dialog[open] {
+    display: flex;
+    height: min(680px, calc(100vh - 32px));
+    overflow: hidden;
+  }
+  #settings-form {
+    flex: 1 1 auto;
+    grid-template-rows: auto minmax(0, 1fr) auto auto;
+    min-height: 0;
+  }
+  #settings-form
+    > :is(
+      #appearance-settings,
+      #claude-settings,
+      #codex-settings,
+      #api-provider-settings,
+      #shortcuts-settings
+    ) {
+    align-content: start;
+    min-height: 0;
+    padding-right: var(--space-3);
+    overflow-y: auto;
+  }
+}
+/* A finished export: the file, then everything to do with it on one line. */
+.export-done {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+}
+.export-done > #export-result {
+  flex: 1 0 100%;
+  margin-bottom: var(--space-2);
+  color: var(--text-2);
+}
+#export-result strong {
+  display: block;
+  color: var(--text);
+  font-size: var(--text-title);
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+/* Clip cards: Save, Publish text and the bin in one row. */
+.short-actions {
+  flex-wrap: nowrap;
+  gap: var(--space-1);
+  justify-content: flex-start;
+  padding: var(--space-2) var(--space-3) var(--space-3);
+}
+.short-actions .icon-button {
+  width: 32px;
+  margin-left: auto;
+  padding: 0;
+}
+.short-picture > .short-origin {
+  position: absolute;
+  top: var(--space-2);
+  left: var(--space-2);
+  padding: 3px 10px;
+  color: #fff;
+  font-size: var(--text-small);
+  font-weight: 600;
+  background: rgb(0 0 0 / 72%);
+  border-radius: 999px;
+}
+#viewer[data-editor="full"] .speed-control {
+  padding-left: var(--space-3);
+}
+#codex-drawer .panel-header h2 [data-icon] {
+  display: inline-flex;
+}
+@media (max-width: 900px) {
+  #next-step-button {
+    min-width: 0;
   }
 }

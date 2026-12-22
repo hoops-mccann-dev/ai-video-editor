@@ -376,11 +376,16 @@ function renderStage(): void {
   fullEditorBar.hidden = !fullEditor;
   element("project-navigation").hidden = !activeProject || fullEditor;
   addFootageButton.hidden =
-    !activeProject ||
-    activeProject.stage !== "record_import" ||
-    activeProject.sources !== undefined ||
-    activeProject.draft.sequence !== 0;
-  addFootageButton.disabled = addingFootage || navigating;
+    !activeProject || activeProject.stage !== "record_import";
+  // Shown but off, with the reason, once more footage cannot be added.
+  const footageLimit =
+    activeProject?.sources !== undefined
+      ? "This project already has two recordings, the most it can hold."
+      : (activeProject?.draft.sequence ?? 0) !== 0
+        ? "Footage can be added before the first edit."
+        : "";
+  addFootageButton.title = footageLimit;
+  addFootageButton.disabled = addingFootage || navigating || !!footageLimit;
   stageSelect.disabled = navigating;
   if (activeProject && activeProject.stage !== "done")
     stageSelect.value = activeProject.stage;
@@ -509,8 +514,19 @@ function populateRestoreSources(project: ProjectView): void {
   }
   restoreSourceProjectId = project.id;
 }
+function publishVideo(project: ProjectView, opener: HTMLElement): void {
+  publishDialog.open({
+    projectId: project.id,
+    kind: "video",
+    subjectId: project.id,
+    name: project.name,
+    opener,
+    pictureAtUs: Math.round(project.timeline.durationUs * 0.1),
+  });
+}
 const exportPanel = setupExportPanel({
   completed: () => void navigate("done"),
+  publish: publishVideo,
 });
 let pictureQueue: Promise<unknown> = Promise.resolve();
 /** One picture at a time, so the player always finds a free frame reader. */
@@ -592,15 +608,7 @@ async function readPicture(timeUs: number): Promise<HTMLCanvasElement | null> {
 }
 const publishDialog = setupPublishDialog({ picture: projectPicture });
 const donePanel = setupDonePanel({
-  publish: (project, opener) =>
-    publishDialog.open({
-      projectId: project.id,
-      kind: "video",
-      subjectId: project.id,
-      name: project.name,
-      opener,
-      pictureAtUs: Math.round(project.timeline.durationUs * 0.1),
-    }),
+  publish: publishVideo,
   thumbnail: (mediaId, name) => thumbnail(mediaId, name),
   goTo: (stage) => void navigate(stage),
   home: () => back.click(),

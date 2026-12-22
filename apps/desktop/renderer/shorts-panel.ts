@@ -116,7 +116,7 @@ export function setupShortsPanel(options: {
         : (view.pick.message ??
           view.message ??
           (view.status === "none"
-            ? "Find clips looks for 15 to 60 second moments in your transcript."
+            ? "Claude picks the strongest moments. Find clips searches the transcript without AI."
             : `${view.candidates.length} ${view.candidates.length === 1 ? "clip" : "clips"} ${view.candidates.every((candidate) => candidate.origin === "ai") ? "chosen by Claude" : "found from the transcript"}.`));
     // One status for exporting every clip: which one, and progress.
     const job = view?.job;
@@ -230,12 +230,13 @@ export function setupShortsPanel(options: {
           const chip = document.createElement("span");
           chip.className = "short-origin";
           chip.textContent = "Claude's pick";
-          actions.append(chip);
+          picture.append(chip);
         }
         const discard = document.createElement("button");
         discard.type = "button";
-        discard.className = "ghost";
-        discard.textContent = "Discard";
+        discard.className = "icon-button";
+        discard.dataset.icon = "trash";
+        discard.title = "Discard this clip";
         discard.setAttribute("aria-label", `Discard ${candidate.title}`);
         discard.disabled = pending || job?.status === "running";
         discard.addEventListener(
@@ -244,8 +245,8 @@ export function setupShortsPanel(options: {
         );
         const exportButton = document.createElement("button");
         exportButton.type = "button";
-        exportButton.className = "ghost";
-        exportButton.textContent = "Save only this";
+        exportButton.textContent = "Save";
+        exportButton.title = "Save only this clip";
         exportButton.setAttribute("aria-label", `Export ${candidate.title}`);
         exportButton.disabled = pending || running;
         exportButton.addEventListener(
@@ -268,7 +269,7 @@ export function setupShortsPanel(options: {
             publishButton,
           ),
         );
-        actions.append(discard, exportButton, publishButton);
+        actions.append(exportButton, publishButton, discard);
         item.append(picture, foot, actions);
         if (job && job.status !== "idle") {
           const status = document.createElement("div");

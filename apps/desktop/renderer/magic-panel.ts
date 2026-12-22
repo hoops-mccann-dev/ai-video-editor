@@ -34,7 +34,7 @@ export function magicNoteText(
     provider === "openai" ||
     provider === "gemini" ||
     provider === "anthropic";
-  return `${presetNotes[preset]} The story edit uses ${providerNames[provider]}${provider === "claude" ? ", which gives the best results" : ""}${paid ? " and is billed to your API account" : ""}. Choose another AI in the assistant.`;
+  return `${presetNotes[preset]} The story edit uses ${providerNames[provider]}${provider === "claude" ? ", which gives the best results" : ""}${paid ? " and is billed to your API account" : ""}. To use another AI, open Claude at the top right.`;
 }
 
 function seconds(us: number): string {

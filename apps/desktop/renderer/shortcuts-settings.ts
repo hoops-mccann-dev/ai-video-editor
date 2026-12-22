@@ -96,8 +96,9 @@ export function setupShortcutsSettings(
         });
         const off = document.createElement("button");
         off.type = "button";
-        off.className = "ghost";
-        off.textContent = "Off";
+        off.className = "icon-button";
+        off.dataset.icon = "close";
+        off.title = "Turn off this shortcut";
         off.setAttribute(
           "aria-label",
           `Turn off the shortcut for ${action.label}`,
