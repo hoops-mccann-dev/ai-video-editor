@@ -1187,6 +1187,42 @@ test("a turn tells Claude to follow creator-profile.md only when main wrote one"
   }
 });
 
+test("a message sent the moment a turn ends starts cleanly", async () => {
+  const root = await mkdtemp(join(tmpdir(), "claude-quick-"));
+  const project = "project-quick-1";
+  try {
+    const claude = await harness(root);
+    await claude.check();
+    await claude.signIn();
+    await waitFor(
+      () => claude.get(),
+      (value) => value.status === "signed_in",
+      "sign-in",
+    );
+    await writeFile(
+      join(root, "claude", "claude-code", "fake-scenario.json"),
+      JSON.stringify({ kind: "reply" }),
+    );
+    await claude.openThread(project);
+    // The ended turn is still saving its record while the next one starts.
+    for (let index = 0; index < 8; index++) {
+      const sent = await claude.sendThread(project, `Message ${index}`);
+      assert.equal(sent.status, "running");
+      while (claude.getThread(project).status === "running")
+        await new Promise((resolve) => setImmediate(resolve));
+      assert.equal(claude.getThread(project).status, "ready");
+    }
+    await claude.close();
+  } finally {
+    await rm(root, {
+      recursive: true,
+      force: true,
+      maxRetries: 20,
+      retryDelay: 100,
+    });
+  }
+});
+
 test("a Plan run reports its kind and points to plan.md only when main wrote one", async () => {
   const root = await mkdtemp(join(tmpdir(), "claude-plan-run-"));
   const config = join(root, "claude", "claude-code");

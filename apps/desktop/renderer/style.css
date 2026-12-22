@@ -5925,8 +5925,8 @@ button.publish-concept .concept-waiting {
   text-align: right;
   white-space: nowrap;
 }
-.level-meter[data-state="off"],
-.level-meter[data-state="failed"] {
+.level-meter[data-state="off"] .level-track,
+.level-meter[data-state="failed"] .level-track {
   opacity: 0.45;
 }
 .level-meter[data-clipping="true"] .level-value {
@@ -6560,12 +6560,33 @@ button.transcript-word.cut {
 @container page (max-width: 1300px) {
   #viewer[data-editor="full"] .full-history #undo-edit,
   #viewer[data-editor="full"] .full-history #redo-edit {
-    width: 40px;
-    padding: 0;
-    justify-content: center;
     font-size: 0;
   }
   #viewer[data-editor="full"] button.rtool {
-    padding: 0 var(--space-3);
+    gap: 6px;
+    padding: 0 var(--space-2);
+  }
+  #viewer[data-editor="full"] button.rtool .icon {
+    width: 20px;
+    height: 20px;
+  }
+  #viewer[data-editor="full"] .full-history .tool {
+    width: 34px;
+    padding: 0;
+    justify-content: center;
+  }
+}
+/* Beside the assistant in a narrow window the position bar gets its own row. */
+@container page (max-width: 520px) {
+  #viewer .player-bar {
+    flex-wrap: wrap;
+    row-gap: 0;
+  }
+  #viewer .player-bar #seek {
+    order: -1;
+    flex: 1 0 100%;
+  }
+  #viewer .player-bar #preview-time {
+    margin-left: auto;
   }
 }

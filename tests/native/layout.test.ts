@@ -452,6 +452,9 @@ try {
       ] as const) {
         await page.locator(`#${id}`).click();
         await audit(`${tag} / Settings ${section}`);
+        await shot(
+          join(evidence, `${themeId}-${size.replace("@", "x")}-${id}.png`),
+        );
       }
       await page
         .getByRole("button", { name: "Cancel" })

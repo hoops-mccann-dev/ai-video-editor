@@ -314,6 +314,7 @@ export class DesktopClaude {
   private loginCancelled = false;
   private loginWatch: Promise<void> | null = null;
   private readonly sessions = new Map<string, Session>();
+  private readonly threadSaves = new Map<string, Promise<void>>();
 
   constructor(userData: string, options: DesktopClaudeOptions) {
     this.options = options;
@@ -688,11 +689,19 @@ export class DesktopClaude {
     return join(this.threadDirectory, `${projectId}.json`);
   }
 
+  /** Saves one record at a time: Windows refuses two renames onto one file. */
   private async saveThread(stored: StoredThread): Promise<void> {
-    await writePrivate(
-      this.threadPath(stored.projectId),
-      JSON.stringify(stored),
-    );
+    const path = this.threadPath(stored.projectId);
+    const data = JSON.stringify(stored);
+    const save = (this.threadSaves.get(path) ?? Promise.resolve())
+      .catch(() => undefined)
+      .then(() => writePrivate(path, data));
+    this.threadSaves.set(path, save);
+    try {
+      await save;
+    } finally {
+      if (this.threadSaves.get(path) === save) this.threadSaves.delete(path);
+    }
   }
 
   private async restoreThread(projectId: string): Promise<StoredThread> {
@@ -1406,6 +1415,8 @@ export class DesktopClaude {
     try {
       await this.saveThread(session.stored);
     } catch {
+      // The next message may already be running; its own save reports.
+      if (session.view.streaming !== null) return;
       session.view.status = "failed";
       session.view.message = claudeThreadIssues.storage;
     }
