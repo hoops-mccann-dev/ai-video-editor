@@ -136,9 +136,13 @@ try {
   step = "thumbnail";
   await expect(page.locator("#publish-thumb")).toBeVisible({ timeout: 30_000 });
   await page.locator("#publish-thumb-save").click();
-  await expect(page.locator("#publish-folder")).toContainText("Thumbnails", {
-    timeout: 30_000,
-  });
+  await expect(page.locator("#publish-folder")).toHaveAttribute(
+    "title",
+    /Thumbnails/u,
+    {
+      timeout: 30_000,
+    },
+  );
 
   step = "upload";
   // One chunk fails; the upload carries on from what the server holds.

@@ -562,8 +562,9 @@ try {
   );
   const shortTitle = await page.locator("#publish-title-input").inputValue();
   assert.ok(shortTitle.length > 0 && shortTitle.length <= 100);
-  const folderLine = (await page.locator("#publish-folder").textContent())!;
-  const publishFolder = folderLine.replace(/^Saved to /u, "");
+  const publishFolder = (await page
+    .locator("#publish-folder")
+    .getAttribute("title"))!;
   assert.match(publishFolder, /[\\/]Urushi[\\/].+[\\/]Publish[\\/]Shorts$/u);
   assert.ok(
     (await readdir(publishFolder)).some((name) => name.endsWith(".md")),

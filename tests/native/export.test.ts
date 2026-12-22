@@ -229,7 +229,9 @@ try {
   await openStep(page, "Export");
   await expect(page.locator("#export-actions")).toBeVisible();
   await expect(page.locator("#export-profile")).toHaveValue("lossless_master");
-  await expect(page.locator("#export-profile-note")).toContainText("FFV1");
+  await expect(page.locator("#export-profile-note")).toContainText(
+    "Nothing is lost",
+  );
   await page.screenshot({ path: join(evidence, "export-setup.png") });
   await hold("export-setup");
 
@@ -257,7 +259,8 @@ try {
   await expect(page.locator("#publish-title-input")).not.toHaveValue("", {
     timeout: 30_000,
   });
-  await expect(page.locator("#publish-folder")).toContainText(
+  await expect(page.locator("#publish-folder")).toHaveAttribute(
+    "title",
     /Urushi[\\/].+[\\/]Publish/u,
   );
   await page.screenshot({ path: join(evidence, "publish-video.png") });
@@ -265,12 +268,16 @@ try {
   // 1280 by 720 JPEG under 2 MB in the project's Thumbnails folder.
   await expect(page.locator("#publish-thumb")).toBeVisible({ timeout: 30_000 });
   await page.locator("#publish-thumb-save").click();
-  await expect(page.locator("#publish-folder")).toContainText("Thumbnails", {
-    timeout: 30_000,
-  });
-  const thumbFolder = (await page.locator("#publish-folder").textContent())!
-    .replace(/^Saved to /u, "")
-    .trim();
+  await expect(page.locator("#publish-folder")).toHaveAttribute(
+    "title",
+    /Thumbnails/u,
+    {
+      timeout: 30_000,
+    },
+  );
+  const thumbFolder = (await page
+    .locator("#publish-folder")
+    .getAttribute("title"))!;
   const thumbFile = join(thumbFolder, "thumbnail.jpg");
   const thumbBytes = await readFile(thumbFile);
   assert.ok(thumbBytes.length > 5_000 && thumbBytes.length < 2 * 1024 * 1024);
