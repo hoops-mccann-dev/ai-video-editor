@@ -96,10 +96,15 @@ jobs:
               case "$TEST" in *master) only=lossless_master;; *) only=smaller_mp4;; esac
               timeout 13000 node tests/native/long-take.test.ts $app $G/long.mp4 --only=$only
             else
-              timeout 3000 node tests/native/$TEST.test.ts $app
-            fi' 2>&1 | tee walk.log
-          code=${PIPESTATUS[0]}
-          mkdir -p evidence && docker cp desk:/home/node/src/test-results evidence/ ; cp walk.log evidence/
+              timeout -k 20 $([ "$TEST" = layout ] && echo 3000 || echo 900) node tests/native/$TEST.test.ts $app
+            fi > walk.log 2>&1 < /dev/null; code=$?
+            # A program the app left running would hold an output pipe open.
+            sleep 3; ps -eo pid,ppid,etimes,args --sort=pid | grep -E "ffmpeg|ffprobe|ai-video-editor-linux" | grep -v grep | cut -c1-260 > left.log
+            exit $code'
+          code=$?
+          docker cp desk:/home/node/src/walk.log walk.log; docker cp desk:/home/node/src/left.log left.log
+          tail -c 200000 walk.log; echo "still running after the test:"; cat left.log
+          mkdir -p evidence && docker cp desk:/home/node/src/test-results evidence/ ; cp walk.log left.log evidence/
           find evidence -type f -size +60M -delete
           # The walk records faults and goes on; any fault fails the job.
           if [ "$TEST" = user-pass ] && ! grep -q '"faults": \[\]' walk.log; then code=1; fi
