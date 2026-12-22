@@ -427,7 +427,8 @@ test(
       // The take's media clock (frames written) is what a marker follows:
       // right now, plus at most the 0.2 s that progress reports lag by.
       const near = (marker: { timeUs: number }, now: number) =>
-        marker.timeUs >= now && marker.timeUs <= now + 250_000;
+        // One microsecond of rounding between the two clocks.
+        marker.timeUs >= now - 1 && marker.timeUs <= now + 250_000;
       let now = session.state().elapsedUs;
       const first = session.mark("  first point  ");
       assert.ok(first);

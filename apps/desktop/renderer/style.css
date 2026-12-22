@@ -6523,6 +6523,7 @@ button.transcript-word.cut {
   min-height: 0;
   max-height: none;
 }
+#viewer[data-stage="clips"]:has(.short-item) #frame-controls,
 #viewer[data-stage="clips"]:has(.short-item) .player-bar {
   flex: 1 1 0;
   min-width: 0;
@@ -6576,8 +6577,8 @@ button.transcript-word.cut {
 .record-camera-panel {
   padding-top: 0;
 }
-/* The whole toolbar on one line in a 1200 px window. */
-@container page (max-width: 1300px) {
+/* The whole toolbar on one line in windows up to 1500 px wide. */
+@container page (max-width: 1500px) {
   #viewer[data-editor="full"] .full-history #undo-edit,
   #viewer[data-editor="full"] .full-history #redo-edit {
     font-size: 0;

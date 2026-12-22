@@ -592,7 +592,7 @@ export class CaptureSession {
         await writeFile(`${file}.partial`, JSON.stringify(record, null, 2), {
           mode: 0o600,
         });
-        await rename(`${file}.partial`, file);
+        await renameWithRetry(`${file}.partial`, file);
       })
       .catch(() => undefined);
   }
