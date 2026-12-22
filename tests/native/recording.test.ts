@@ -449,9 +449,20 @@ try {
 } catch (error) {
   await writeFile(
     join(evidence, "failure.json"),
-    JSON.stringify({ step, result }, null, 2),
+    JSON.stringify({ step, result, error: String(error) }, null, 2),
   );
+  console.error(`failed at ${step}: ${String(error)}`);
+  await electron
+    .firstWindow()
+    .then((page) =>
+      page.screenshot({ path: join(evidence, "FAIL.png"), timeout: 5_000 }),
+    )
+    .catch(() => undefined);
   throw error;
 } finally {
+  // A take that still runs makes the app ask before it closes.
+  const child = electron.process();
+  const forced = setTimeout(() => child.kill("SIGKILL"), 20_000);
   await electron.close().catch(() => undefined);
+  clearTimeout(forced);
 }
