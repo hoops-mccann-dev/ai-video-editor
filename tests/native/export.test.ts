@@ -447,12 +447,10 @@ try {
   await expect(chip("1080p")).toHaveAttribute("aria-pressed", "true");
   await chip("1440p").click();
   await expect(chip("1440p")).toHaveAttribute("aria-pressed", "true");
-  // Two sizes: Export would be ambiguous, so it waits for one size.
-  await expect(page.locator("#export-start")).toBeDisabled();
-  await expect(page.locator("#export-profile-note")).toContainText(
-    "Several sizes",
-  );
-  await page.locator("#export-enqueue").click();
+  // Two sizes: the one button exports both through the queue.
+  await expect(page.locator("#export-enqueue")).toBeHidden();
+  await expect(page.locator("#export-start")).toHaveText("Export 2 sizes");
+  await page.locator("#export-start").click();
   const rows = page.locator("#render-queue-list li");
   await expect(rows).toHaveCount(2, { timeout: 30_000 });
   await expect(rows.nth(0)).toContainText("YouTube 1080p");

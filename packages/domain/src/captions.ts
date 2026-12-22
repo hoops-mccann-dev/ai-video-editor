@@ -464,7 +464,10 @@ export function toAss(
   const boxed = settings.style !== "minimal";
   const alignment = settings.position === "top" ? 8 : 2;
   const margin = Math.round(height * (options.marginFraction ?? 0.07));
-  // Colours are &HAABBGGRR; alpha 00 is opaque. The box is 72% opaque black.
+  // Colours are &HAABBGGRR; alpha 00 is opaque. The box is 72% opaque black,
+  // one box behind the whole caption (libass BorderStyle 4, padded by its
+  // shadow size): a box per line or per coloured word overlaps the next one
+  // and leaves dark stripes through the letters.
   const style = [
     "Default",
     "Arial",
@@ -481,11 +484,9 @@ export function toAss(
     100,
     0,
     0,
-    boxed ? 3 : 1,
-    boxed
-      ? Math.max(1, Math.round(fontSize * 0.18))
-      : Math.max(1, Math.round(fontSize * 0.08)),
-    boxed ? 0 : Math.max(1, Math.round(fontSize * 0.06)),
+    boxed ? 4 : 1,
+    boxed ? 0 : Math.max(1, Math.round(fontSize * 0.08)),
+    Math.max(1, Math.round(fontSize * (boxed ? 0.24 : 0.06))),
     alignment,
     Math.round(width * 0.06),
     Math.round(width * 0.06),

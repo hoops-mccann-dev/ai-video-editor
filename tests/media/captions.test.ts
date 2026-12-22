@@ -162,6 +162,11 @@ test("burned captions are sized from the frame's short side", () => {
   const tall = size(toAss([cue], defaultCaptionSettings, 1080, 1920));
   assert.equal(wide, tall);
   assert.equal(wide, Math.round(1080 * 0.054));
+  // One box behind the caption: a box per line or word overlaps in stripes.
+  const [, borderStyle] = /,100,100,0,0,(\d),0,/u.exec(
+    toAss([cue], defaultCaptionSettings, 1920, 1080),
+  )!;
+  assert.equal(borderStyle, "4");
 });
 
 test("a word the speech model decoded twice is collapsed in written text only", () => {

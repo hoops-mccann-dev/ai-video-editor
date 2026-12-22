@@ -55,8 +55,8 @@ export function hasKeptShorts(
 
 /**
  * What the primary Export does: the lossless master, or with one chip chosen
- * that YouTube preset. With several chips it does nothing (blocked): the
- * sizes go through Add to queue.
+ * that YouTube preset. Several chips are `blocked` as one export: the panel
+ * puts the sizes in the queue instead.
  */
 export function exportChoice(
   profile: ExportProfileChoice,

@@ -252,7 +252,7 @@ export function setupTimelineStrip(options: {
   }
 
   function clearThumbs(): void {
-    thumbs.classList.remove("filled");
+    thumbs.classList.remove("filled", "loading");
     thumbs.replaceChildren();
   }
 
@@ -269,6 +269,8 @@ export function setupTimelineStrip(options: {
     );
     thumbCells = times.length;
     if (times.length === 0 || !window.desktop?.readProjectStrip) return;
+    // A calm bar while the first pictures are made; older ones stay in view.
+    thumbs.classList.toggle("loading", !thumbs.classList.contains("filled"));
     let reply;
     try {
       reply = await window.desktop.readProjectStrip({
@@ -301,11 +303,14 @@ export function setupTimelineStrip(options: {
     }
     thumbs.replaceChildren(...nodes);
     thumbs.classList.toggle("filled", nodes.length > 0);
+    thumbs.classList.remove("loading");
   }
 
   // A resized strip gets the cell count that fits it, once it settles.
   new ResizeObserver(() => {
     if (!current?.clips || durationUs <= 0) return;
+    // A strip drawn while its step was hidden had no width for its labels.
+    if (!ruler.childElementCount) drawRuler();
     window.clearTimeout(resizeTimer);
     resizeTimer = window.setTimeout(() => {
       drawRuler();
@@ -424,7 +429,7 @@ export function setupTimelineStrip(options: {
       // exact time.
       summary.textContent =
         durationUs < originalUs
-          ? `${minutes(durationUs)} of ${minutes(originalUs)}`
+          ? `${minutes(durationUs)}, cut from ${minutes(originalUs)}`
           : "";
       summary.hidden = durationUs >= originalUs;
       // The parts were just rebuilt (after a split, for one): the part under

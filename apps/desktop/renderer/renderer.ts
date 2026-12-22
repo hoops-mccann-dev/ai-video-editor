@@ -1450,6 +1450,8 @@ function renderTranscriptionActions(): void {
     transcriptionActionPending ||
     running ||
     view?.job.status === "completed";
+  // Nothing is left to transcribe: the count below says so.
+  transcribeLocalButton.hidden = view?.job.status === "completed";
   stopTranscriptionButton.hidden = !running;
   stopTranscriptionButton.disabled = !running || transcriptionActionPending;
   const modelNote = transcriptionModelNote(view);
@@ -1472,7 +1474,7 @@ function renderTranscriptionActions(): void {
       ? view?.job.status === "completed"
         ? view.job.word_count === 0
           ? "No speech was found in the sound."
-          : `Transcript complete · ${view.job.word_count} words.`
+          : `Transcript complete · ${view.job.word_count} ${view.job.word_count === 1 ? "word" : "words"}.`
         : downloadProgress
           ? `${baseMessage} ${view?.job.progress_percent ?? 0}%`
           : view?.job.status === "transcribing"
@@ -1489,7 +1491,7 @@ function renderTranscriptionActions(): void {
   const languageUnknown =
     view?.results.some((result) => result.transcript.language === "und") ??
     false;
-  transcriptSummary.textContent = `Transcript · ${wordCount} words${languageUnknown ? " · language not identified" : ""}`;
+  transcriptSummary.textContent = `Transcript · ${wordCount} ${wordCount === 1 ? "word" : "words"}${languageUnknown ? " · language not identified" : ""}`;
   transcriptLanguageNote.hidden = !languageUnknown;
   updateTranscriptionText(view);
   renderSpeechCandidateReview(view);
@@ -2181,8 +2183,20 @@ async function createProject(
     if (origin) origin.disabled = false;
   }
 }
+/** The message with its own close button. */
+function fillError(message: string): void {
+  const text = document.createElement("span");
+  text.textContent = message;
+  const close = document.createElement("button");
+  close.type = "button";
+  close.className = "icon-button";
+  close.dataset.icon = "close";
+  close.setAttribute("aria-label", "Close message");
+  close.addEventListener("click", clearError);
+  error.replaceChildren(text, close);
+}
 function showError(message: string): void {
-  error.textContent = message;
+  fillError(message);
   error.hidden = false;
   if (activeProject?.stage === "edit")
     error.scrollIntoView({ block: "nearest" });

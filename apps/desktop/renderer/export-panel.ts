@@ -148,13 +148,22 @@ export function setupExportPanel(options: {
       profileSelect.value as ExportProfileChoice,
       chosen,
     );
+    // Several sizes render one after another through the queue.
     note.textContent = pick.blocked
-      ? "Several sizes are chosen. Add to queue exports them all, or keep one size for Export."
+      ? "The sizes are exported one after another."
       : profileNotes[pick.profile];
+    const startText = pick.blocked ? `Export ${chosen.size} sizes` : "Export";
+    if (startButton.textContent?.trim() !== startText) {
+      startButton.textContent = startText;
+      startButton.setAttribute(
+        "aria-label",
+        pick.blocked ? startText : "Export video",
+      );
+    }
     // The button lives in the action bar; it shows while there is a choice to act on.
     startButton.hidden = active || state === "completed";
-    startButton.disabled = pending || pick.blocked;
-    enqueueButton.hidden = startButton.hidden;
+    startButton.disabled = pending || (pick.blocked && queueBusy);
+    enqueueButton.hidden = startButton.hidden || pick.blocked;
     enqueueButton.disabled = pending || queueBusy;
     const smaller = profileSelect.value === "smaller_mp4";
     youtubeRow.hidden = !smaller;
@@ -443,27 +452,25 @@ export function setupExportPanel(options: {
       else if (chosen.size > 1) chosen.delete(profile);
       paint();
     });
-  enqueueButton.addEventListener(
-    "click",
-    () =>
-      void queueAct("The export could not be added.", () => {
-        const profiles = presetsToQueue(
-          profileSelect.value as ExportProfileChoice,
-          chosen,
-        );
-        const withShorts = withClips.checked && hasKeptShorts(shorts);
-        return window.desktop.enqueueRenders({
-          schema_version: "1.0",
-          jobs: profiles.map((profile, index) => ({
-            ...request(),
-            profile,
-            loudness: loudness.value as ExportLoudnessChoice,
-            // The clips are rendered once, after the first video.
-            shorts: withShorts && index === 0 ? clipOptions() : null,
-          })),
-        });
-      }),
-  );
+  const enqueue = () =>
+    queueAct("The export could not be added.", () => {
+      const profiles = presetsToQueue(
+        profileSelect.value as ExportProfileChoice,
+        chosen,
+      );
+      const withShorts = withClips.checked && hasKeptShorts(shorts);
+      return window.desktop.enqueueRenders({
+        schema_version: "1.0",
+        jobs: profiles.map((profile, index) => ({
+          ...request(),
+          profile,
+          loudness: loudness.value as ExportLoudnessChoice,
+          // The clips are rendered once, after the first video.
+          shorts: withShorts && index === 0 ? clipOptions() : null,
+        })),
+      });
+    });
+  enqueueButton.addEventListener("click", () => void enqueue());
   cancelAllButton.addEventListener(
     "click",
     () =>
@@ -517,24 +524,24 @@ export function setupExportPanel(options: {
     if (reply.ok) setQueue(reply.value);
   });
   void loadQueue();
-  startButton.addEventListener(
-    "click",
-    () =>
-      void act(() =>
-        window.desktop.startExport({
-          ...request(),
-          // One chosen size is that YouTube preset.
-          profile: exportChoice(
-            profileSelect.value as ExportProfileChoice,
-            chosen,
-          ).profile,
-          loudness: loudness.value as ExportLoudnessChoice,
-          // The clips are made with the options chosen in Clips.
-          shorts:
-            withClips.checked && hasKeptShorts(shorts) ? clipOptions() : null,
-        }),
-      ),
-  );
+  startButton.addEventListener("click", () => {
+    const pick = exportChoice(
+      profileSelect.value as ExportProfileChoice,
+      chosen,
+    );
+    if (pick.blocked) return void enqueue();
+    void act(() =>
+      window.desktop.startExport({
+        ...request(),
+        // One chosen size is that YouTube preset.
+        profile: pick.profile,
+        loudness: loudness.value as ExportLoudnessChoice,
+        // The clips are made with the options chosen in Clips.
+        shorts:
+          withClips.checked && hasKeptShorts(shorts) ? clipOptions() : null,
+      }),
+    );
+  });
   cancelButton.addEventListener(
     "click",
     () => void act(() => window.desktop.cancelExport(request())),

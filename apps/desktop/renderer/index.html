@@ -549,7 +549,6 @@
                     <h3 id="auto-more-title" class="auto-more-title">
                       <span>Or do one thing</span>
                     </h3>
-                    <p id="transcription-status" role="status" hidden></p>
                     <div class="auto-cards">
                       <div id="magic-edit" class="magic-edit auto-card">
                         <span class="card-title" data-icon="wand"
@@ -614,6 +613,7 @@
                             Stop
                           </button>
                         </div>
+                        <p id="transcription-status" role="status" hidden></p>
                       </div>
                     </div>
                     <details id="transcript-results" hidden>
@@ -1121,7 +1121,7 @@
                       <label class="opt"
                         ><span>Loudness</span>
                         <select id="export-loudness" aria-label="Loudness">
-                          <option value="project">As set in Volume</option>
+                          <option value="project">Same as in Review</option>
                           <option value="-16">-16 LUFS (spoken video)</option>
                           <option value="-14">-14 LUFS (YouTube)</option>
                         </select></label
@@ -1270,7 +1270,9 @@
                 <section id="clips-actions" class="clips-actions" hidden>
                   <div class="clips-head">
                     <h2 id="clips-title">Short clips from your best moments</h2>
-                    <p class="muted">Pick the ones you want.</p>
+                    <p class="muted">
+                      Vertical, square or wide, ready to post.
+                    </p>
                   </div>
                   <div id="shorts-more">
                     <div id="shorts" class="shorts">
@@ -1278,7 +1280,7 @@
                         <button
                           id="shorts-find"
                           type="button"
-                          data-icon="sparkle"
+                          data-icon="restore"
                         >
                           Find clips
                         </button>
@@ -1491,7 +1493,9 @@
             preview frames. Your video and audio stay on this device. Billed to
             your API account.
           </p>
-          <button id="open-codex-thread">Open conversation</button>
+          <button id="open-codex-thread" class="primary">
+            Open conversation
+          </button>
           <details id="claude-full-edit" hidden>
             <summary>Edit the whole video</summary>
             <form id="claude-full-edit-form">
