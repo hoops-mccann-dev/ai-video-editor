@@ -1,0 +1,105 @@
+name: Native walk
+# Runs the packaged Linux app in the project's own isolated test container on a
+# throwaway GitHub machine: synthetic devices and public speech only, no
+# account, no private footage. Nothing is published; screenshots are kept as
+# workflow artifacts. Steps that need a signed-in Claude are not run here.
+on:
+  workflow_dispatch:
+    inputs:
+      tests:
+        description: "Native tests to run, as a JSON list"
+        default: '["user-pass"]'
+  push:
+    branches: ["walk/**"]
+permissions:
+  contents: read
+jobs:
+  package:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24.15.0'
+          cache: npm
+      - run: npm ci --ignore-scripts
+      - run: npm run desktop:build:local
+      - run: |
+          app=$(ls -d test-results/desktop-build-*/packaged/ai-video-editor-linux-x64)
+          tar -C "$(dirname "$app")" -czf app.tar.gz ai-video-editor-linux-x64
+      - uses: actions/upload-artifact@v4
+        with:
+          name: walk-app
+          path: app.tar.gz
+          retention-days: 1
+  walk:
+    needs: package
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        test: ${{ fromJSON(inputs.tests || '["user-pass","recording","camera-recording","recording-recovery","playback","export","short-clips","captions","magic-edit","step-screens","stem-audio","markers","layout"]') }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24.15.0'
+          cache: npm
+      - run: npm ci --ignore-scripts
+      - uses: actions/download-artifact@v4
+        with:
+          name: walk-app
+      - name: Build the test container
+        run: docker build -q -t desktop-test tests/desktop
+      - name: Fetch FFmpeg 8.1 and public speech
+        run: |
+          base=https://github.com/BtbN/FFmpeg-Builds/releases/download/autobuild-2026-09-30-13-08
+          name=ffmpeg-n8.1.3-9-g29e619e767-linux64-gpl-8.1
+          curl -fsSL --retry 3 -o ff.tar.xz "$base/$name.tar.xz"
+          echo "97ce978979194b5cf7e06a5e68020dbdaa7a4f3294c5452b6a1bc347100dbb79  ff.tar.xz" | sha256sum -c -
+          mkdir -p guest/ff && tar -xJf ff.tar.xz -C guest/ff --strip-components=1 && rm ff.tar.xz
+          rev=$(grep -oE 'sampleRevision = *"[0-9a-f]{40}"' tests/native/transcription.test.ts | grep -oE '[0-9a-f]{40}')
+          curl -fsSL --retry 3 -o guest/speech.wav "https://huggingface.co/datasets/Xenova/transformers.js-docs/resolve/$rev/jfk.wav"
+          mkdir -p guest/bin guest/profile && tar -xzf app.tar.gz -C guest && rm app.tar.gz
+          # A readable "screen": source text scrolling like an editor.
+          expand -t2 packages/recorder/src/capture.ts | cut -c1-100 | head -400 > guest/screen.txt
+          guest/ff/bin/ffmpeg -v error -f lavfi -i "color=0x1e2430:s=1280x720:r=30:d=60,drawtext=fontfile=/usr/share/fonts/truetype/dejavu/DejaVuSansMono.ttf:textfile=guest/screen.txt:expansion=none:fontsize=20:fontcolor=0xd7dce5:line_spacing=6:x=40:y=30-40*t" -c:v libx264 -preset veryfast -pix_fmt yuv420p guest/screen.mp4
+      - name: Run
+        env:
+          TEST: ${{ matrix.test }}
+        run: |
+          # The app keeps Chromium's sandbox on, which needs user namespaces.
+          sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
+          docker run -d --name desk --security-opt seccomp=unconfined --shm-size=1g desktop-test
+          docker exec -u root desk sh -c 'apt-get update -qq && apt-get install -y -qq --no-install-recommends fonts-inter >/dev/null'
+          docker exec desk mkdir -p /home/node/src
+          tar -cf - package.json tsconfig.json node_modules packages apps scripts tests docs guest | docker exec -i -u node desk tar -xf - -C /home/node/src
+          set +e
+          docker exec -u node -w /home/node/src -e TEST="$TEST" \
+            -e USERPASS_NO_CLAUDE=1 -e USERPASS_TAKE_ONLY=1 -e USERPASS_RECORD_SECONDS=70 -e USERPASS_AI_MINUTES=15 \
+            -e "USERPASS_SPEECH_WORDS=agentic, Hearts of Iron, HOI4, modding" desk bash -c '
+            ulimit -c 0; G=/home/node/src/guest; export PATH=$G/ff/bin:$PATH
+            app=$G/ai-video-editor-linux-x64/ai-video-editor
+            if [ "$TEST" = user-pass ]; then
+              export AI_VIDEO_EDITOR_TEST_HARDWARE_ENCODER=1 URUSHI_TEST_SPEECH_FILE=$G/speech.wav URUSHI_TEST_SCREEN_FILE=$G/screen.mp4
+              timeout 3000 node tests/native/user-pass.test.ts $app $G/bin $G/profile $G/screen.mp4
+            else
+              timeout 3000 node tests/native/$TEST.test.ts $app
+            fi' 2>&1 | tee walk.log
+          code=${PIPESTATUS[0]}
+          mkdir -p evidence && docker cp desk:/home/node/src/test-results evidence/ ; cp walk.log evidence/
+          find evidence -type f -size +60M -delete
+          # The walk records faults and goes on; any fault fails the job.
+          if [ "$TEST" = user-pass ] && ! grep -q '"faults": \[\]' walk.log; then code=1; fi
+          exit "$code"
+      - if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: evidence-${{ matrix.test }}
+          path: |
+            evidence/**/*.png
+            evidence/**/*.json
+            evidence/**/*.log
+          retention-days: 5

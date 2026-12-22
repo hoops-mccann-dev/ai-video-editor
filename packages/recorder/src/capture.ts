@@ -354,6 +354,17 @@ export function audioSources(
 }
 
 /**
+ * The labelled test screen: a moving pattern, or the file a native test names
+ * (URUSHI_TEST_SCREEN_FILE, a plain absolute path) played in a loop.
+ */
+function testScreenFilter(width: number, height: number, rate: string): string {
+  const file = process.env.URUSHI_TEST_SCREEN_FILE;
+  return file && /^\/[\w./-]+$/u.test(file)
+    ? `movie=${file}:loop=0,setpts=N/FRAME_RATE/TB,fps=${rate},scale=${width}:${height},realtime`
+    : `testsrc2=size=${width}x${height}:rate=${rate},realtime`;
+}
+
+/**
  * The FFmpeg input for one audio source: its format and device. Shared by a
  * take and by the level meter in the recording dialog, so both open a device
  * the same way.
@@ -801,7 +812,7 @@ export function segmentArguments(request: SegmentRequest): string[] {
         "-f",
         "lavfi",
         "-i",
-        `testsrc2=size=${width}x${height}:rate=${rate},realtime`,
+        testScreenFilter(width, height, rate),
       ];
       break;
     case "darwin":

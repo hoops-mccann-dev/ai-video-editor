@@ -15,7 +15,9 @@
  *
  * Environment: USERPASS_RECORD_SECONDS (default 600), USERPASS_AI_MINUTES
  * (timeout per AI step, default 40), USERPASS_ONECLICK=1 also runs "Edit my
- * video". The footage is private and stays in the guest; frames of it are
+ * video". USERPASS_NO_CLAUDE=1 leaves out the steps that need a signed-in
+ * Claude (they are listed as skipped, never as passed), for machines without
+ * a private profile. The footage is private and stays in the guest; frames of it are
  * screenshots in the guest only.
  */
 import assert from "node:assert/strict";
@@ -43,6 +45,7 @@ assert.ok(
 const recordSeconds = Number(process.env.USERPASS_RECORD_SECONDS ?? 600);
 const aiMs = Number(process.env.USERPASS_AI_MINUTES ?? 40) * 60_000;
 const oneClick = process.env.USERPASS_ONECLICK === "1";
+const noClaude = process.env.USERPASS_NO_CLAUDE === "1";
 const evidenceRoot = resolve("test-results");
 await mkdir(evidenceRoot, { recursive: true, mode: 0o700 });
 const evidence = await mkdtemp(join(evidenceRoot, "native-userpass-"));
@@ -55,6 +58,7 @@ const elapsed = () => Math.round((Date.now() - started) / 1000);
 type Fault = { step: string; what: string; shot: string | null };
 const faults: Fault[] = [];
 const passed: string[] = [];
+const skipped: string[] = [];
 const notes: Record<string, unknown> = {};
 const consoleLog: string[] = [];
 let shotNumber = 0;
@@ -90,7 +94,16 @@ function fault(step: string, what: string, shotFile: string | null) {
   log(`FAULT [${step}] ${what}`);
 }
 /** Runs one step; a throw becomes a fault and the pass goes on. */
-async function run(name: string, body: () => Promise<void>): Promise<boolean> {
+async function run(
+  name: string,
+  body: () => Promise<void>,
+  needsClaude = false,
+): Promise<boolean> {
+  if (needsClaude && noClaude) {
+    skipped.push(name);
+    log(`skipped ${name} (needs a signed-in Claude)`);
+    return false;
+  }
   log(`step ${name}`);
   try {
     await body();
@@ -111,7 +124,7 @@ async function save() {
   await writeFile(
     join(evidence, "result.json"),
     JSON.stringify(
-      { seconds: elapsed(), passed, faults, notes, consoleLog },
+      { seconds: elapsed(), passed, skipped, faults, notes, consoleLog },
       null,
       2,
     ),
@@ -223,7 +236,7 @@ try {
     await expect(
       page.getByRole("button", { name: "Import video", exact: true }),
     ).toBeVisible();
-    await claudeReady();
+    if (!noClaude) await claudeReady();
     notes.existingProjects = (await projects()).length;
   });
 
@@ -578,80 +591,90 @@ try {
   });
   await save();
 
-  await run("08-claude-instruction-edit", async () => {
-    assert.ok(combined, "no combined project");
-    await openFullEditor(page);
-    await expect(page.locator("#edit-actions")).toBeVisible({
-      timeout: 60_000,
-    });
-    await page.getByRole("button", { name: "Claude", exact: true }).click();
-    const open = page.getByRole("button", {
-      name: "Open conversation",
-      exact: true,
-    });
-    if (await open.isVisible())
-      await open.click({ timeout: 5_000 }).catch(() => undefined);
-    const thread = async () => {
-      const reply = await page.evaluate(
-        (id) =>
-          window.desktop.getClaudeThread({
-            schema_version: "1.0",
-            project_id: id,
-          }),
-        projectId,
-      );
-      assert.ok(reply.ok);
-      return reply.value;
-    };
-    await expect
-      .poll(async () => (await thread()).status, { timeout: 120_000 })
-      .toMatch(/^(ready|failed)$/u);
-    const clipsBefore = (await current()).clips?.length ?? 0;
-    const t0 = Date.now();
-    await page
-      .locator("#codex-thread-input")
-      .fill(
-        "Use the editor tools to split the timeline at exactly 20 seconds on the output timeline, then tell me in one short sentence what you did.",
-      );
-    await page.locator("#send-codex-thread").click();
-    await expect
-      .poll(async () => (await thread()).status, { timeout: 120_000 })
-      .toBe("running")
-      .catch(() => undefined);
-    await expect
-      .poll(
-        async () => {
-          const view = await thread();
-          if (view.status === "failed")
-            throw new Error(`Claude turn failed: ${view.message ?? "unknown"}`);
-          return view.status;
-        },
-        { timeout: 15 * 60_000, intervals: [2_000] },
-      )
-      .toBe("ready");
-    notes.claudeTurnSeconds = Math.round((Date.now() - t0) / 1000);
-    const view = await thread();
-    notes.claudeReplyLength = view.messages.at(-1)?.text.length ?? 0;
-    notes.claudeThreadTail = view.messages
-      .slice(-6)
-      .map((message) => `${message.role}: ${message.text.slice(0, 160)}`);
-    assert.equal(view.messages.at(-1)?.role, "assistant", "no assistant reply");
-    notes.claudeClipsBefore = clipsBefore;
-    notes.claudeClipsAfter = (await current()).clips?.length ?? 0;
-    assert.ok(
-      (await current()).clips!.length > clipsBefore,
-      "Claude's reply came but the timeline has no new split",
-    );
-    await shot("claude-reply");
-    await page.locator("#close-codex").click();
-    // Shared Undo reverses it.
-    await page.locator("#undo-edit").click();
-    await expect
-      .poll(async () => (await current()).clips?.length ?? 0, {
+  await run(
+    "08-claude-instruction-edit",
+    async () => {
+      assert.ok(combined, "no combined project");
+      await openFullEditor(page);
+      await expect(page.locator("#edit-actions")).toBeVisible({
         timeout: 60_000,
-      })
-      .toBe(clipsBefore);
-  });
+      });
+      await page.getByRole("button", { name: "Claude", exact: true }).click();
+      const open = page.getByRole("button", {
+        name: "Open conversation",
+        exact: true,
+      });
+      if (await open.isVisible())
+        await open.click({ timeout: 5_000 }).catch(() => undefined);
+      const thread = async () => {
+        const reply = await page.evaluate(
+          (id) =>
+            window.desktop.getClaudeThread({
+              schema_version: "1.0",
+              project_id: id,
+            }),
+          projectId,
+        );
+        assert.ok(reply.ok);
+        return reply.value;
+      };
+      await expect
+        .poll(async () => (await thread()).status, { timeout: 120_000 })
+        .toMatch(/^(ready|failed)$/u);
+      const clipsBefore = (await current()).clips?.length ?? 0;
+      const t0 = Date.now();
+      await page
+        .locator("#codex-thread-input")
+        .fill(
+          "Use the editor tools to split the timeline at exactly 20 seconds on the output timeline, then tell me in one short sentence what you did.",
+        );
+      await page.locator("#send-codex-thread").click();
+      await expect
+        .poll(async () => (await thread()).status, { timeout: 120_000 })
+        .toBe("running")
+        .catch(() => undefined);
+      await expect
+        .poll(
+          async () => {
+            const view = await thread();
+            if (view.status === "failed")
+              throw new Error(
+                `Claude turn failed: ${view.message ?? "unknown"}`,
+              );
+            return view.status;
+          },
+          { timeout: 15 * 60_000, intervals: [2_000] },
+        )
+        .toBe("ready");
+      notes.claudeTurnSeconds = Math.round((Date.now() - t0) / 1000);
+      const view = await thread();
+      notes.claudeReplyLength = view.messages.at(-1)?.text.length ?? 0;
+      notes.claudeThreadTail = view.messages
+        .slice(-6)
+        .map((message) => `${message.role}: ${message.text.slice(0, 160)}`);
+      assert.equal(
+        view.messages.at(-1)?.role,
+        "assistant",
+        "no assistant reply",
+      );
+      notes.claudeClipsBefore = clipsBefore;
+      notes.claudeClipsAfter = (await current()).clips?.length ?? 0;
+      assert.ok(
+        (await current()).clips!.length > clipsBefore,
+        "Claude's reply came but the timeline has no new split",
+      );
+      await shot("claude-reply");
+      await page.locator("#close-codex").click();
+      // Shared Undo reverses it.
+      await page.locator("#undo-edit").click();
+      await expect
+        .poll(async () => (await current()).clips?.length ?? 0, {
+          timeout: 60_000,
+        })
+        .toBe(clipsBefore);
+    },
+    true,
+  );
   await save();
 
   await run("09-captions", async () => {
@@ -707,7 +730,7 @@ try {
       .click()
       .catch(() => undefined);
     // Claude's pick.
-    if (await page.locator("#shorts-pick").isEnabled()) {
+    if (!noClaude && (await page.locator("#shorts-pick").isEnabled())) {
       const t0 = Date.now();
       await page.locator("#shorts-pick").click();
       await expect(
@@ -732,14 +755,18 @@ try {
   await save();
 
   if (oneClick)
-    await run("11-edit-my-video", async () => {
-      await openStep(page, "Magic Edit");
-      await page.locator("#auto-all-start").click();
-      await expect(page.locator("#auto-all-refine")).toBeVisible({
-        timeout: aiMs * 2,
-      });
-      await expect(page.locator("#auto-all-error")).toBeHidden();
-    });
+    await run(
+      "11-edit-my-video",
+      async () => {
+        await openStep(page, "Magic Edit");
+        await page.locator("#auto-all-start").click();
+        await expect(page.locator("#auto-all-refine")).toBeVisible({
+          timeout: aiMs * 2,
+        });
+        await expect(page.locator("#auto-all-error")).toBeHidden();
+      },
+      true,
+    );
 
   // ---------------------------------------------------------------- 6
   let head = { sequence: -1, sha: "" };
@@ -956,30 +983,34 @@ try {
   });
   await save();
 
-  await run("15-publish-proposal", async () => {
-    assert.ok(exportedMp4, "no finished smaller export for Done");
-    await expect(page.locator("#done-actions")).toBeVisible();
-    await shot("done-screen");
-    await page.locator("#done-publish").click();
-    await expect(page.locator("#publish-title-input")).not.toHaveValue("", {
-      timeout: 60_000,
-    });
-    await shot("publish-open");
-    const ask = page.locator("#publish-ask");
-    await expect(ask).toBeVisible({ timeout: 30_000 });
-    const t0 = Date.now();
-    await ask.click();
-    await expect(page.locator("#publish-more-titles")).toBeVisible({
-      timeout: 15 * 60_000,
-    });
-    notes.publishProposalSeconds = Math.round((Date.now() - t0) / 1000);
-    notes.publishMoreTitles = await page
-      .locator("#publish-more-titles")
-      .textContent();
-    await page.locator("#publish-more-titles").click();
-    await shot("publish-claude-titles");
-    await page.locator("#publish-close").click();
-  });
+  await run(
+    "15-publish-proposal",
+    async () => {
+      assert.ok(exportedMp4, "no finished smaller export for Done");
+      await expect(page.locator("#done-actions")).toBeVisible();
+      await shot("done-screen");
+      await page.locator("#done-publish").click();
+      await expect(page.locator("#publish-title-input")).not.toHaveValue("", {
+        timeout: 60_000,
+      });
+      await shot("publish-open");
+      const ask = page.locator("#publish-ask");
+      await expect(ask).toBeVisible({ timeout: 30_000 });
+      const t0 = Date.now();
+      await ask.click();
+      await expect(page.locator("#publish-more-titles")).toBeVisible({
+        timeout: 15 * 60_000,
+      });
+      notes.publishProposalSeconds = Math.round((Date.now() - t0) / 1000);
+      notes.publishMoreTitles = await page
+        .locator("#publish-more-titles")
+        .textContent();
+      await page.locator("#publish-more-titles").click();
+      await shot("publish-claude-titles");
+      await page.locator("#publish-close").click();
+    },
+    true,
+  );
   await save();
   void exportedMaster;
 } catch (error) {
@@ -991,7 +1022,11 @@ try {
 } finally {
   await save().catch(() => undefined);
   console.log(
-    JSON.stringify({ evidence, passed, faults, notes, consoleLog }, null, 1),
+    JSON.stringify(
+      { evidence, passed, skipped, faults, notes, consoleLog },
+      null,
+      1,
+    ),
   );
   await electron!.close().catch(() => undefined);
 }

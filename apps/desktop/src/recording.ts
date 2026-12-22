@@ -692,8 +692,9 @@ export class DesktopRecorder {
               label: "Test pattern (not a screen)",
               x: 0,
               y: 0,
-              width: 320,
-              height: 180,
+              // A test's own screen file is shown at a readable size.
+              width: process.env.URUSHI_TEST_SCREEN_FILE ? 1280 : 320,
+              height: process.env.URUSHI_TEST_SCREEN_FILE ? 720 : 180,
               primary: true,
             },
           ]
