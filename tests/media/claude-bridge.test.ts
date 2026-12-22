@@ -510,12 +510,17 @@ async function waitFor<T>(
   // A time budget rather than a count: each fake Claude Code run is a real
   // process start, which takes far longer when the machine is under load.
   const deadline = Date.now() + 60_000;
+  let last: { status?: unknown; message?: unknown } | null = null;
   while (Date.now() < deadline) {
     const value = await read();
     if (done(value)) return value;
+    last = value as typeof last;
     await delay(50);
   }
-  throw new Error(`Timed out waiting for ${label}`);
+  // A turn that failed says why; the wait alone would hide it.
+  throw new Error(
+    `Timed out waiting for ${label} (${String(last?.status)}: ${String(last?.message)})`,
+  );
 }
 
 async function harness(

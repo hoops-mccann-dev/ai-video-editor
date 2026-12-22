@@ -273,7 +273,7 @@ try {
   await expect(page.locator("#export-result")).toContainText(
     "captions burned in",
   );
-  await expect(page.locator("#export-result")).toContainText("audio cleaned");
+  await expect(page.locator("#export-result")).toContainText(/-\d+ LUFS/u);
   await expect(page.locator("#export-result")).toContainText(
     "verified lossless",
   );

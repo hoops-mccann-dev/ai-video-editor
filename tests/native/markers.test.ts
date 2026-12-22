@@ -55,7 +55,7 @@ try {
   await expect(page.locator("#record-mark-hint")).toHaveText(
     /^.+ adds a marker$/u,
   );
-  await expect(mark).toHaveAttribute("title", /^Add a marker \(.+\)$/u);
+  await expect(mark).toHaveAttribute("title", /^Mark this moment: .+ \(.+\)$/u);
   await mark.click();
   await expect(mark).toHaveText("Marked");
   await expect(mark).toHaveText("Mark", { timeout: 5000 });
