@@ -6507,9 +6507,6 @@ button.transcript-word.cut {
   max-height: 24vh;
   min-height: 150px;
 }
-#viewer[data-stage="clips"]:has(.short-item) .clips-head p {
-  display: none;
-}
 .publish-post-head .field-label {
   margin-top: 0;
 }
@@ -6519,5 +6516,56 @@ button.transcript-word.cut {
   }
   .publish-brand-head {
     display: none;
+  }
+}
+/* One setting per row: three selects side by side do not fit the list card. */
+@container page (min-width: 861px) {
+  #viewer[data-stage="edit"][data-editor="simple"]
+    #rt-captions-pop
+    .captions-controls {
+    grid-template-columns: minmax(0, 1fr);
+    gap: var(--space-3);
+  }
+  #viewer[data-stage="edit"][data-editor="simple"]
+    #rt-captions-pop
+    .captions-controls
+    > .switch {
+    grid-column: 1;
+    justify-self: start;
+  }
+  #viewer[data-stage="edit"][data-editor="simple"]
+    #rt-captions-pop
+    .captions-field {
+    grid-template-columns: 72px minmax(0, 1fr);
+    align-items: center;
+  }
+}
+.short-foot {
+  padding-bottom: var(--space-3);
+}
+.short-foot strong {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+/* Once clips are there, their count is the heading. */
+#viewer[data-stage="clips"]:has(.short-item) .clips-head {
+  display: none;
+}
+/* The camera column starts level with the screen column. */
+.record-camera-panel {
+  padding-top: 0;
+}
+/* The whole toolbar on one line in a 1200 px window. */
+@container page (max-width: 1300px) {
+  #viewer[data-editor="full"] .full-history #undo-edit,
+  #viewer[data-editor="full"] .full-history #redo-edit {
+    width: 40px;
+    padding: 0;
+    justify-content: center;
+    font-size: 0;
+  }
+  #viewer[data-editor="full"] button.rtool {
+    padding: 0 var(--space-3);
   }
 }

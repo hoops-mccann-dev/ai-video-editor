@@ -219,6 +219,7 @@ export function setupShortsPanel(options: {
         foot.className = "short-foot";
         const title = document.createElement("strong");
         title.textContent = candidate.title;
+        title.title = candidate.title;
         const time = document.createElement("span");
         time.className = "short-time";
         time.textContent = `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, "0")}`;

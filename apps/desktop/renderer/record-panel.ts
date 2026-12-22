@@ -783,6 +783,7 @@ export function setupRecordPanel(options: {
     cameraImage.hidden = true;
     cameraLive.hidden = true;
     testVideo.hidden = !video;
+    cameraNote.hidden = !camera.value || video;
     cameraStatus.hidden = !text || video;
     cameraStatus.textContent = text ?? "";
   }
@@ -797,6 +798,7 @@ export function setupRecordPanel(options: {
     testVideo.removeAttribute("src");
     testVideo.load();
     testVideo.hidden = true;
+    cameraNote.hidden = !camera.value;
     testResult.hidden = true;
     testText.textContent = "";
     recordForm.inert = false;

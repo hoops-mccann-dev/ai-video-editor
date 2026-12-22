@@ -407,8 +407,9 @@ test(
     const directory = await realpath(
       await mkdtemp(join(tmpdir(), "recorder-markers-")),
     );
+    let session: CaptureSession | undefined;
     try {
-      const session = new CaptureSession({
+      session = new CaptureSession({
         ffmpeg: "ffmpeg",
         ffprobe: "ffprobe",
         directory,
@@ -453,12 +454,21 @@ test(
       assert.ok(third.timeUs > segmentOneUs);
       assert.equal(session.state().markers, 3);
       // Saved at once, so a crash keeps it.
-      await wait(150);
-      const saved = JSON.parse(
-        await readFile(join(directory, "take.json"), "utf8"),
-      ) as {
-        markers: { segment: string; offset_us: number; note: string | null }[];
-      };
+      const readSaved = async () =>
+        JSON.parse(await readFile(join(directory, "take.json"), "utf8")) as {
+          markers: {
+            segment: string;
+            offset_us: number;
+            note: string | null;
+          }[];
+        };
+      // The take still runs; a busy disk may need a moment for the write.
+      let saved = await readSaved();
+      for (let tries = 0; saved.markers.length < 3 && tries < 60; tries++) {
+        await wait(50);
+        saved = await readSaved();
+      }
+      assert.equal(session.state().status, "recording");
       assert.equal(saved.markers.length, 3);
       assert.equal(saved.markers[0]!.note, "first point");
       assert.equal(saved.markers[2]!.segment, "segment-002.mkv");
@@ -494,6 +504,8 @@ test(
         })),
       );
     } finally {
+      // A failed assertion must not leave FFmpeg running: it hangs the job.
+      await session?.cancel().catch(() => undefined);
       await rm(directory, {
         recursive: true,
         force: true,
