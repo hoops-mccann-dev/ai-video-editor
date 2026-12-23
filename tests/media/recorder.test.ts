@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import type { ChildProcess } from "node:child_process";
+import { spawn } from "node:child_process";
 import { mkdtemp, readFile, rm, realpath } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -610,10 +611,10 @@ test("computer sound is found, kept out of the microphones and mixed into one au
   );
   assert.ok(both.includes("[mix]") && both.includes("2:v:0"));
   assert.ok(both.indexOf("3:v:0") < both.indexOf("2:v:0"));
-  // Every input also has an output that stops at its first packet, so FFmpeg holds
+  // Every input also has an output that never gets a packet, so FFmpeg holds
   // none of them back however far apart they started.
   assert.equal(both.filter((arg) => arg === "null").length, 4);
-  assert.equal(both.filter((arg) => arg === "pcm_s16le").length, 3);
+  assert.equal(both.filter((arg) => arg === "pcm_s16le").length, 1);
   const only = segmentArguments({
     ...base,
     microphone: null,
@@ -623,6 +624,41 @@ test("computer sound is found, kept out of the microphones and mixed into one au
   assert.ok(only.includes("pcm_s16le"));
   const none = segmentArguments({ ...base, microphone: null });
   assert.ok(!none.includes("-c:a") && !none.includes("null"));
+});
+
+test("no input is held back by another: every picture is recorded beside slow sound blocks", async () => {
+  const root = await realpath(await mkdtemp(join(tmpdir(), "held-back-")));
+  try {
+    // A microphone that hands over half a second at a time, as Windows does.
+    const args = segmentArguments({
+      platform: "test",
+      display,
+      microphone: testToneInput,
+      desktopAudio: testDesktopInput,
+      camera: testPatternCamera,
+      cameraOutputPath: join(root, "camera-001.mkv"),
+      frameRate: 30,
+      outputPath: join(root, "segment-001.mkv"),
+    }).map((arg) =>
+      arg.startsWith("sine=frequency=440")
+        ? "sine=frequency=440:sample_rate=48000:samples_per_frame=24000,arealtime"
+        : arg,
+    );
+    const child = spawn("ffmpeg", args, { stdio: ["pipe", "pipe", "ignore"] });
+    let progress = "";
+    child.stdout.on("data", (chunk: Buffer) => (progress += chunk.toString()));
+    setTimeout(() => child.stdin.end("q\n"), 6000);
+    await new Promise((done) => child.once("close", done));
+    const last = (key: string) =>
+      Number(
+        [...progress.matchAll(new RegExp(`^${key}=(\\d+)`, "gmu"))].at(-1)?.[1],
+      );
+    // Held back, nearly every picture would be a repeat or missing.
+    assert.ok(last("frame") > 60, `${last("frame")} pictures`);
+    assert.ok(last("dup_frames") * 3 < last("frame"), progress.slice(-300));
+  } finally {
+    await rm(root, { recursive: true, force: true, maxRetries: 5 });
+  }
 });
 
 test("a camera arguments add a second lossless file and the screen opens last", () => {

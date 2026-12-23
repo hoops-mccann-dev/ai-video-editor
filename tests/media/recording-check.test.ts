@@ -20,9 +20,8 @@ import {
   cameraBitsPerPixel,
   containerOverhead,
   estimateTakeBytesPerMinute,
-  finishingFactor,
+  estimateForFacts,
   hardwarePlanningFrameRate,
-  losslessCameraFinishingFactor,
   minutesThatFit,
   recordingCheckMessages,
   recordingReserveBytes,
@@ -115,12 +114,8 @@ test("separate sound files are planned as two more 48 kHz stereo files", () => {
   assert.equal(withStems.screen, without.screen);
   assert.equal(withStems.audio, without.audio);
   assert.equal(withStems.total, without.total + withStems.stems);
-  // They are aligned and joined like the mixed sound, so the busiest moment
-  // needs room for them twice.
-  assert.equal(
-    withStems.peak,
-    without.peak + withStems.stems * finishingFactor,
-  );
+  // They are aligned one more time at the busiest moment.
+  assert.equal(withStems.peak, without.peak + withStems.stems * 2);
   assert.throws(() => estimateTakeBytesPerMinute({ ...base, stemFiles: -1 }));
   // Only a take with both the microphone and the computer sound keeps them.
   const both = checkRecording(
@@ -139,7 +134,7 @@ test("separate sound files are planned as two more 48 kHz stereo files", () => {
 
 test("minutes that fit keep a reserve and room for the finishing copy", () => {
   // The figure is the peak: what the disk holds at the busiest moment.
-  const perMinute = 1_000_000_000 * finishingFactor;
+  const perMinute = 2_000_000_000;
   assert.equal(minutesThatFit(0, perMinute), 0);
   assert.equal(minutesThatFit(recordingReserveBytes, perMinute), 0);
   assert.equal(minutesThatFit(recordingReserveBytes - 1, perMinute), 0);
@@ -187,10 +182,10 @@ test("the verdict is ok above an hour, warns under it and blocks under five minu
   assertRecordingCheckView(ok);
 
   const warnFolder = join(tmpdir(), "urushi-folder");
-  const perMinute = ok.bytes_per_minute;
+  const perMinute = estimateForFacts(facts(), facts().format).peak;
   // Free space that fits exactly N safe minutes.
   const forMinutes = (n: number) =>
-    Math.ceil(recordingReserveBytes + n * perMinute * finishingFactor);
+    Math.ceil(recordingReserveBytes + n * perMinute);
 
   const edge = (n: number) =>
     checkRecording(facts({ freeBytes: forMinutes(n), plannedMinutes: 60 }));
@@ -598,11 +593,12 @@ test("the small preset is planned from the owner's measurements", () => {
   const small = withCamera({ quality: "high_quality", codec: "h264" });
   const lossless = withCamera({ quality: "lossless" });
   assert.ok(small.camera * 5 < lossless.camera);
-  assert.equal(small.peak, small.total * finishingFactor);
+  // The screen is copied once more; the larger lossless camera is finished
+  // before that and its raw file goes, so only one of the two counts.
+  assert.equal(small.peak, small.total + Math.max(small.camera, small.screen));
   assert.equal(
     lossless.peak,
-    lossless.screen * finishingFactor +
-      lossless.camera * losslessCameraFinishingFactor,
+    lossless.total + Math.max(lossless.camera, lossless.screen),
   );
 });
 
@@ -679,9 +675,9 @@ test("the recorder resolves the format and says when it has to fall back", async
 });
 
 test("the verdict warns when the drive holds less than the planned length", () => {
-  const perMinute = checkRecording(facts()).bytes_per_minute;
+  const perMinute = estimateForFacts(facts(), facts().format).peak;
   const freeFor = (minutes: number) =>
-    Math.ceil(recordingReserveBytes + minutes * perMinute * finishingFactor);
+    Math.ceil(recordingReserveBytes + minutes * perMinute);
   const folder = {
     path: String.raw`C:\Recordings`,
     isDefault: true,

@@ -89,20 +89,20 @@ export const cameraPlanningFrameRate = 30;
 export const containerOverhead = 1.02;
 
 /**
- * Stop writes the finished file beside the working segments (one pass: the
- * segments' video is copied once and the sound is joined from small
- * audio-only files), so the disk holds about two takes at that moment; a
- * video-only single-segment take is only renamed. The minutes that fit
- * safely are therefore half the raw figure.
+ * What Stop needs beside the take itself. The camera is finished first and
+ * its raw file goes at once, so it needs its size one more time; then the
+ * finished file is written (the screen copied as it is and the sound, which
+ * also exists as a small file of its own at that moment), and the separate
+ * sounds are aligned. The two do not fall together, so the larger one counts.
  */
-export const finishingFactor = 2;
-
-/**
- * A lossless camera file is re-encoded per segment to align it with the
- * screen and then joined, so with pauses it briefly exists three times.
- * (The small preset's camera is small enough that this is not planned for.)
- */
-export const losslessCameraFinishingFactor = 3;
+export function finishingBytes(parts: {
+  screen: number;
+  camera: number;
+  audio: number;
+  stems: number;
+}): number {
+  return Math.max(parts.camera, parts.screen + 2 * parts.audio + parts.stems);
+}
 
 /** Room kept free for the display copy and project files made after a take. */
 export const recordingReserveBytes = 4 * 1024 ** 3;
@@ -185,7 +185,7 @@ export interface TakeEstimate {
   total: number;
   /**
    * Bytes per minute the drive must hold at the busiest moment (Stop): the
-   * total times the finishing factor, the camera by its own.
+   * take and what finishing it needs beside it (`finishingBytes`).
    */
   peak: number;
 }
@@ -272,13 +272,7 @@ export function estimateTakeBytesPerMinute(
   return {
     ...parts,
     total,
-    // The separate sounds are aligned segment by segment (the raw file goes
-    // once its aligned copy exists) and joined, like the mixed track: about
-    // two of them exist at the busiest moment.
-    peak:
-      (parts.screen + parts.audio + parts.stems) * finishingFactor +
-      parts.camera *
-        (lossless ? losslessCameraFinishingFactor : finishingFactor),
+    peak: total + finishingBytes(parts),
   };
 }
 

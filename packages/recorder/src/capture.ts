@@ -359,14 +359,15 @@ export function captureInputs(
 }
 
 /**
- * One extra output per input that gets its first packet and then nothing.
- * FFmpeg holds an input back while all its outputs are ahead of the slowest
- * output. Capture devices start at different moments and each counts from its
- * own zero, so the one that started first would be held back for the whole
- * take, and the screen would turn into a few pictures a second. These outputs
- * stay at zero, so every input always feeds one of the slowest. (An output
- * that never gets a packet would do too, but FFmpeg reports no progress until
- * every output has begun.)
+ * One extra output per input that never gets a packet while the take runs.
+ * FFmpeg holds an input back while all its outputs are more than 0.1 s ahead
+ * of the slowest output. Capture devices start at different moments and each
+ * counts from its own zero, so the one that started first would be held back
+ * for the whole take, and the screen would turn into a few pictures a second.
+ * An input that still owes an output its first packet is never held back. The
+ * output must have begun, though (FFmpeg reports no progress before that), so
+ * its encoder gets one frame and keeps it until the end: MPEG-4 waits for the
+ * pictures between two others, AAC for the next block of sound.
  */
 function neverHeldBack(inputs: ReturnType<typeof captureInputs>): string[] {
   if (inputs.screen === 0) return [];
@@ -378,11 +379,15 @@ function neverHeldBack(inputs: ReturnType<typeof captureInputs>): string[] {
       "-map",
       `${input}:v:0`,
       "-vf",
-      "select='eq(n,0)'",
+      "select='eq(n,0)',scale=64:64",
       "-fps_mode",
       "passthrough",
+      "-enc_time_base",
+      "1:1000",
       "-c:v",
-      "wrapped_avframe",
+      "mpeg4",
+      "-bf",
+      "2",
       "-f",
       "null",
       "-",
@@ -391,9 +396,9 @@ function neverHeldBack(inputs: ReturnType<typeof captureInputs>): string[] {
       "-map",
       `${input}:a:0`,
       "-af",
-      "aselect='eq(n,0)'",
+      "asetnsamples=n=1024,aselect='eq(n,0)'",
       "-c:a",
-      "pcm_s16le",
+      "aac",
       "-f",
       "null",
       "-",

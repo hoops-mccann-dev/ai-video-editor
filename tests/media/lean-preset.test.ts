@@ -283,8 +283,11 @@ test("the size model uses the bit rates: per-hour totals for 1080p30", () => {
     sampleRate: 48_000,
   });
   assert.ok(quantiser.total > cam1080.total * 1.5);
-  // Finishing needs one more copy, not the lossless camera's three.
-  assert.equal(cam1080.peak, cam1080.total * 2);
+  // Finishing copies the screen and the sound once more, not the camera.
+  assert.equal(
+    cam1080.peak,
+    cam1080.total + cam1080.screen + 2 * cam1080.audio,
+  );
 });
 
 test("the check names the lean size and passes the page's validator", () => {

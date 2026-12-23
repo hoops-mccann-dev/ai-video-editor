@@ -212,6 +212,14 @@ export async function renameWithRetry(from: string, to: string): Promise<void> {
   }
 }
 
+/** Whether there is a file with something in it. */
+async function isFile(path: string): Promise<boolean> {
+  return stat(path).then(
+    (info) => info.isFile() && info.size > 0,
+    () => false,
+  );
+}
+
 /** SHA-256 of a file, read in large blocks (the 64 KiB default is slow). */
 export async function hashFile(path: string): Promise<string> {
   const hash = createHash("sha256");
@@ -1352,6 +1360,11 @@ export class CaptureSession {
             this.options.directory,
             `aligned-${segment.cameraFile.split(/[\\/]/u).pop()}`,
           );
+          // Finished by an earlier Stop that did not get to its end.
+          if (await isFile(target)) {
+            cameras.push(target);
+            continue;
+          }
           const shift =
             (segment.cameraStartSeconds ?? segment.videoStartSeconds ?? 0) -
             (segment.videoStartSeconds ?? 0);
@@ -1380,13 +1393,23 @@ export class CaptureSession {
             "+bitexact",
             "-f",
             "matroska",
-            target,
+            `${target}.partial`,
           ])
-            .then(() => cameras.push(target))
+            .then(async () => {
+              // The raw file goes once its finished one is whole, so the
+              // camera never needs its size twice more.
+              await renameWithRetry(`${target}.partial`, target);
+              cameras.push(target);
+              await rm(segment.cameraFile!, { force: true }).catch(
+                () => undefined,
+              );
+            })
             .catch(() => undefined);
         }
-        if (cameras.length === usable.length && cameras.length > 0) {
-          cameraPath = join(this.options.directory, "camera.mkv");
+        const joined = join(this.options.directory, "camera.mkv");
+        if (cameras.length === 0 && (await isFile(joined))) cameraPath = joined;
+        else if (cameras.length === usable.length && cameras.length > 0) {
+          cameraPath = joined;
           if (cameras.length === 1)
             await renameWithRetry(cameras[0]!, cameraPath);
           else {
@@ -1414,8 +1437,14 @@ export class CaptureSession {
               "+bitexact",
               "-f",
               "matroska",
-              cameraPath,
+              `${cameraPath}.partial`,
             ]);
+            await renameWithRetry(`${cameraPath}.partial`, cameraPath);
+            await Promise.all(
+              cameras.map((file) =>
+                rm(file, { force: true }).catch(() => undefined),
+              ),
+            );
           }
         }
       }
