@@ -186,11 +186,18 @@ try {
   result.parts = parts.length;
   result.frames = session.frames;
 
+  // Kept in the evidence whatever the checks below say.
+  result.samples = samples;
+
   step = "sync";
   // The imported project: picture and sound end together (exact samples).
-  const listed = await page.evaluate(() => window.desktop.listProjects());
-  assert.ok(listed.ok);
-  const project = listed.value.at(-1)!;
+  // The recording dialog opens the finished take as a project; so does this.
+  const opened = await page.evaluate(
+    (id) => window.desktop.createProject({ id }),
+    stopped.value.media!.id,
+  );
+  assert.ok(opened.ok, JSON.stringify(opened));
+  const project = opened.value;
   assert.ok(
     Math.abs(project.timeline.durationUs / 1e6 - session.frames / rate) < 0.01,
   );
@@ -200,7 +207,6 @@ try {
   // by more than a quarter, nor hold more than a few more handles.
   const first = samples[0]!;
   const last = samples.at(-1)!;
-  result.samples = samples.length;
   result.first = first;
   result.last = last;
   assert.ok(
