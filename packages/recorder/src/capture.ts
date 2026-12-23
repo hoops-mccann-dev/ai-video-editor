@@ -344,6 +344,63 @@ export function recordsStems(
   return audioSources(request).length === 2;
 }
 
+/**
+ * FFmpeg's input numbers of a capture: the sounds, the camera, the screen.
+ * FFmpeg opens its inputs one after the other and a camera or microphone can
+ * take a second or two; the screen opens last, in a moment, so its picture
+ * moves from the first frame instead of standing still until the others came.
+ */
+export function captureInputs(
+  request: Pick<SegmentRequest, "microphone" | "desktopAudio" | "camera">,
+): { audio: number[]; camera: number | null; screen: number } {
+  const audio = audioSources(request).map((_, index) => index);
+  const camera = request.camera ? audio.length : null;
+  return { audio, camera, screen: audio.length + (request.camera ? 1 : 0) };
+}
+
+/**
+ * One extra output per input that gets its first packet and then nothing.
+ * FFmpeg holds an input back while all its outputs are ahead of the slowest
+ * output. Capture devices start at different moments and each counts from its
+ * own zero, so the one that started first would be held back for the whole
+ * take, and the screen would turn into a few pictures a second. These outputs
+ * stay at zero, so every input always feeds one of the slowest. (An output
+ * that never gets a packet would do too, but FFmpeg reports no progress until
+ * every output has begun.)
+ */
+function neverHeldBack(inputs: ReturnType<typeof captureInputs>): string[] {
+  if (inputs.screen === 0) return [];
+  const video = [inputs.screen, inputs.camera].filter(
+    (input): input is number => input !== null,
+  );
+  return [
+    ...video.flatMap((input) => [
+      "-map",
+      `${input}:v:0`,
+      "-vf",
+      "select='eq(n,0)'",
+      "-fps_mode",
+      "passthrough",
+      "-c:v",
+      "wrapped_avframe",
+      "-f",
+      "null",
+      "-",
+    ]),
+    ...inputs.audio.flatMap((input) => [
+      "-map",
+      `${input}:a:0`,
+      "-af",
+      "aselect='eq(n,0)'",
+      "-c:a",
+      "pcm_s16le",
+      "-f",
+      "null",
+      "-",
+    ]),
+  ];
+}
+
 /** Sums the microphone and the computer sound; the limiter only stops clipping. */
 export const soundMix =
   "amix=inputs=2:duration=longest:normalize=0,alimiter=limit=0.97";
@@ -845,8 +902,6 @@ export function segmentArguments(request: SegmentRequest): string[] {
     );
   }
   const hasAudio = sources.length > 0;
-  // The camera is the last input, so the screen and microphone keep indexes
-  // 0 and 1 whether or not there is one.
   const camera = request.camera ?? null;
   const cameraInput: string[] = [];
   if (camera) {
@@ -860,7 +915,7 @@ export function segmentArguments(request: SegmentRequest): string[] {
     );
     cameraInput.push(...cameraInputArguments(camera));
   }
-  const cameraIndex = 1 + sources.length;
+  const inputs = captureInputs(request);
   return [
     "-hide_banner",
     // Input headers (with each input's wall-clock start) go to stderr; stop
@@ -874,19 +929,19 @@ export function segmentArguments(request: SegmentRequest): string[] {
     // (the start waits for it); at 0.5 s every start paid up to half a second.
     "-stats_period",
     "0.1",
+    ...audio,
+    ...cameraInput,
     "-thread_queue_size",
     "1024",
     ...video,
-    ...audio,
-    ...cameraInput,
     // Two sources (microphone and computer sound) are summed into one track;
     // the limiter only acts when the sum would clip.
     ...(sources.length === 2
-      ? ["-filter_complex", `[1:a:0][2:a:0]${soundMix}[mix]`]
+      ? ["-filter_complex", `[0:a:0][1:a:0]${soundMix}[mix]`]
       : []),
     "-map",
-    "0:v:0",
-    ...(hasAudio ? ["-map", sources.length === 2 ? "[mix]" : "1:a:0"] : []),
+    `${inputs.screen}:v:0`,
+    ...(hasAudio ? ["-map", sources.length === 2 ? "[mix]" : "0:a:0"] : []),
     "-fps_mode",
     "cfr",
     "-r",
@@ -915,7 +970,7 @@ export function segmentArguments(request: SegmentRequest): string[] {
     ...(camera
       ? [
           "-map",
-          `${cameraIndex}:v:0`,
+          `${inputs.camera}:v:0`,
           "-an",
           "-fps_mode",
           "cfr",
@@ -930,7 +985,7 @@ export function segmentArguments(request: SegmentRequest): string[] {
     ...(camera && request.cameraLivePath
       ? [
           "-map",
-          `${cameraIndex}:v:0`,
+          `${inputs.camera}:v:0`,
           "-an",
           "-vf",
           "fps=8,scale=320:-2",
@@ -951,10 +1006,11 @@ export function segmentArguments(request: SegmentRequest): string[] {
     ...(request.stemOutputPaths && recordsStems(request)
       ? stemOutputArguments(request.stemOutputPaths)
       : []),
+    ...neverHeldBack(inputs),
   ];
 }
 
-/** The two extra audio outputs (input 1 is the microphone, 2 the computer sound). */
+/** The two extra audio outputs (input 0 is the microphone, 1 the computer sound). */
 function stemOutputArguments(stems: StemPaths): string[] {
   const output = (input: number, path: string): string[] => [
     "-map",
@@ -977,7 +1033,7 @@ function stemOutputArguments(stems: StemPaths): string[] {
     "matroska",
     path,
   ];
-  return [...output(1, stems.microphone), ...output(2, stems.computerSound)];
+  return [...output(0, stems.microphone), ...output(1, stems.computerSound)];
 }
 
 export interface CaptureCounters {

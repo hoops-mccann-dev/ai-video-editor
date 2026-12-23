@@ -22,6 +22,7 @@ import { startLoopbackHelper } from "./loopback.ts";
 import {
   audioAlignmentFilter,
   audioSources,
+  captureInputs,
   cameraPicture,
   cameraRateArguments,
   captureSampleRate,
@@ -244,8 +245,8 @@ function startFailure(
   stderr: string,
   hasMicrophone: boolean,
 ): CaptureStartFailure {
-  // FFmpeg names the input it could not open. The screen opens first and its
-  // name is in the text whenever a later device is the one that failed.
+  // FFmpeg names the input it could not open. Other devices may be
+  // named in the text without being at fault.
   const failed = /Error opening input file (.+)/u.exec(stderr)?.[1];
   if (failed?.startsWith("audio=")) return "microphone";
   if (failed?.startsWith("video=")) return "camera";
@@ -524,24 +525,34 @@ export class CaptureSession {
     return session;
   }
 
-  /** When the audio starts: the earliest of its inputs, which follow the screen. */
-  private audioStart(starts: (number | undefined)[]): number | null {
-    const found = starts
-      .slice(1, 1 + audioSources(this.options.request).length)
-      .filter((value): value is number => value !== undefined);
-    if (found.length > 0) return Math.min(...found);
-    // A raw stream from the loopback helper reports no start time; with no
-    // microphone to anchor it, it is taken to begin with the picture (without
-    // a start time the audio would be left out of the finished file).
-    const sources = audioSources(this.options.request).length;
-    return sources > 0 && starts[0] !== undefined ? starts[0] : null;
-  }
-
-  /** Each audio input's own start; null where FFmpeg reported none. */
-  private audioInputStarts(starts: (number | undefined)[]): (number | null)[] {
-    return audioSources(this.options.request).map(
-      (_, index) => starts[index + 1] ?? null,
-    );
+  /** When each input started, by what it records (see `captureInputs`). */
+  private inputStarts(
+    stderr: string,
+  ): Pick<
+    SegmentRecord,
+    | "videoStartSeconds"
+    | "audioStartSeconds"
+    | "audioInputStarts"
+    | "cameraStartSeconds"
+  > {
+    const starts = parseInputStarts(stderr);
+    const inputs = captureInputs(this.options.request);
+    const video = starts[inputs.screen] ?? null;
+    const audio = inputs.audio.map((input) => starts[input] ?? null);
+    const found = audio.filter((value) => value !== null);
+    return {
+      videoStartSeconds: video,
+      // The earliest of the sounds. A raw stream from the loopback helper
+      // reports no start time; with no microphone to anchor it, it is taken
+      // to begin with the picture (without a start time the audio would be
+      // left out of the finished file).
+      audioStartSeconds:
+        found.length > 0 ? Math.min(...found) : audio.length > 0 ? video : null,
+      audioInputStarts: audio,
+      ...(inputs.camera !== null
+        ? { cameraStartSeconds: starts[inputs.camera] ?? null }
+        : {}),
+    };
   }
 
   /**
@@ -587,11 +598,6 @@ export class CaptureSession {
     }
   }
 
-  /** The camera is the last input: after the screen and the audio. */
-  private cameraInputIndex(): number {
-    return 1 + audioSources(this.options.request).length;
-  }
-
   /** How the take is stored and grabbed, for the take and session records. */
   private formatRecord(): {
     quality: "lossless" | "high_quality";
@@ -619,16 +625,10 @@ export class CaptureSession {
     const running = this.current;
     const segments = [...this.segments];
     if (running) {
-      const starts = parseInputStarts(running.stderr);
       segments.push({
         ...running.record,
         frames: running.counters.frames,
-        videoStartSeconds: starts[0] ?? null,
-        audioStartSeconds: this.audioStart(starts),
-        audioInputStarts: this.audioInputStarts(starts),
-        ...(running.record.cameraFile
-          ? { cameraStartSeconds: starts[this.cameraInputIndex()] ?? null }
-          : {}),
+        ...this.inputStarts(running.stderr),
         interrupted: true,
       });
     }
@@ -994,16 +994,10 @@ export class CaptureSession {
   }
 
   private closed(running: Running): void {
-    const starts = parseInputStarts(running.stderr);
     running.record.frames = running.counters.frames;
     running.record.duplicated = running.counters.duplicated;
     running.record.dropped = running.counters.dropped;
-    running.record.videoStartSeconds = starts[0] ?? null;
-    running.record.audioStartSeconds = this.audioStart(starts);
-    running.record.audioInputStarts = this.audioInputStarts(starts);
-    if (running.record.cameraFile)
-      running.record.cameraStartSeconds =
-        starts[this.cameraInputIndex()] ?? null;
+    Object.assign(running.record, this.inputStarts(running.stderr));
     running.record.interrupted = !running.stopping;
     if (running.stopping && running.ended && running.counters.frames > 0)
       this.exactFrames.set(running.record.file, running.counters.frames);

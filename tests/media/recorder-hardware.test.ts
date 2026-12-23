@@ -258,8 +258,8 @@ test("the camera uses the same hardware encoder at its own quantiser and sound s
       cameraOutputPath: "C:/take/camera-001.mkv",
     }),
   );
-  const camera = args.slice(args.indexOf("2:v:0") - 1);
-  assert.ok(has(camera, "-map", "2:v:0", "-an"));
+  const camera = args.slice(args.indexOf("1:v:0") - 1);
+  assert.ok(has(camera, "-map", "1:v:0", "-an"));
   assert.ok(has(camera, "-vf", "format=nv12"));
   assert.ok(
     has(camera, "-c:v", "h264_amf", "-rc", "cqp", "-qp_i", "18", "-qp_p", "18"),

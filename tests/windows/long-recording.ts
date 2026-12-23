@@ -166,7 +166,7 @@ const usage = () =>
     [
       "-NoProfile",
       "-Command",
-      'Get-Process ffmpeg,urushi-engine,obs64 -EA 0 | % { "$($_.ProcessName) cpu=$([math]::Round($_.CPU)) mb=$([math]::Round($_.WorkingSet64/1MB))" }',
+      '$c=Get-Counter \'\\Processor(_Total)\\% Processor Time\' -SampleInterval 5 -EA 0; "all cpu%=$([math]::Round($c.CounterSamples[0].CookedValue))"; Get-Process ffmpeg,urushi-engine,obs64 -EA 0 | % { "$($_.ProcessName) cpu=$([math]::Round($_.CPU)) mb=$([math]::Round($_.WorkingSet64/1MB))" }; exit 0',
     ],
     { encoding: "utf8" },
   )
@@ -228,6 +228,9 @@ for (const start of [...new Set(at)])
   });
 await save();
 console.log(JSON.stringify(report, null, 2));
+// Every flash is in the picture: the screen was recorded, not a slideshow.
+for (const part of report.sync as { mix: { flashes: number } }[])
+  assert.ok(part.mix.flashes >= 11, "the screen's pictures are missing");
 process.exit(0);
 
 /** Runs FFmpeg and returns the raw bytes it writes. */

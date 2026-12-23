@@ -207,6 +207,10 @@ The picture is written by wall clock, but a microphone and a sound card each run
 
 Evidence: `tests/media/audio-clock.test.ts` (two hours of late packets at 60 parts per million, half a second lost, a steady clock untouched, beeps within 12 ms through a 0.3 % fast card with 0.4 s lost) and `tests/windows/long-recording.ts`, run by `.github/workflows/windows-recording.yml` on a Windows machine at GitHub: real screen grab, DirectShow microphone and WASAPI computer sound on a virtual cable, a flash and a beep every five seconds.
 
+### The screen is never held back (2026-12-23)
+
+FFmpeg holds an input back while everything it feeds is more than 0.1 s ahead of the slowest output. The inputs of a take start at different moments (a camera or microphone needs 1 to 2.5 s to open) and each counts from its own zero, so the screen, which opened first, was held back for the whole take: a real take of 98 s with camera, microphone and computer sound held about 30 different screen pictures, and on GitHub's Windows machine 5070 of 5425 pictures were repeats while the camera stayed smooth. Two changes in `segmentArguments`: every input also feeds one output that gets its first packet and then nothing (`neverHeldBack`), so no input is ever ahead of all its outputs, and the screen opens last (`captureInputs`: sounds, camera, screen), so a take and every Resume begin with a moving picture instead of standing still until the devices are open. A device that will not open is now named in the message (microphone, camera) instead of the screen.
+
 ### Size per hour (model figures)
 
 From `estimateTakeBytesPerMinute` (`recording-check.ts`), GB of 10^9 bytes per hour of recording, container overhead included, no sound. These are **model figures from the owner's screen measurements (2026-12-09, 1440p, busy 3D footage planned for) and from synthetic camera pictures (`cameraBitsPerPixel`: noise-added lavfi pictures, AMD AMF), not a measured webcam**; a real take can be smaller or larger.

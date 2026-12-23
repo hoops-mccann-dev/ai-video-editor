@@ -602,26 +602,30 @@ test("computer sound is found, kept out of the microphones and mixed into one au
     camera: testPatternCamera,
     cameraOutputPath: "/take/camera-001.mkv",
   });
-  // Screen 0, microphone 1, computer sound 2, camera 3; one mixed track.
+  // Microphone 0, computer sound 1, camera 2, screen 3; one mixed track.
   assert.ok(
     both.includes(
-      "[1:a:0][2:a:0]amix=inputs=2:duration=longest:normalize=0,alimiter=limit=0.97[mix]",
+      "[0:a:0][1:a:0]amix=inputs=2:duration=longest:normalize=0,alimiter=limit=0.97[mix]",
     ),
   );
-  assert.ok(both.includes("[mix]") && both.includes("3:v:0"));
-  assert.equal(both.filter((arg) => arg === "pcm_s16le").length, 1);
+  assert.ok(both.includes("[mix]") && both.includes("2:v:0"));
+  assert.ok(both.indexOf("3:v:0") < both.indexOf("2:v:0"));
+  // Every input also has an output that stops at its first packet, so FFmpeg holds
+  // none of them back however far apart they started.
+  assert.equal(both.filter((arg) => arg === "null").length, 4);
+  assert.equal(both.filter((arg) => arg === "pcm_s16le").length, 3);
   const only = segmentArguments({
     ...base,
     microphone: null,
     desktopAudio: testDesktopInput,
   });
-  assert.ok(only.includes("1:a:0") && !only.includes("-filter_complex"));
+  assert.ok(only.includes("0:a:0") && !only.includes("-filter_complex"));
   assert.ok(only.includes("pcm_s16le"));
   const none = segmentArguments({ ...base, microphone: null });
-  assert.ok(!none.includes("-c:a") && !none.includes("1:a:0"));
+  assert.ok(!none.includes("-c:a") && !none.includes("null"));
 });
 
-test("a camera arguments add a second lossless file without moving the screen's inputs", () => {
+test("a camera arguments add a second lossless file and the screen opens last", () => {
   const args = segmentArguments({
     platform: "win32",
     display,
@@ -641,13 +645,14 @@ test("a camera arguments add a second lossless file without moving the screen's 
     frameRate: 30,
     outputPath: "C:/take/segment-001.mkv",
   });
-  // Screen is input 0, the microphone 1, the camera 2.
+  // The microphone is input 0, the camera 1 and the screen, which opens
+  // at once, 2: its picture never waits for the other two.
   const inputs = args.reduce<string[]>(
     (found, arg, index) =>
       arg === "-i" ? [...found, args[index + 1]!] : found,
     [],
   );
-  assert.deepEqual(inputs, ["desktop", "audio=Mic", "video=Webcam"]);
+  assert.deepEqual(inputs, ["audio=Mic", "video=Webcam", "desktop"]);
   assert.ok(args.includes("2:v:0"));
   // The first output is the screen file; the camera's own file follows it.
   assert.ok(

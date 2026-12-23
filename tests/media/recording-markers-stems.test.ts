@@ -180,9 +180,10 @@ test("separate sound files are extra outputs of the same capture, only with both
     "matroska",
     path,
   ];
-  assert.deepEqual(both.slice(-32), [
-    ...output(1, "/t/microphone-001.mka"),
-    ...output(2, "/t/computer-001.mka"),
+  const stemsAt = both.indexOf("/t/microphone-001.mka") - 15;
+  assert.deepEqual(both.slice(stemsAt, stemsAt + 32), [
+    ...output(0, "/t/microphone-001.mka"),
+    ...output(1, "/t/computer-001.mka"),
   ]);
   // The mixed track is unchanged: the same graph and the same output.
   const mixOnly = segmentArguments({
@@ -190,7 +191,10 @@ test("separate sound files are extra outputs of the same capture, only with both
     microphone: testToneInput,
     desktopAudio: testDesktopInput,
   });
-  assert.deepEqual(both.slice(0, mixOnly.length), mixOnly);
+  assert.deepEqual(
+    [...both.slice(0, stemsAt), ...both.slice(stemsAt + 32)],
+    mixOnly,
+  );
   // One sound, or none: nothing is added, even when paths are given.
   for (const single of [
     { microphone: testToneInput },
