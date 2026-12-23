@@ -229,8 +229,20 @@ for (const start of [...new Set(at)])
 await save();
 console.log(JSON.stringify(report, null, 2));
 // Every flash is in the picture: the screen was recorded, not a slideshow.
-for (const part of report.sync as { mix: { flashes: number } }[])
-  assert.ok(part.mix.flashes >= 11, "the screen's pictures are missing");
+// The sound stays with it: the last minute is as far off as the first.
+const parts = report.sync as {
+  start: number;
+  mix: { flashes: number; medianMs: number | null };
+}[];
+for (const part of parts)
+  assert.ok(
+    part.mix.flashes >= Math.floor(Math.min(60, length - part.start) / 5) - 1,
+    "the screen's pictures are missing",
+  );
+assert.ok(
+  Math.abs(parts.at(-1)!.mix.medianMs! - parts[0]!.mix.medianMs!) < 60,
+  "sound and picture drift apart",
+);
 process.exit(0);
 
 /** Runs FFmpeg and returns the raw bytes it writes. */
@@ -277,6 +289,9 @@ async function events(
     sound,
     "-map",
     "0:a:0",
+    // After a jump the first sound can begin later than asked for: keep that.
+    "-af",
+    "aresample=async=1:first_pts=0",
     "-ac",
     "1",
     "-ar",
