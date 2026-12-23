@@ -258,6 +258,8 @@ function startFailure(
   const failed = /Error opening input file (.+)/u.exec(stderr)?.[1];
   if (failed?.startsWith("audio=")) return "microphone";
   if (failed?.startsWith("video=")) return "camera";
+  if (failed?.startsWith("tcp:")) return "desktopAudio";
+  if (failed) return "screen";
   // FFmpeg could not read the computer sound from the loopback helper.
   if (/tcp:\/\/127\.0\.0\.1/u.test(stderr)) return "desktopAudio";
   return hasMicrophone &&

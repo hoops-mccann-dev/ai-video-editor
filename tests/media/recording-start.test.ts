@@ -175,6 +175,9 @@ test("a device that is busy for a moment is retried once, then reported plainly"
     for (const [device, failure] of [
       ["audio=Desk microphone", "microphone"],
       ["video=Desk camera", "camera"],
+      ["tcp://127.0.0.1:50043", "desktopAudio"],
+      // The grab falls back to the plain one only when the screen is named.
+      ["ddagrab=output_idx=0:framerate=30,hwdownload", "screen"],
     ] as const) {
       await rm(join(root, "attempts"), { force: true });
       const named = fakeSession(
@@ -182,7 +185,7 @@ test("a device that is busy for a moment is retried once, then reported plainly"
         await fakeCapture(
           root,
           2,
-          `Input #0, gdigrab, from 'desktop':\nError opening input file ${device}.`,
+          `Input #1, f32le, from 'tcp://127.0.0.1:50043':\nError opening input file ${device}.`,
         ),
         testToneInput,
       );
