@@ -344,6 +344,10 @@ export function recordsStems(
   return audioSources(request).length === 2;
 }
 
+/** Sums the microphone and the computer sound; the limiter only stops clipping. */
+export const soundMix =
+  "amix=inputs=2:duration=longest:normalize=0,alimiter=limit=0.97";
+
 /** The audio inputs of a capture, in FFmpeg input order after the screen. */
 export function audioSources(
   request: Pick<SegmentRequest, "microphone" | "desktopAudio">,
@@ -867,10 +871,7 @@ export function segmentArguments(request: SegmentRequest): string[] {
     // Two sources (microphone and computer sound) are summed into one track;
     // the limiter only acts when the sum would clip.
     ...(sources.length === 2
-      ? [
-          "-filter_complex",
-          "[1:a:0][2:a:0]amix=inputs=2:duration=longest:normalize=0,alimiter=limit=0.97[mix]",
-        ]
+      ? ["-filter_complex", `[1:a:0][2:a:0]${soundMix}[mix]`]
       : []),
     "-map",
     "0:v:0",
