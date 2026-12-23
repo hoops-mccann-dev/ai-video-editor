@@ -20,7 +20,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        part: [short, long, cut, obs]
+        part: [before, short, long, cut, obs]
     defaults:
       run:
         shell: bash
@@ -50,7 +50,14 @@ jobs:
           SECONDS_LONG: ${{ inputs.seconds || '7200' }}
         run: |
           B="$PWD/ffmpeg-app/bin"; E="$PWD/engine/target/release/urushi-engine.exe"; T="$RUNNER_TEMP/take"
+          mkdir -p windows-evidence
+          # On a failure FFmpeg's own words are the reason.
+          trap 'c=$?; [ $c = 0 ] || tail -c 6000 windows-evidence/ffmpeg.log; exit $c' EXIT
           case "$PART" in
+            before)
+              # The same take with the recorder as it is on main.
+              git fetch -q --depth 1 origin main && git checkout -q FETCH_HEAD -- packages/recorder
+              node tests/windows/long-recording.ts long "$B" "$E" 180 "$T" ;;
             short) node tests/windows/long-recording.ts long "$B" "$E" 180 "$T" ;;
             long) TAKE_LOAD=2 node tests/windows/long-recording.ts long "$B" "$E" "$SECONDS_LONG" "$T" ;;
             obs) bash tests/windows/beside-obs.sh "$B" "$E" "$T" ;;

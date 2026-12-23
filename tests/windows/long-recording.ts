@@ -112,12 +112,7 @@ const session = new CaptureSession({
   loopback: { executable: resolve(engine), args: ["loopback"] },
   supervisor: {
     executable: process.execPath,
-    script: fileURLToPath(
-      new URL(
-        "../../packages/recorder/src/capture-supervisor.ts",
-        import.meta.url,
-      ),
-    ),
+    script: fileURLToPath(new URL("logged-supervisor.ts", import.meta.url)),
   },
   request: {
     platform: "win32",

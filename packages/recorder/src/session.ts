@@ -12,6 +12,12 @@ import {
 import { basename, join } from "node:path";
 import { killProcessTree } from "./process-tree.ts";
 import { pointerTrackName } from "./pointer-track.ts";
+import {
+  audioClock,
+  audioClockFilter,
+  readAudioPackets,
+  stampedAtEnd,
+} from "./audio-clock.ts";
 import { startLoopbackHelper } from "./loopback.ts";
 import {
   audioAlignmentFilter,
@@ -24,6 +30,7 @@ import {
   parseInputStarts,
   parseProgress,
   recordsStems,
+  soundMix,
   segmentArguments,
   type CaptureCounters,
   type CaptureFormat,
@@ -53,6 +60,10 @@ export interface SegmentRecord {
   dropped: number;
   videoStartSeconds: number | null;
   audioStartSeconds: number | null;
+  /** Each audio input's own start (microphone, computer sound). */
+  audioInputStarts?: (number | null)[];
+  /** Whether each input's packet times are when their last sample arrived. */
+  soundsStampedAtEnd?: boolean[];
   audioOffsetSamples: number;
   /** The segment's camera file, when a camera was recorded. */
   cameraFile?: string;
@@ -521,6 +532,56 @@ export class CaptureSession {
     return sources > 0 && starts[0] !== undefined ? starts[0] : null;
   }
 
+  /** Each audio input's own start; null where FFmpeg reported none. */
+  private audioInputStarts(starts: (number | undefined)[]): (number | null)[] {
+    return audioSources(this.options.request).map(
+      (_, index) => starts[index + 1] ?? null,
+    );
+  }
+
+  /**
+   * The filter that lays one recorded sound file on the picture's clock: its
+   * first sample at its true time, its speed and any lost sound corrected
+   * from the packets' own times (see `audio-clock.ts`). Without usable times
+   * the sound is only shifted by its start.
+   */
+  private async soundFilter(
+    segment: SegmentRecord,
+    file: string,
+    input: number,
+  ): Promise<{ filter: string; startSeconds: number }> {
+    const video = segment.videoStartSeconds ?? 0;
+    const origin =
+      segment.audioInputStarts?.[input] ?? segment.audioStartSeconds ?? video;
+    const shifted = (startSeconds: number, clock: string | null) => ({
+      filter: `${clock ? `${clock},` : ""}${audioAlignmentFilter({
+        videoStartSeconds: video,
+        audioStartSeconds: startSeconds,
+      })}`,
+      startSeconds,
+    });
+    // Only a picture with a wall-clock start can be compared.
+    if (video < 1e9) return shifted(origin, null);
+    try {
+      const packets = await readAudioPackets(this.options.ffprobe, file);
+      // An input that reported its start was rebased to zero by it; one that
+      // did not (the computer sound) keeps wall-clock times.
+      const base = (packets.times[0] ?? 0) > 1e9 ? 0 : origin;
+      const source = audioSources(this.options.request)[input];
+      const knots = audioClock(
+        packets,
+        segment.soundsStampedAtEnd?.[input] ??
+          (source ? stampedAtEnd(source) : false),
+      );
+      const start = knots[0] ? base + knots[0].lag : origin;
+      // Times that make no sense never move the sound.
+      if (Math.abs(start - origin) > 3) return shifted(origin, null);
+      return shifted(start, audioClockFilter(knots));
+    } catch {
+      return shifted(origin, null);
+    }
+  }
+
   /** The camera is the last input: after the screen and the audio. */
   private cameraInputIndex(): number {
     return 1 + audioSources(this.options.request).length;
@@ -559,6 +620,7 @@ export class CaptureSession {
         frames: running.counters.frames,
         videoStartSeconds: starts[0] ?? null,
         audioStartSeconds: this.audioStart(starts),
+        audioInputStarts: this.audioInputStarts(starts),
         ...(running.record.cameraFile
           ? { cameraStartSeconds: starts[this.cameraInputIndex()] ?? null }
           : {}),
@@ -841,6 +903,9 @@ export class CaptureSession {
         videoStartSeconds: null,
         audioStartSeconds: null,
         audioOffsetSamples: 0,
+        soundsStampedAtEnd: audioSources(this.options.request).map(
+          stampedAtEnd,
+        ),
         ...(this.options.request.rotateSeconds ? { rotated: true } : {}),
         ...(cameraFile ? { cameraFile, cameraStartSeconds: null } : {}),
         ...(stems
@@ -930,6 +995,7 @@ export class CaptureSession {
     running.record.dropped = running.counters.dropped;
     running.record.videoStartSeconds = starts[0] ?? null;
     running.record.audioStartSeconds = this.audioStart(starts);
+    running.record.audioInputStarts = this.audioInputStarts(starts);
     if (running.record.cameraFile)
       running.record.cameraStartSeconds =
         starts[this.cameraInputIndex()] ?? null;
@@ -1082,10 +1148,11 @@ export class CaptureSession {
             segment.microphoneFile &&
             segment.computerFile
           ) {
-            const filter = `${audioAlignmentFilter({
-              videoStartSeconds: segment.videoStartSeconds ?? 0,
-              audioStartSeconds: start,
-            })},atrim=end_sample=${samples},apad=whole_len=${samples}`;
+            const whole = `atrim=end_sample=${samples},apad=whole_len=${samples}`;
+            const [voice, computer] = await Promise.all([
+              this.soundFilter(segment, segment.microphoneFile, 0),
+              this.soundFilter(segment, segment.computerFile, 1),
+            ]);
             await run(this.options.ffmpeg, [
               "-hide_banner",
               "-nostdin",
@@ -1096,7 +1163,7 @@ export class CaptureSession {
               "-i",
               segment.computerFile,
               "-filter_complex",
-              `[0:a:0]${filter}[m];[1:a:0]${filter}[c]`,
+              `[0:a:0]${voice.filter},${whole}[m];[1:a:0]${computer.filter},${whole}[c]`,
               "-map",
               "[m]",
               ...tail,
@@ -1381,13 +1448,66 @@ export class CaptureSession {
                 const samples = (segment.frames * captureSampleRate) / fn;
                 const start = segment.audioStartSeconds;
                 if (start !== null) {
-                  const filter = audioAlignmentFilter({
-                    videoStartSeconds: segment.videoStartSeconds ?? 0,
-                    audioStartSeconds: start,
-                  });
+                  const video = segment.videoStartSeconds ?? 0;
+                  const whole = `atrim=end_sample=${samples},apad=whole_len=${samples}`;
+                  const output = [
+                    "-c:a",
+                    "pcm_s16le",
+                    "-fflags",
+                    "+bitexact",
+                    "-f",
+                    "matroska",
+                    target,
+                  ];
+                  // Two sounds are put on the picture's clock one by one and
+                  // summed again: each device has its own clock, and the sum
+                  // made while recording only counts samples.
+                  if (
+                    segment.microphoneFile &&
+                    segment.computerFile &&
+                    !segment.rotated
+                  ) {
+                    const [voice, computer] = await Promise.all([
+                      this.soundFilter(segment, segment.microphoneFile, 0),
+                      this.soundFilter(segment, segment.computerFile, 1),
+                    ]);
+                    const mixed = await run(this.options.ffmpeg, [
+                      "-hide_banner",
+                      "-nostdin",
+                      "-loglevel",
+                      "error",
+                      "-i",
+                      segment.microphoneFile,
+                      "-i",
+                      segment.computerFile,
+                      "-filter_complex",
+                      `[0:a:0]${voice.filter}[m];[1:a:0]${computer.filter}[c];[m][c]${soundMix},${whole}[mix]`,
+                      "-map",
+                      "[mix]",
+                      ...output,
+                    ]).then(
+                      () => true,
+                      () => false,
+                    );
+                    if (mixed) {
+                      segment.audioOffsetSamples = Math.round(
+                        (voice.startSeconds - video) * captureSampleRate,
+                      );
+                      return target;
+                    }
+                    await rm(target, { force: true });
+                  }
+                  const { filter, startSeconds } = segment.rotated
+                    ? {
+                        filter: audioAlignmentFilter({
+                          videoStartSeconds: video,
+                          audioStartSeconds: start,
+                        }),
+                        startSeconds: start,
+                      }
+                    : await this.soundFilter(segment, segment.file, 0);
                   segment.audioOffsetSamples = Math.round(
-                    (start - (segment.videoStartSeconds ?? 0)) *
-                      captureSampleRate,
+                    (startSeconds - video) * captureSampleRate,
                   );
                   // A rotated segment's sound is read through its parts in order.
                   let input = ["-i", segment.file];
@@ -1417,14 +1537,8 @@ export class CaptureSession {
                     "0:a:0",
                     "-af",
                     // Exactly one video duration of audio per segment keeps joins exact.
-                    `${filter},atrim=end_sample=${samples},apad=whole_len=${samples}`,
-                    "-c:a",
-                    "pcm_s16le",
-                    "-fflags",
-                    "+bitexact",
-                    "-f",
-                    "matroska",
-                    target,
+                    `${filter},${whole}`,
+                    ...output,
                   ]);
                 } else {
                   // The microphone never delivered a sample for this segment:
