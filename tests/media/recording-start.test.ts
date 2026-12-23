@@ -66,7 +66,7 @@ test("the microphone list is probed once, not on every dialog open", async () =>
     assert.equal(probes, 1);
     assert.ok(performance.now() - started < 50, "reopening must not probe");
   } finally {
-    await rm(root, { recursive: true, force: true });
+    await rm(root, { recursive: true, force: true, maxRetries: 5 });
   }
 });
 
@@ -90,7 +90,7 @@ test("a blank probe answer is retried once and never cached", async () => {
     );
     assert.equal(probes, 3);
   } finally {
-    await rm(root, { recursive: true, force: true });
+    await rm(root, { recursive: true, force: true, maxRetries: 5 });
   }
 });
 
@@ -208,6 +208,6 @@ test("a device that is busy for a moment is retried once, then reported plainly"
       recordingIssues.microphone.startsWith("The microphone could not"),
     );
   } finally {
-    await rm(root, { recursive: true, force: true });
+    await rm(root, { recursive: true, force: true, maxRetries: 5 });
   }
 });

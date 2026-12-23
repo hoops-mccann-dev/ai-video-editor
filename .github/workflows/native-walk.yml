@@ -92,6 +92,8 @@ jobs:
             if [ "$TEST" = user-pass ]; then
               export AI_VIDEO_EDITOR_TEST_HARDWARE_ENCODER=1 URUSHI_TEST_SPEECH_FILE=$G/speech.wav URUSHI_TEST_SCREEN_FILE=$G/screen.mp4
               timeout 3000 node tests/native/user-pass.test.ts $app $G/bin $G/profile $G/screen.mp4
+            elif [ "$TEST" = overnight-recording ]; then
+              OVERNIGHT_QUALITY=lean OVERNIGHT_SECONDS=7200 timeout 11000 node tests/native/overnight-recording.test.ts $app
             elif [ "${TEST%-*}" = long-take ]; then
               case "$TEST" in *master) only=lossless_master;; *) only=smaller_mp4;; esac
               timeout 13000 node tests/native/long-take.test.ts $app $G/long.mp4 --only=$only
