@@ -1560,6 +1560,7 @@ export class DesktopRecorder {
   private startMessage(error: unknown): string {
     if (error instanceof CaptureStartError) {
       if (error.failure === "microphone") return recordingIssues.microphone;
+      if (error.failure === "camera") return recordingIssues.camera;
       if (error.failure === "desktopAudio") return recordingIssues.desktopAudio;
     }
     return recordingIssues.start;

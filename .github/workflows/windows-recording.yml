@@ -14,7 +14,21 @@ on:
 permissions:
   contents: read
 jobs:
+  engine:
+    runs-on: windows-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build the engine
+        working-directory: engine
+        run: cargo build --release --locked -p urushi-engine
+      - uses: actions/upload-artifact@v4
+        with:
+          name: urushi-engine
+          path: engine/target/release/urushi-engine.exe
+          retention-days: 1
   take:
+    needs: engine
     runs-on: windows-latest
     timeout-minutes: 200
     strategy:
@@ -29,9 +43,10 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: '24.15.0'
-      - name: Build the engine
-        working-directory: engine
-        run: cargo build --release --locked -p urushi-engine
+      - uses: actions/download-artifact@v4
+        with:
+          name: urushi-engine
+          path: engine-bin
       - name: Fetch the FFmpeg the app ships
         run: |
           url=$(node -p "require('./scripts/windows/windows-release.json').ffmpeg.download.url")
@@ -43,13 +58,19 @@ jobs:
         run: |
           git clone -q --depth 1 https://github.com/LABSN/sound-ci-helpers
           ./sound-ci-helpers/windows/setup_sound.ps1
+          # The machine's privacy switch for microphones is off by default.
+          foreach ($root in 'HKLM:', 'HKCU:') {
+            $key = "$root\SOFTWARE\Microsoft\Windows\CurrentVersion\CapabilityAccessManager\ConsentStore\microphone"
+            foreach ($k in $key, "$key\NonPackaged") { New-Item $k -Force | Out-Null; Set-ItemProperty $k Value Allow }
+          }
+          Restart-Service audiosrv -Force
           Get-CimInstance Win32_SoundDevice | Format-Table Name, Status
       - name: Run
         env:
           PART: ${{ matrix.part }}
           SECONDS_LONG: ${{ inputs.seconds || '7200' }}
         run: |
-          B="$PWD/ffmpeg-app/bin"; E="$PWD/engine/target/release/urushi-engine.exe"; T="$RUNNER_TEMP/take"
+          B="$PWD/ffmpeg-app/bin"; E="$PWD/engine-bin/urushi-engine.exe"; T="$RUNNER_TEMP/take"
           mkdir -p windows-evidence
           # On a failure FFmpeg's own words are the reason.
           trap 'c=$?; [ $c = 0 ] || tail -c 6000 windows-evidence/ffmpeg.log; exit $c' EXIT

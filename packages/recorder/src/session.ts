@@ -144,7 +144,7 @@ export interface FinishedRecording {
 
 /** Why a capture did not start; main maps it to a plain, actionable message. */
 export type CaptureStartFailure =
-  "microphone" | "desktopAudio" | "screen" | "timeout";
+  "microphone" | "camera" | "desktopAudio" | "screen" | "timeout";
 
 export class CaptureStartError extends Error {
   readonly failure: CaptureStartFailure;
@@ -244,6 +244,11 @@ function startFailure(
   stderr: string,
   hasMicrophone: boolean,
 ): CaptureStartFailure {
+  // FFmpeg names the input it could not open. The screen opens first and its
+  // name is in the text whenever a later device is the one that failed.
+  const failed = /Error opening input file (.+)/u.exec(stderr)?.[1];
+  if (failed?.startsWith("audio=")) return "microphone";
+  if (failed?.startsWith("video=")) return "camera";
   // FFmpeg could not read the computer sound from the loopback helper.
   if (/tcp:\/\/127\.0\.0\.1/u.test(stderr)) return "desktopAudio";
   return hasMicrophone &&

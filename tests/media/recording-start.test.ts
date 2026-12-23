@@ -171,6 +171,27 @@ test("a device that is busy for a moment is retried once, then reported plainly"
       assert.equal(error.failure, "microphone");
       return true;
     });
+    // The device FFmpeg names is blamed, although the screen opened first.
+    for (const [device, failure] of [
+      ["audio=Desk microphone", "microphone"],
+      ["video=Desk camera", "camera"],
+    ] as const) {
+      await rm(join(root, "attempts"), { force: true });
+      const named = fakeSession(
+        root,
+        await fakeCapture(
+          root,
+          2,
+          `Input #0, gdigrab, from 'desktop':\nError opening input file ${device}.`,
+        ),
+        testToneInput,
+      );
+      await assert.rejects(named.record(), (error: unknown) => {
+        assert.ok(error instanceof CaptureStartError);
+        assert.equal(error.failure, failure);
+        return true;
+      });
+    }
     // The screen is blamed when there is no microphone.
     await rm(join(root, "attempts"), { force: true });
     const screen = fakeSession(

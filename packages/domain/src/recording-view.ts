@@ -226,6 +226,8 @@ export const recordingIssues = Object.freeze({
     "Recording could not start. Check screen and microphone permissions and try again.",
   microphone:
     "The microphone could not be opened. Close other apps that use it, or choose another microphone, then try again.",
+  camera:
+    "The camera could not be opened. Close other apps that use it, or choose another camera, then try again.",
   desktopAudio:
     "The computer sound could not be recorded. Turn off Record computer sound, or try again.",
   interrupted:
