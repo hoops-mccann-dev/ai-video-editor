@@ -1,0 +1,64 @@
+name: Windows recording
+# Records a throwaway Windows machine's own screen with the app's capture
+# session: a flashing and beeping window, a virtual sound cable, no account and
+# no private footage. Says how long takes hold, what a crash or a power cut
+# leaves, and what a streaming program beside it changes.
+on:
+  workflow_dispatch:
+    inputs:
+      seconds:
+        description: "Length of the long take in seconds"
+        default: "7200"
+  push:
+    branches: ["windows-take/**"]
+permissions:
+  contents: read
+jobs:
+  take:
+    runs-on: windows-latest
+    timeout-minutes: 200
+    strategy:
+      fail-fast: false
+      matrix:
+        part: [short, long, cut, obs]
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24.15.0'
+      - name: Build the engine
+        working-directory: engine
+        run: cargo build --release --locked -p urushi-engine
+      - name: Fetch the FFmpeg the app ships
+        run: |
+          url=$(node -p "require('./scripts/windows/windows-release.json').ffmpeg.download.url")
+          sum=$(node -p "require('./scripts/windows/windows-release.json').ffmpeg.download.sha256")
+          curl -fsSL --retry 3 -o ff.zip "$url" && echo "$sum *ff.zip" | sha256sum -c -
+          7z x -y ff.zip -off >/dev/null && mv ff/* ffmpeg-app && ls ffmpeg-app/bin
+      - name: Add a virtual sound cable
+        shell: pwsh
+        run: |
+          git clone -q --depth 1 https://github.com/LABSN/sound-ci-helpers
+          ./sound-ci-helpers/windows/setup_sound.ps1
+          Get-CimInstance Win32_SoundDevice | Format-Table Name, Status
+      - name: Run
+        env:
+          PART: ${{ matrix.part }}
+          SECONDS_LONG: ${{ inputs.seconds || '7200' }}
+        run: |
+          B="$PWD/ffmpeg-app/bin"; E="$PWD/engine/target/release/urushi-engine.exe"; T="$RUNNER_TEMP/take"
+          case "$PART" in
+            short) node tests/windows/long-recording.ts long "$B" "$E" 180 "$T" ;;
+            long) TAKE_LOAD=2 node tests/windows/long-recording.ts long "$B" "$E" "$SECONDS_LONG" "$T" ;;
+            obs) bash tests/windows/beside-obs.sh "$B" "$E" "$T" ;;
+            cut) pwsh tests/windows/power-cut.ps1 "$B" "$E" ;;
+          esac
+      - if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: windows-recording-${{ matrix.part }}
+          path: windows-evidence/
+          retention-days: 5
