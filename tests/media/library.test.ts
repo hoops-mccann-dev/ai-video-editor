@@ -393,6 +393,21 @@ test("H.264 preview rejects unknown color, higher precision, display transforms 
     false,
     "nothing tagged does not",
   );
+  // An HD file that says nothing is common (downloads, many recorders) and
+  // previews with the HD defaults.
+  const hd: Record<string, unknown> = {
+    ...bare,
+    width: 1920,
+    height: 1080,
+    color_space: "unknown",
+  };
+  delete hd.color_range;
+  assert.equal(
+    mediaMeasurements({ streams: [hd], format: { duration: "1" } })
+      .previewAvailable,
+    true,
+    "untagged HD previews",
+  );
 });
 test("higher precision imports without enabling an unverified preview", async () => {
   const { dir, source } = await fixture("gbrp16le");
