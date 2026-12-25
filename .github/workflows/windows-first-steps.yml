@@ -11,14 +11,12 @@ on:
       older_run:
         description: "Run id of an older installer to upgrade from (optional)"
         default: ""
-  push:
-    branches: ["firststeps/**"]
 permissions:
   contents: read
   actions: read
 env:
-  INSTALLER_RUN: ${{ inputs.installer_run || '51811761098' }}
-  OLDER_RUN: ${{ inputs.older_run || '51135869095' }}
+  INSTALLER_RUN: ${{ inputs.installer_run }}
+  OLDER_RUN: ${{ inputs.older_run }}
 jobs:
   walk:
     runs-on: windows-latest
