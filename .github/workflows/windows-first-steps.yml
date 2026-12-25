@@ -17,7 +17,7 @@ permissions:
   contents: read
   actions: read
 env:
-  INSTALLER_RUN: ${{ inputs.installer_run || '51336222467' }}
+  INSTALLER_RUN: ${{ inputs.installer_run || '51811761098' }}
   OLDER_RUN: ${{ inputs.older_run || '51135869095' }}
 jobs:
   walk:
@@ -60,6 +60,9 @@ jobs:
           echo "c118a98686f286284bf8d69a9049ef48e3031338609d9db970fb00ec7ab04948 *speech.wav" | sha256sum -c -
           ffmpeg-app/bin/ffmpeg -v error -f lavfi -i testsrc2=size=1920x1080:rate=30:duration=60 -i speech.wav \
             -c:v libopenh264 -b:v 6M -pix_fmt yuv420p -c:a aac -ar 48000 -shortest clip.mp4
+          # clip.mp4 states no colours, as many downloads; an older version only
+          # previews one that does.
+          ffmpeg-app/bin/ffmpeg -v error -i clip.mp4 -c copy -bsf:v h264_metadata=colour_primaries=1:transfer_characteristics=1:matrix_coefficients=1:video_full_range_flag=0 tagged.mp4
       - name: A Claude Code that is signed out, as installed by npm
         run: npm install --global @anthropic-ai/claude-code@latest
       - name: Install and walk
@@ -76,7 +79,7 @@ jobs:
           mkdir -p evidence
           if ls old/*/*-setup.exe >/dev/null 2>&1; then
             install "$(ls old/*/*-setup.exe)"
-            node tests/windows/first-steps.ts seed "$(cygpath -w "$app")" clip.mp4 evidence || true
+            node tests/windows/first-steps.ts seed "$(cygpath -w "$app")" tagged.mp4 evidence || true
           fi
           install "$(ls new/*/*-setup.exe)"
           test -f "$(cygpath -u "$APPDATA")/Microsoft/Windows/Start Menu/Programs/Urushi.lnk"
