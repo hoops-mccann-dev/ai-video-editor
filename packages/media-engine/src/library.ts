@@ -129,16 +129,18 @@ function previewProfile(
     height > 8192
   )
     return undefined;
-  // Many encoders (x264 with only a matrix flag) tag the YUV matrix and leave
-  // primaries, transfer and pixel shape unsaid. When the matrix is explicitly
-  // bt709, an unsaid value takes the standard HD default every player uses;
-  // a value that says something else is still refused.
+  // Many encoders tag only the YUV matrix, or nothing at all. An unsaid value
+  // then takes the standard HD default every player uses: with the matrix said
+  // bt709, or for HD pictures that say no matrix either. A value that says
+  // something else is still refused.
   const unsaid = (value: unknown): boolean =>
     value === undefined || value === "unknown" || value === "unspecified";
-  const matrixSaid = probe.color_space === "bt709";
+  const hd = width >= 1280 || height >= 720;
+  const matrixOk =
+    probe.color_space === "bt709" || (hd && unsaid(probe.color_space));
   const primariesOk =
     probe.color_primaries === "bt709" ||
-    (matrixSaid &&
+    (matrixOk &&
       probe.pix_fmt === "yuv420p" &&
       unsaid(probe.color_primaries));
   if (!primariesOk) return undefined;
@@ -155,7 +157,7 @@ function previewProfile(
     return "native-bgra";
   if (
     probe.color_transfer !== "bt709" &&
-    !(matrixSaid && unsaid(probe.color_transfer))
+    !(matrixOk && unsaid(probe.color_transfer))
   )
     return undefined;
   // This conversion is only for the 8-bit display transport. Canonical
@@ -165,8 +167,8 @@ function previewProfile(
     // preset's smaller option. Both decode here with FFmpeg's own decoders.
     (probe.codec_name !== "h264" && probe.codec_name !== "hevc") ||
     probe.pix_fmt !== "yuv420p" ||
-    probe.color_range !== "tv" ||
-    probe.color_space !== "bt709" ||
+    !(probe.color_range === "tv" || (hd && unsaid(probe.color_range))) ||
+    !matrixOk ||
     !(
       probe.sample_aspect_ratio === "1:1" ||
       probe.sample_aspect_ratio === undefined ||
@@ -225,9 +227,14 @@ function validateEntry(value: unknown): asserts value is Entry {
     "height",
     "durationUs",
     "frameRate",
-    "previewAvailable",
   ] as const)
     if (value.summary[field] !== expected[field]) invalid();
+  // A newer version may preview what an older one could not: the stored "no"
+  // is raised; a stored "yes" the measurements deny is still refused.
+  if (value.summary.previewAvailable !== expected.previewAvailable) {
+    if (value.summary.previewAvailable !== false) invalid();
+    value.summary.previewAvailable = true;
+  }
   const source = value.source;
   if (
     Object.keys(source).sort().join() !== "file,originalPath,sha256,size" ||
