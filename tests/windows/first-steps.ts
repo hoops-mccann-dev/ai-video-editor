@@ -68,7 +68,10 @@ async function step(name: string, body: () => Promise<void>) {
 }
 
 async function start(save: string | null = null) {
-  electron = await _electron.launch({ executablePath, timeout: 90_000 });
+  electron = await _electron.launch({
+    executablePath: executablePath!,
+    timeout: 90_000,
+  });
   page = await electron.firstWindow();
   page.on("pageerror", (error) => faults.push(`page error: ${error.message}`));
   await electron.evaluate(({ BrowserWindow }) => {
