@@ -18,6 +18,7 @@ import { promisify } from "node:util";
 import { _electron, expect } from "playwright/test";
 import type { ElectronApplication, Page } from "playwright/test";
 import {
+  exportFinished,
   openDisclosures,
   openFullEditor,
   openRefineTool,
@@ -186,7 +187,7 @@ async function openFromHome() {
 async function exportAs(profile: string, file: string) {
   await stub(file);
   await openStep(page, "Export");
-  if (await page.locator("#export-again").isVisible())
+  if (await page.locator("#export-done").isVisible())
     await page.locator("#export-again").click();
   await page.locator(`[data-profile="${profile}"]`).click();
   const t0 = Date.now();
@@ -198,6 +199,8 @@ async function exportAs(profile: string, file: string) {
       );
     await expect(page.locator("#done-actions")).toBeVisible({ timeout: 2_000 });
   }).toPass({ timeout: 15 * 60_000 });
+  // Back from the Done screen to Export, where the next format is chosen.
+  await exportFinished(page, 60_000);
   const seconds = Math.round((Date.now() - t0) / 1000);
   const probe = JSON.parse(
     (
