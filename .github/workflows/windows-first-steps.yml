@@ -1,0 +1,93 @@
+name: Windows first steps
+# Installs a built Windows installer on a throwaway machine, over an older one,
+# and walks the first ten minutes in the installed app. No account, no private
+# footage. The installers come from earlier "Windows installer" runs.
+on:
+  workflow_dispatch:
+    inputs:
+      installer_run:
+        description: "Run id of the Windows installer to try"
+        required: true
+      older_run:
+        description: "Run id of an older installer to upgrade from (optional)"
+        default: ""
+  push:
+    branches: ["firststeps/**"]
+permissions:
+  contents: read
+  actions: read
+env:
+  INSTALLER_RUN: ${{ inputs.installer_run || '51336222467' }}
+  OLDER_RUN: ${{ inputs.older_run || '51135869095' }}
+jobs:
+  walk:
+    runs-on: windows-latest
+    timeout-minutes: 60
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24.15.0'
+          cache: npm
+      - run: npm ci --ignore-scripts
+      - name: A screen of his size, speakers and a microphone
+        shell: pwsh
+        run: |
+          Set-DisplayResolution -Width 1920 -Height 1080 -Force
+          git clone -q --depth 1 https://github.com/LABSN/sound-ci-helpers
+          ./sound-ci-helpers/windows/setup_sound.ps1
+          foreach ($root in 'HKLM:', 'HKCU:') {
+            $key = "$root\SOFTWARE\Microsoft\Windows\CurrentVersion\CapabilityAccessManager\ConsentStore\microphone"
+            foreach ($k in $key, "$key\NonPackaged") { New-Item $k -Force | Out-Null; Set-ItemProperty $k Value Allow }
+          }
+          Restart-Service audiosrv -Force
+      - name: Fetch the installers, FFmpeg and a clip with public speech
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          fetch() { gh run download "$1" -D "$2" && ls "$2"/*/*-setup.exe; }
+          fetch "$INSTALLER_RUN" new
+          [ -z "$OLDER_RUN" ] || fetch "$OLDER_RUN" old || echo "no older installer"
+          url=$(node -p "require('./scripts/windows/windows-release.json').ffmpeg.download.url")
+          sum=$(node -p "require('./scripts/windows/windows-release.json').ffmpeg.download.sha256")
+          curl -fsSL --retry 3 -o ff.zip "$url" && echo "$sum *ff.zip" | sha256sum -c -
+          7z x -y ff.zip -off >/dev/null && mv ff/* ffmpeg-app
+          rev=$(grep -oE 'sampleRevision = *"[0-9a-f]{40}"' tests/native/transcription.test.ts | grep -oE '[0-9a-f]{40}')
+          curl -fsSL --retry 3 -o speech.wav "https://huggingface.co/datasets/Xenova/transformers.js-docs/resolve/$rev/ted_60_16k.wav"
+          echo "c118a98686f286284bf8d69a9049ef48e3031338609d9db970fb00ec7ab04948 *speech.wav" | sha256sum -c -
+          ffmpeg-app/bin/ffmpeg -v error -f lavfi -i testsrc2=size=1920x1080:rate=30:duration=60 -i speech.wav \
+            -c:v libopenh264 -b:v 6M -pix_fmt yuv420p -c:a aac -ar 48000 -shortest clip.mp4
+      - name: A Claude Code that is signed out, as installed by npm
+        run: npm install --global @anthropic-ai/claude-code@latest
+      - name: Install and walk
+        run: |
+          export FFMPEG="$PWD/ffmpeg-app/bin/ffmpeg.exe" FFPROBE="$PWD/ffmpeg-app/bin/ffprobe.exe"
+          app="$(cygpath -u "$LOCALAPPDATA")/Programs/Urushi/ai-video-editor.exe"
+          install() {
+            MSYS_NO_PATHCONV=1 "$1" /S
+            for i in $(seq 90); do [ -f "$app" ] && ! tasklist | grep -qi "setup.exe" && break; sleep 2; done
+            test -f "$app"
+            # The test driver needs Node's inspector, which releases switch off.
+            node -e "const f=require('@electron/fuses');f.flipFuses(process.argv[1],{version:f.FuseVersion.V1,[f.FuseV1Options.EnableNodeCliInspectArguments]:true})" "$(cygpath -w "$app")"
+          }
+          mkdir -p evidence
+          if ls old/*/*-setup.exe >/dev/null 2>&1; then
+            install "$(ls old/*/*-setup.exe)"
+            node tests/windows/first-steps.ts seed "$(cygpath -w "$app")" clip.mp4 evidence || true
+          fi
+          install "$(ls new/*/*-setup.exe)"
+          test -f "$(cygpath -u "$APPDATA")/Microsoft/Windows/Start Menu/Programs/Urushi.lnk"
+          # As shipped, before the walk touches it: it starts and stays open.
+          node -e "require('@electron/fuses').getCurrentFuseWire(process.argv[1]).then(console.log)" "$(cygpath -w "$app")"
+          node tests/windows/first-steps.ts walk "$(cygpath -w "$app")" clip.mp4 evidence
+      - if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: windows-first-steps
+          path: |
+            evidence/*.png
+            evidence/*.json
+          retention-days: 5
