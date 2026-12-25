@@ -140,9 +140,7 @@ function previewProfile(
     probe.color_space === "bt709" || (hd && unsaid(probe.color_space));
   const primariesOk =
     probe.color_primaries === "bt709" ||
-    (matrixOk &&
-      probe.pix_fmt === "yuv420p" &&
-      unsaid(probe.color_primaries));
+    (matrixOk && probe.pix_fmt === "yuv420p" && unsaid(probe.color_primaries));
   if (!primariesOk) return undefined;
   // Full-range RGB is shown unchanged. Screen recordings are 8-bit RGB with
   // no alpha (bgr0) tagged sRGB; their samples are exactly what the display
@@ -222,12 +220,7 @@ function validateEntry(value: unknown): asserts value is Entry {
     invalid();
   assertMediaSummary(value.summary);
   const expected = mediaMeasurements(value.probe);
-  for (const field of [
-    "width",
-    "height",
-    "durationUs",
-    "frameRate",
-  ] as const)
+  for (const field of ["width", "height", "durationUs", "frameRate"] as const)
     if (value.summary[field] !== expected[field]) invalid();
   // A newer version may preview what an older one could not: the stored "no"
   // is raised; a stored "yes" the measurements deny is still refused.
